@@ -12,26 +12,43 @@ import RxSwift
 
 protocol HtmlEpubSidebarDelegate: AnyObject {
     func tableOfContentsSelected(location: [String: Any])
+    /// Rendered PDF page thumbnails, `nil` when there's no document view yet.
+    var thumbnailRendered: Observable<(Int, UIImage)>? { get }
+    func renderThumbnails(pageIndexes: [Int], maxHeight: CGFloat)
+    /// Labels of the pages of a PDF, empty if the reader hasn't reported them.
+    var pageLabels: [String] { get }
 }
 
 class HtmlEpubSidebarViewController: UIViewController {
     enum Tab {
         case annotations
         case outline
+        case thumbnails
 
         var title: String {
             switch self {
             case .annotations:
                 return "Annotations"
 
+            case .thumbnails:
+                return "Thumbnails"
+
             case .outline:
                 return "Outline"
             }
         }
 
-        static var sortedTabs: [Tab] {
-            return [.annotations, .outline]
-        }
+    }
+
+    /// Page thumbnails exist only for PDFs.
+    private var sortedTabs: [Tab] {
+        return viewModel.state.isPdfDocument ? [.annotations, .outline, .thumbnails] : [.annotations, .outline]
+    }
+
+    /// Whether the list of annotations is the tab shown. When it is, a selected annotation is edited in the list.
+    var isShowingAnnotations: Bool {
+        guard isViewLoaded, sortedTabs.indices.contains(picker.selectedSegmentIndex) else { return true }
+        return sortedTabs[picker.selectedSegmentIndex] == .annotations
     }
 
     private unowned let viewModel: ViewModel<HtmlEpubReaderActionHandler>
@@ -66,7 +83,7 @@ class HtmlEpubSidebarViewController: UIViewController {
     }
 
     private func select(tab: Tab) {
-        guard let index = Tab.sortedTabs.firstIndex(of: tab) else { return }
+        guard let index = sortedTabs.firstIndex(of: tab) else { return }
         picker.selectedSegmentIndex = index
         show(tab: tab)
     }
@@ -89,6 +106,11 @@ class HtmlEpubSidebarViewController: UIViewController {
 
         case .outline:
             controller = createToCController()
+
+        case .thumbnails:
+            let thumbnailsController = HtmlEpubThumbnailsViewController(viewModel: viewModel)
+            thumbnailsController.parentDelegate = parentDelegate
+            controller = thumbnailsController
         }
 
         controller.view.translatesAutoresizingMaskIntoConstraints = false
@@ -141,12 +163,12 @@ class HtmlEpubSidebarViewController: UIViewController {
     }
 
     private func setupViews() {
-        let picker = UISegmentedControl(items: Tab.sortedTabs.map({ $0.title }))
+        let picker = UISegmentedControl(items: sortedTabs.map({ $0.title }))
         picker.translatesAutoresizingMaskIntoConstraints = false
 
         picker.rx.controlEvent(.valueChanged).subscribe(onNext: { [weak self] _ in
-            let tab = Tab.sortedTabs[picker.selectedSegmentIndex]
-            self?.show(tab: tab)
+            guard let self else { return }
+            show(tab: sortedTabs[picker.selectedSegmentIndex])
         })
         .disposed(by: disposeBag)
         view.addSubview(picker)
@@ -170,5 +192,106 @@ class HtmlEpubSidebarViewController: UIViewController {
             view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             view.trailingAnchor.constraint(equalTo: container.trailingAnchor)
         ])
+    }
+}
+
+/// Page thumbnails of a PDF displayed by the reader (PDF.js), which also renders them.
+final class HtmlEpubThumbnailsViewController: UICollectionViewController {
+    private unowned let viewModel: ViewModel<HtmlEpubReaderActionHandler>
+    private let disposeBag: DisposeBag
+    private let cache: NSCache<NSNumber, UIImage>
+
+    private var dataSource: UICollectionViewDiffableDataSource<Int, Int>!
+    private var requestedPages: Set<Int> = []
+    weak var parentDelegate: HtmlEpubSidebarDelegate?
+
+    init(viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        self.viewModel = viewModel
+        disposeBag = DisposeBag()
+        cache = NSCache()
+
+        let layout = UICollectionViewCompositionalLayout { _, environment in
+            var configuration = UICollectionLayoutListConfiguration(appearance: .insetGrouped)
+            configuration.showsSeparators = false
+            let section = NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
+            section.contentInsets = PDFThumbnailsLayout.contentInsets
+            return section
+        }
+        super.init(collectionViewLayout: layout)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+
+        view.backgroundColor = .systemGray6
+        collectionView.backgroundColor = .systemGray6
+
+        let registration = UICollectionView.CellRegistration<PDFThumbnailsCell, Int> { [weak self] cell, _, pageIndex in
+            guard let self else { return }
+            let image = cache.object(forKey: NSNumber(value: pageIndex))
+            if image == nil && !requestedPages.contains(pageIndex) {
+                requestedPages.insert(pageIndex)
+                parentDelegate?.renderThumbnails(pageIndexes: [pageIndex], maxHeight: PDFThumbnailsLayout.cellImageHeight)
+            }
+            let labels = parentDelegate?.pageLabels ?? []
+            let label = labels.indices.contains(pageIndex) ? labels[pageIndex] : "\(pageIndex + 1)"
+            cell.contentConfiguration = PDFThumbnailsCell.ContentConfiguration(label: label, image: image)
+        }
+        dataSource = UICollectionViewDiffableDataSource(collectionView: collectionView, cellProvider: { collectionView, indexPath, pageIndex in
+            return collectionView.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: pageIndex)
+        })
+        collectionView.dataSource = dataSource
+
+        parentDelegate?.thumbnailRendered?
+            .observe(on: MainScheduler.instance)
+            .subscribe(onNext: { [weak self] pageIndex, image in
+                self?.set(image: image, pageIndex: pageIndex)
+            })
+            .disposed(by: disposeBag)
+
+        viewModel.stateObservable
+            .observe(on: MainScheduler.instance)
+            .subscribe(onNext: { [weak self] state in
+                guard let self, state.changes.contains(.pages) else { return }
+                update(pagesCount: state.pagesCount ?? 0, selectedPage: state.currentPage?.index, animated: true)
+            })
+            .disposed(by: disposeBag)
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        update(pagesCount: viewModel.state.pagesCount ?? 0, selectedPage: viewModel.state.currentPage?.index, animated: false)
+    }
+
+    private func update(pagesCount: Int, selectedPage: Int?, animated: Bool) {
+        if dataSource.snapshot().numberOfItems != pagesCount {
+            var snapshot = NSDiffableDataSourceSnapshot<Int, Int>()
+            snapshot.appendSections([0])
+            snapshot.appendItems(Array(0..<pagesCount))
+            dataSource.apply(snapshot, animatingDifferences: false)
+        }
+        guard let selectedPage, selectedPage < pagesCount else { return }
+        let indexPath = IndexPath(item: selectedPage, section: 0)
+        guard collectionView.indexPathsForSelectedItems?.first != indexPath else { return }
+        // Selection applied in the same run loop as the snapshot only scrolls, it doesn't select the cell.
+        DispatchQueue.main.async { [weak self] in
+            self?.collectionView.selectItem(at: indexPath, animated: animated, scrollPosition: .centeredVertically)
+        }
+    }
+
+    private func set(image: UIImage, pageIndex: Int) {
+        cache.setObject(image, forKey: NSNumber(value: pageIndex))
+        var snapshot = dataSource.snapshot()
+        guard snapshot.itemIdentifiers.contains(pageIndex) else { return }
+        snapshot.reconfigureItems([pageIndex])
+        dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
+    override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        parentDelegate?.tableOfContentsSelected(location: ["pageIndex": indexPath.item])
     }
 }

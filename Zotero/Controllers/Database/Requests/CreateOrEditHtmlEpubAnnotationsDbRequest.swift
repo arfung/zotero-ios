@@ -34,9 +34,26 @@ class CreateOrEditHtmlEpubAnnotationsDbRequest: CreateOrEditReaderAnnotationsDbR
             item.fields.append(rField)
         }
 
+        // Ink, image and text annotations exist only in PDFs, where they have a page label too.
+        switch annotation.type {
+        case .ink, .image, .freeText:
+            let rField = RItemField()
+            rField.key = FieldKeys.Item.Annotation.pageLabel
+            rField.changed = true
+            rField.value = annotation.pageLabel
+            item.fields.append(rField)
+
+        case .highlight, .underline, .note:
+            break
+        }
+
         // Create position fields. `rects` and `nextPageRects` are not fields - a PDF source position (standalone reading mode)
         // keeps them in separate lists, which `addAdditionalProperties(for:to:changes:database:)` fills.
-        let rectKeys: Set<String> = [FieldKeys.Item.Annotation.Position.rects, FieldKeys.Item.Annotation.Position.nextPageRects]
+        let rectKeys: Set<String> = [
+            FieldKeys.Item.Annotation.Position.rects,
+            FieldKeys.Item.Annotation.Position.nextPageRects,
+            FieldKeys.Item.Annotation.Position.paths
+        ]
         for (key, value) in annotation.position where !rectKeys.contains(key) {
             let rField = RItemField()
             rField.key = key
@@ -49,6 +66,11 @@ class CreateOrEditHtmlEpubAnnotationsDbRequest: CreateOrEditReaderAnnotationsDbR
         func positionValueToString(_ value: Any) -> String {
             if let string = value as? String {
                 return string
+            }
+            if let number = value as? NSNumber {
+                // Whole numbers (page index, rotation) are stored without a fraction, the same as the PDF reader stores them.
+                let double = number.doubleValue
+                return double == double.rounded() ? "\(Int(double))" : "\(Decimal(double).rounded(to: 3))"
             }
             if let dictionary = value as? [AnyHashable: Any] {
                 return (try? JSONSerialization.data(withJSONObject: dictionary)).flatMap({ String(data: $0, encoding: .utf8) }) ?? ""
@@ -65,7 +87,34 @@ class CreateOrEditHtmlEpubAnnotationsDbRequest: CreateOrEditReaderAnnotationsDbR
     /// or when its rects can't be parsed. Annotations of HTML/EPUB documents are anchored by selectors and have no rects, so their geometry
     /// isn't touched. A PDF position describes the whole geometry, so a missing `nextPageRects` means the annotation lies on one page.
     override func addAdditionalProperties(for annotation: HtmlEpubAnnotation, to item: RItem, changes: inout RItemChanges, database: Realm) {
-        guard !annotation.onlyTextOrComment, let rawRects = annotation.position[FieldKeys.Item.Annotation.Position.rects] else { return }
+        // The box of a text annotation grows with its text, so its position changes together with the comment.
+        guard !annotation.onlyTextOrComment || annotation.type == .freeText else { return }
+
+        if let rawPaths = annotation.position[FieldKeys.Item.Annotation.Position.paths] {
+            // Ink of a PDF, a list of paths, each a flat list of x and y coordinates.
+            guard let paths = rawPaths as? [[Double]] else {
+                DDLogError("CreateOrEditHtmlEpubAnnotationsDbRequest: \(annotation.key) has invalid paths, keeping stored geometry")
+                return
+            }
+            let stored = Array(item.paths.sorted(byKeyPath: "sortIndex").map({ Array($0.coordinates.sorted(byKeyPath: "sortIndex").map({ $0.value })) }))
+            guard stored != paths else { return }
+            item.paths.removeAll()
+            for (index, path) in paths.enumerated() {
+                let rPath = RPath()
+                rPath.sortIndex = index
+                for (coordinateIndex, value) in path.enumerated() {
+                    let coordinate = RPathCoordinate()
+                    coordinate.value = value
+                    coordinate.sortIndex = coordinateIndex
+                    rPath.coordinates.append(coordinate)
+                }
+                item.paths.append(rPath)
+            }
+            changes.insert(.paths)
+            return
+        }
+
+        guard let rawRects = annotation.position[FieldKeys.Item.Annotation.Position.rects] else { return }
         guard let rects = parse(rects: rawRects) else {
             DDLogError("CreateOrEditHtmlEpubAnnotationsDbRequest: \(annotation.key) has invalid rects, keeping stored geometry")
             return

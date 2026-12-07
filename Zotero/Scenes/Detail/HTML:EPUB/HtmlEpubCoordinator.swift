@@ -11,11 +11,17 @@ import SwiftUI
 import UIKit
 
 import CocoaLumberjackSwift
+import PSPDFKit
 import RxSwift
 
 protocol HtmlEpubReaderCoordinatorDelegate: ReaderCoordinatorDelegate, ReaderSidebarCoordinatorDelegate, ReadAloudCoordinatorDelegate {
     func showDocumentChangedAlert(completed: @escaping () -> Void)
     func show(url: URL)
+    func show(error: PDFDocumentExporter.Error)
+    func share(url: URL, barButton: UIBarButtonItem)
+    func showReadingMode(userInterfaceStyle: UIUserInterfaceStyle, sourceContext: ReadingModeSourceContext)
+    func showCitation(for itemId: String, libraryId: LibraryIdentifier)
+    func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func showSearch(
         viewModel: ViewModel<HtmlEpubReaderActionHandler>,
         documentController: HtmlEpubDocumentViewController,
@@ -37,6 +43,8 @@ final class HtmlEpubCoordinator: ReaderCoordinator {
     private let url: URL
     private let readerURL: URL?
     private let preselectedAnnotationKey: String?
+    private let initialPageIndex: Int?
+    private let initialPreviewRects: [CGRect]?
     private let kind: HtmlEpubReaderState.Kind
     private let pageRegionRenderer: PDFPageRegionRenderer?
     private let sourceContext: ReadingModeSourceContext?
@@ -51,6 +59,8 @@ final class HtmlEpubCoordinator: ReaderCoordinator {
         url: URL,
         readerURL: URL?,
         preselectedAnnotationKey: String?,
+        initialPageIndex: Int? = nil,
+        initialPreviewRects: [CGRect]? = nil,
         kind: HtmlEpubReaderState.Kind = .document,
         pageRegionRenderer: PDFPageRegionRenderer? = nil,
         sourceContext: ReadingModeSourceContext? = nil,
@@ -66,6 +76,8 @@ final class HtmlEpubCoordinator: ReaderCoordinator {
         self.url = url
         self.readerURL = readerURL
         self.preselectedAnnotationKey = preselectedAnnotationKey
+        self.initialPageIndex = initialPageIndex
+        self.initialPreviewRects = initialPreviewRects
         self.navigationController = navigationController
         self.controllers = controllers
         remoteVoicesController = RemoteVoicesController(apiClient: controllers.apiClient)
@@ -105,7 +117,8 @@ final class HtmlEpubCoordinator: ReaderCoordinator {
         let state = HtmlEpubReaderState(
             readerURL: readerURL,
             kind: kind,
-            initialPageIndex: sourceContext?.initialPageIndex,
+            initialPageIndex: sourceContext?.initialPageIndex ?? initialPageIndex,
+            initialPreviewRects: initialPreviewRects,
             url: url,
             key: key,
             parentKey: parentKey,
@@ -160,4 +173,68 @@ extension HtmlEpubCoordinator: HtmlEpubReaderCoordinatorDelegate {
     func show(url: URL) {
         (parentCoordinator as? DetailCoordinator)?.show(url: url)
     }
+
+    func show(error: PDFDocumentExporter.Error) {
+        let message: String
+        switch error {
+        case .filenameMissing:
+            message = "Could not find attachment item."
+
+        case .fileError:
+            message = "Could not create PDF file."
+
+        case .pdfError:
+            message = "Could not export PDF file."
+        }
+        let controller = UIAlertController(title: L10n.error, message: message, preferredStyle: .alert)
+        controller.addAction(UIAlertAction(title: L10n.ok, style: .cancel, handler: nil))
+        navigationController?.present(controller, animated: true)
+    }
+
+    func share(url: URL, barButton: UIBarButtonItem) {
+        share(item: url, sourceItem: barButton)
+    }
+
+    func showReadingMode(userInterfaceStyle: UIUserInterfaceStyle, sourceContext: ReadingModeSourceContext) {
+        DDLogInfo("HtmlEpubCoordinator: show reading mode")
+        guard let detailCoordinator = parentCoordinator as? DetailCoordinator else { return }
+        // Figures, equations and tables of reading mode are images of page regions. The reader in the web view can't hand those over, so they
+        // are rendered from the file.
+        let document = Document(url: url)
+        if let password = sourceContext.documentPassword {
+            document.unlock(withPassword: password)
+        }
+        let controller = detailCoordinator.createHtmlEpubController(
+            key: key,
+            parentKey: parentKey,
+            libraryId: libraryId,
+            url: url,
+            readerURL: nil,
+            kind: .standaloneReadingMode(sourceType: "pdf"),
+            pageRegionRenderer: PSPDFKitPageRegionRenderer(document: document),
+            sourceContext: sourceContext
+        )
+        controller.overrideUserInterfaceStyle = userInterfaceStyle
+        navigationController?.present(controller, animated: false, completion: nil)
+    }
+
+    func showCitation(for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.showCitation(using: navigationController, for: Set([itemId]), libraryId: libraryId, delegate: self)
+    }
+
+    func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.copyBibliography(using: presenter, for: Set([itemId]), libraryId: libraryId, delegate: self)
+    }
 }
+
+extension HtmlEpubCoordinator: DetailCitationCoordinatorDelegate {
+    func showCitationPreviewError(using presenter: UINavigationController, errorMessage: String) {
+        (parentCoordinator as? DetailCoordinator)?.showCitationPreviewError(using: presenter, errorMessage: errorMessage)
+    }
+
+    func showMissingStyleError(using presenter: UINavigationController?) {
+        (parentCoordinator as? DetailCoordinator)?.showMissingStyleError(using: navigationController)
+    }
+}
+
+extension HtmlEpubCoordinator: DetailCopyBibliographyCoordinatorDelegate { }

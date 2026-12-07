@@ -186,6 +186,7 @@ final class AnnotationView: UIView {
         with annotation: HtmlEpubAnnotation,
         text: NSAttributedString?,
         comment: Comment?,
+        preview: UIImage? = nil,
         selected: Bool,
         availableWidth: CGFloat,
         library: Library,
@@ -210,11 +211,13 @@ final class AnnotationView: UIView {
             annotation: annotation,
             text: text,
             comment: comment,
-            preview: nil,
+            preview: preview,
             canEdit: canEdit,
             selected: selected,
             availableWidth: availableWidth,
-            getSize: { .zero }
+            // The reader renders no image of a text annotation, its text is shown as the comment.
+            showsPreview: annotation.type != .freeText,
+            getSize: { annotation.previewSize }
         )
     }
 
@@ -286,6 +289,7 @@ final class AnnotationView: UIView {
         canEdit: Bool,
         selected: Bool,
         availableWidth: CGFloat,
+        showsPreview: Bool = true,
         getSize: () -> CGSize
     ) {
         setupContent(
@@ -333,6 +337,10 @@ final class AnnotationView: UIView {
 
             case .image, .ink, .freeText:
                 highlightContent.isHidden = true
+                guard showsPreview else {
+                    imageContent.isHidden = true
+                    return
+                }
                 imageContent.isHidden = false
                 let size = getSize()
                 let maxWidth = availableWidth - (layout.horizontalInset * 2)

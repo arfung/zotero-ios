@@ -59,6 +59,16 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     private let viewModel: ViewModel<HtmlEpubReaderActionHandler>
     private let disposeBag: DisposeBag
+    /// Page index and image of a PDF page thumbnail rendered by the reader.
+    let thumbnailRendered = PublishSubject<(Int, UIImage)>()
+    /// Layout of PDF pages last applied. A change of it changes how wide the content is, so the pages are fitted again.
+    private var lastPdfLayout: String?
+    let annotationPreviewRendered = PublishSubject<(String, UIImage)>()
+    /// Images of ink and image annotations rendered by the reader, by annotation key.
+    private var annotationPreviews: [String: UIImage] = [:]
+    private var requestedAnnotationPreviews: Set<String> = []
+    /// Labels of the pages of a PDF, as the document defines them. Empty until the reader reports them.
+    private(set) var pageLabels: [String] = []
 
     private weak var webView: WKWebView!
     private var webViewHandler: WebViewHandler!
@@ -85,6 +95,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     private var viewGeneration: Int = 0
     /// Indicates whether `createView` was already called, so that calls which need the view aren't made before it.
     private var didCreateView: Bool = false
+    private var didAskForPassword = false
     weak var parentDelegate: HtmlEpubReaderContainerDelegate?
     /// Renders regions of the source document for standalone reading mode, `nil` for other documents.
     weak var pageRegionRenderer: PDFPageRegionRenderer?
@@ -550,6 +561,12 @@ class HtmlEpubDocumentViewController: UIViewController {
             updateView(modifications: update.modifications, insertions: update.insertions, deletions: update.deletions)
         }
 
+        if state.changes.contains(.annotations), let keys = state.updatedAnnotationKeys {
+            // A changed annotation looks different, so render the previews which were shown again.
+            let outdated = keys.filter({ annotationPreviews[$0] != nil })
+            requestAnnotationPreviews(for: outdated)
+        }
+
         if let term = state.documentSearchTerm {
             search(term: term)
         }
@@ -559,14 +576,7 @@ class HtmlEpubDocumentViewController: UIViewController {
         }
 
         if state.changes.contains(.activeTool) || state.changes.contains(.toolColor) {
-            let tool = state.activeTool
-            let color = tool.flatMap({ state.toolColors[$0] })
-
-            if let tool, let color {
-                set(tool: (tool, color))
-            } else {
-                set(tool: nil)
-            }
+            set(tool: state.activeTool, color: state.activeTool.flatMap({ state.toolColors[$0] }), size: state.activeTool.flatMap({ state.toolSizes[$0] }))
         }
 
         if state.changes.contains(.appearance) {
@@ -574,7 +584,17 @@ class HtmlEpubDocumentViewController: UIViewController {
         }
 
         if state.changes.contains(.zoomReset) {
-            webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
+            if state.isPdfDocument {
+                setPdfLayout(settings: state.settings, applyFitting: true)
+            } else {
+                webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
+            }
+        }
+
+        if state.changes.contains(.settings) && state.isPdfDocument {
+            let layout = pdfLayoutId(of: state.settings)
+            setPdfLayout(settings: state.settings, applyFitting: layout != lastPdfLayout)
+            lastPdfLayout = layout
         }
 
         func search(term: String) {
@@ -623,9 +643,24 @@ class HtmlEpubDocumentViewController: UIViewController {
                 javascript += ", url: '\(url.absoluteString.replacingOccurrences(of: "'", with: #"\'"#))'"
             }
             javascript += ", annotations: \(data.annotationsJson), colorScheme: '\(appearance.htmlEpubValue)', \(appearance.htmlEpubThemeOption)"
-            var viewState = "scale: \(data.scale)"
+            // A PDF is scaled by PDF.js, which starts with the page fitted to the width of the view.
+            var viewState: String
+            if data.type == "pdf" {
+                lastPdfLayout = pdfLayoutId(of: state.settings)
+                let fitting = "'\(state.settings.pdfPageFitting.readerValue)'"
+                viewState = "scale: \(data.scale > 0 ? "\(data.scale)" : fitting), scrollMode: \(state.settings.pdfScrollMode), spreadMode: \(state.settings.pdfSpreadMode)"
+            } else {
+                viewState = "scale: \(data.scale)"
+            }
             if let page = data.page {
                 switch page {
+                case .pdf(let pageIndex):
+                    viewState += ", pageIndex: \(pageIndex)"
+                    // The page is synced, the place within it is remembered by this device. It applies only while the page is still the same.
+                    if let position = PdfScrollPositionStore.position(key: state.key, libraryId: state.library.identifier), position.pageIndex == pageIndex {
+                        viewState += ", top: \(position.top), left: \(position.left)"
+                    }
+
                 case .html(let scrollYPercent):
                     viewState += ", scrollYPercent: \(scrollYPercent)"
 
@@ -636,6 +671,10 @@ class HtmlEpubDocumentViewController: UIViewController {
             javascript += ", viewState: {\(viewState)}"
             if let key = data.selectedAnnotationKey {
                 javascript += ", location: {annotationID: '\(key)'}"
+            } else if let pageIndex = data.initialPageIndex, let rects = data.initialPreviewRects, !rects.isEmpty {
+                // The reader scrolls to the position and highlights it briefly.
+                let rectsJson = rects.map({ "[\($0.minX),\($0.minY),\($0.maxX),\($0.maxY)]" }).joined(separator: ",")
+                javascript += ", location: {position: {pageIndex: \(pageIndex), rects: [\(rectsJson)]}}"
             } else if let pageIndex = data.initialPageIndex {
                 // Standalone reading mode opens at the page the reader of the source document was showing, so the text
                 // starts roughly where the user was.
@@ -685,8 +724,95 @@ class HtmlEpubDocumentViewController: UIViewController {
         }
     }
 
-    private func set(tool data: (AnnotationTool, UIColor)?) {
-        guard let (tool, color) = data else {
+    /// Asks the reader to render thumbnails of PDF pages. They arrive in `thumbnailRendered`, also again when annotations on a rendered page change.
+    func renderThumbnails(pageIndexes: [Int], maxHeight: CGFloat) {
+        guard !pageIndexes.isEmpty else { return }
+        let indexes = pageIndexes.map({ "\($0)" }).joined(separator: ",")
+        webViewHandler.call(javascript: "renderThumbnails([\(indexes)], { maxHeight: \(Int(maxHeight)) });").subscribe().disposed(by: disposeBag)
+    }
+
+    /// Returns the image of an ink or image annotation, and asks the reader for it when it wasn't rendered yet.
+    func annotationPreview(for key: String) -> UIImage? {
+        if let image = annotationPreviews[key] {
+            return image
+        }
+        requestAnnotationPreviews(for: [key])
+        return nil
+    }
+
+    private func requestAnnotationPreviews(for keys: [String]) {
+        guard viewModel.state.isPdfDocument, didCreateView else { return }
+        let keys = keys.filter({ key in
+            guard !requestedAnnotationPreviews.contains(key), let type = viewModel.state.annotations[key]?.type else { return false }
+            return type == .ink || type == .image
+        })
+        guard !keys.isEmpty else { return }
+        requestedAnnotationPreviews.formUnion(keys)
+        let ids = keys.map({ "'\($0)'" }).joined(separator: ",")
+        webViewHandler.call(javascript: "renderAnnotationImages([\(ids)]);").subscribe().disposed(by: disposeBag)
+    }
+
+    func setTextAnnotationFontSize(key: String, size: CGFloat) {
+        webViewHandler.call(javascript: "setTextAnnotationFontSize({id: '\(key)', fontSize: \(size)});").subscribe().disposed(by: disposeBag)
+    }
+
+    func mergeAnnotations(keys: [String]) {
+        let ids = keys.map({ "'\($0)'" }).joined(separator: ", ")
+        webViewHandler.call(javascript: "mergeAnnotations([\(ids)]);").subscribe().disposed(by: disposeBag)
+    }
+
+    /// Password last entered for a locked PDF. The reader asks again when it was wrong, so once the document is shown this is the one which unlocked it.
+    private(set) var enteredPassword: String?
+
+    private func pdfLayoutId(of settings: HtmlEpubSettings) -> String {
+        return "\(settings.pdfPageFitting.readerValue)-\(settings.pdfScrollMode)-\(settings.pdfSpreadMode)"
+    }
+
+    func navigateBack() {
+        webViewHandler.call(javascript: "navigateBack();").subscribe().disposed(by: disposeBag)
+    }
+
+    func navigateForward() {
+        webViewHandler.call(javascript: "navigateForward();").subscribe().disposed(by: disposeBag)
+    }
+
+    /// Applies the layout of PDF pages. The fitting replaces the current zoom, so it's applied only when it was changed.
+    private func setPdfLayout(settings: HtmlEpubSettings, applyFitting: Bool) {
+        var options = "scrollMode: \(settings.pdfScrollMode), spreadMode: \(settings.pdfSpreadMode)"
+        if applyFitting {
+            options += ", fitting: '\(settings.pdfPageFitting.readerValue)'"
+        }
+        webViewHandler.call(javascript: "setLayout({ \(options) });").subscribe().disposed(by: disposeBag)
+    }
+
+    func undo() {
+        webViewHandler.call(javascript: "undo();").subscribe().disposed(by: disposeBag)
+    }
+
+    /// Asks for the password of a locked PDF. The reader asks again when the password was wrong.
+    private func showPasswordPrompt() {
+        let message = didAskForPassword ? L10n.Pdf.Locked.failed : L10n.Pdf.Locked.enterPassword
+        didAskForPassword = true
+        let controller = UIAlertController(title: L10n.Pdf.Locked.locked, message: message, preferredStyle: .alert)
+        controller.addTextField { textField in
+            textField.isSecureTextEntry = true
+        }
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
+        controller.addAction(UIAlertAction(title: L10n.ok, style: .default, handler: { [weak self, weak controller] _ in
+            guard let self, let password = controller?.textFields?.first?.text else { return }
+            enteredPassword = password
+            let encoded = WebViewEncoder.encodeForJavascript(password.data(using: .utf8))
+            webViewHandler.call(javascript: "enterPassword({ password: \(encoded) });").subscribe().disposed(by: disposeBag)
+        }))
+        present(controller, animated: true)
+    }
+
+    func redo() {
+        webViewHandler.call(javascript: "redo();").subscribe().disposed(by: disposeBag)
+    }
+
+    private func set(tool: AnnotationTool?, color: UIColor?, size: CGFloat?) {
+        guard let tool else {
             webViewHandler.call(javascript: "clearTool();").subscribe().disposed(by: disposeBag)
             return
         }
@@ -702,10 +828,26 @@ class HtmlEpubDocumentViewController: UIViewController {
         case .underline:
             toolName = "underline"
 
-        case .eraser, .image, .ink, .freeText:
-            return
+        case .eraser:
+            toolName = "eraser"
+
+        case .image:
+            toolName = "image"
+
+        case .ink:
+            toolName = "ink"
+
+        case .freeText:
+            toolName = "text"
         }
-        webViewHandler.call(javascript: "setTool({ type: '\(toolName)', color: '\(color.hexString)' });").subscribe().disposed(by: disposeBag)
+        var options = "type: '\(toolName)'"
+        if let color {
+            options += ", color: '\(color.hexString)'"
+        }
+        if let size {
+            options += ", size: \(size)"
+        }
+        webViewHandler.call(javascript: "setTool({ \(options) });").subscribe().disposed(by: disposeBag)
     }
 
     private func applyContainerInsetsIfInitialized() {
@@ -746,6 +888,17 @@ class HtmlEpubDocumentViewController: UIViewController {
                 DDLogInfo("HtmlEpubDocumentViewController: \(params)")
                 viewModel.process(action: .saveAnnotations(params))
 
+            case "onDeleteAnnotations":
+                guard let params = data["params"] as? [String: Any], let ids = params["ids"] as? [String] else {
+                    DDLogWarn("HtmlEpubDocumentViewController: event \(event) missing params - \(message)")
+                    return
+                }
+                viewModel.process(action: .removeAnnotationsFromDocument(ids))
+
+            case "onChangeUndoHistory":
+                guard let params = data["params"] as? [String: Any] else { return }
+                viewModel.process(action: .setUndoState(canUndo: (params["canUndo"] as? Bool) ?? false, canRedo: (params["canRedo"] as? Bool) ?? false))
+
             case "onReadAloudAnnotation":
                 // Reader responded to a `setReadAloudAnnotation` request with the resulting annotation.
                 guard let params = data["params"] as? [String: Any], let requestID = params["requestID"] as? Int else {
@@ -761,6 +914,11 @@ class HtmlEpubDocumentViewController: UIViewController {
                 }
                 
                 if params.isEmpty {
+                    return
+                }
+
+                if params["hide"] as? Bool == true {
+                    viewModel.process(action: .hideAnnotationPopover)
                     return
                 }
 
@@ -803,6 +961,41 @@ class HtmlEpubDocumentViewController: UIViewController {
                     return
                 }
                 viewModel.process(action: .setViewStats(stats))
+
+            case "onRequestPassword":
+                showPasswordPrompt()
+
+            case "onInitThumbnails":
+                break
+
+            case "onSetPageLabels":
+                guard let params = data["params"] as? [String: Any], let labels = params["pageLabels"] as? [String] else { return }
+                pageLabels = labels
+
+            case "onRenderAnnotationImage":
+                guard let params = data["params"] as? [String: Any], let key = params["id"] as? String else { return }
+                requestedAnnotationPreviews.remove(key)
+                guard let dataUrl = params["image"] as? String,
+                      let base64 = dataUrl.split(separator: ",", maxSplits: 1).last,
+                      let imageData = Data(base64Encoded: String(base64)),
+                      let image = UIImage(data: imageData, scale: UIScreen.main.scale)
+                else { return }
+                annotationPreviews[key] = image
+                annotationPreviewRendered.on(.next((key, image)))
+
+            case "onRenderThumbnail":
+                guard let params = data["params"] as? [String: Any],
+                      let thumbnail = params["thumbnail"] as? [String: Any],
+                      let pageIndex = thumbnail["pageIndex"] as? Int,
+                      let dataUrl = thumbnail["image"] as? String,
+                      let base64 = dataUrl.split(separator: ",", maxSplits: 1).last,
+                      let imageData = Data(base64Encoded: String(base64)),
+                      let image = UIImage(data: imageData, scale: UIScreen.main.scale)
+                else {
+                    DDLogWarn("HtmlEpubDocumentViewController: event \(event) has invalid thumbnail")
+                    return
+                }
+                thumbnailRendered.on(.next((pageIndex, image)))
 
             case "onOpenLink":
                 guard let params = data["params"] as? [String: Any], let urlString = params["url"] as? String, let url = URL(string: urlString) else {

@@ -37,6 +37,9 @@ struct HtmlEpubReaderState: ViewModelState {
         static let lastReadAloudPosition = Changes(rawValue: 1 << 18)
         static let zoomReset = Changes(rawValue: 1 << 19)
         static let canZoomReset = Changes(rawValue: 1 << 20)
+        static let undoState = Changes(rawValue: 1 << 21)
+        static let navigation = Changes(rawValue: 1 << 22)
+        static let export = Changes(rawValue: 1 << 23)
     }
 
     /// What the reader displays.
@@ -83,6 +86,7 @@ struct HtmlEpubReaderState: ViewModelState {
         enum Page {
             case html(scrollYPercent: Double)
             case epub(cfi: String)
+            case pdf(pageIndex: Int)
         }
 
         let type: String
@@ -95,6 +99,8 @@ struct HtmlEpubReaderState: ViewModelState {
         let page: Page?
         /// Page of the source document to open at in standalone reading mode, `nil` otherwise.
         let initialPageIndex: Int?
+        /// Area of the initial page of a PDF to scroll to and highlight briefly, in PDF page coordinates.
+        let initialPreviewRects: [CGRect]?
         let scale: Double
         let selectedAnnotationKey: String?
     }
@@ -172,6 +178,8 @@ struct HtmlEpubReaderState: ViewModelState {
     let kind: Kind
     /// Page of the source document to open at in standalone reading mode, `nil` otherwise.
     let initialPageIndex: Int?
+    /// Area of the initial page of a PDF to scroll to and highlight briefly, in PDF page coordinates.
+    let initialPreviewRects: [CGRect]?
     let originalFile: File
     let readerDirectory: File
     let documentFile: File
@@ -188,6 +196,11 @@ struct HtmlEpubReaderState: ViewModelState {
     var settings: HtmlEpubSettings
     var activeTool: AnnotationTool?
     var toolColors: [AnnotationTool: UIColor]
+    /// Line width of ink, size of the eraser and font size of text annotations. PDF only.
+    var toolSizes: [AnnotationTool: CGFloat]
+    /// Whether the document has annotation changes which can be undone or redone. PDF only.
+    var canUndo: Bool
+    var canRedo: Bool
     var sortedKeys: [String]
     var snapshotKeys: [String]?
     var annotations: [String: HtmlEpubAnnotation]
@@ -236,6 +249,16 @@ struct HtmlEpubReaderState: ViewModelState {
     var scale: Double?
     /// Whether the document is zoomed, as reported by the view.
     var canZoomReset: Bool
+    /// Whether the document has positions to go back or forward to, after following a link or jumping to a page. PDF only.
+    var canNavigateBack: Bool = false
+    var canNavigateForward: Bool = false
+    /// Progress of exporting the PDF for sharing. PDF only.
+    var exportState: PDFExportState?
+
+    /// The document is a PDF displayed by the reader itself (PDF.js), not the structured text of one.
+    var isPdfDocument: Bool {
+        return !kind.isStandaloneReadingMode && originalFile.ext.lowercased() == "pdf"
+    }
 
     var readerFile: File {
         readerDirectory.copy(withName: "view", ext: "html")
@@ -245,6 +268,7 @@ struct HtmlEpubReaderState: ViewModelState {
         readerURL: URL?,
         kind: Kind = .document,
         initialPageIndex: Int? = nil,
+        initialPreviewRects: [CGRect]? = nil,
         url: URL,
         key: String,
         parentKey: String?,
@@ -259,6 +283,7 @@ struct HtmlEpubReaderState: ViewModelState {
         self.readerURL = readerURL ?? Bundle.main.url(forResource: "reader", withExtension: nil, subdirectory: "Bundled")
         self.kind = kind
         self.initialPageIndex = initialPageIndex
+        self.initialPreviewRects = initialPreviewRects
         let originalFile = Files.file(from: url)
         self.originalFile = originalFile
         readerDirectory = Files.temporaryDirectory
@@ -284,8 +309,18 @@ struct HtmlEpubReaderState: ViewModelState {
         toolColors = [
             .highlight: UIColor(hex: Defaults.shared.highlightColorHex),
             .underline: UIColor(hex: Defaults.shared.underlineColorHex),
-            .note: UIColor(hex: Defaults.shared.noteColorHex)
+            .note: UIColor(hex: Defaults.shared.noteColorHex),
+            .ink: UIColor(hex: Defaults.shared.inkColorHex),
+            .image: UIColor(hex: Defaults.shared.squareColorHex),
+            .freeText: UIColor(hex: Defaults.shared.textColorHex)
         ]
+        toolSizes = [
+            .ink: CGFloat(Defaults.shared.activeLineWidth),
+            .eraser: CGFloat(Defaults.shared.activeEraserSize),
+            .freeText: CGFloat(Defaults.shared.activeFontSize)
+        ]
+        canUndo = false
+        canRedo = false
         changes = []
         deletionEnabled = false
         selectedAnnotationsDuringEditing = []
@@ -325,5 +360,45 @@ extension HtmlEpubReaderState: ReaderState {
 
     var selectedReaderAnnotation: ReaderAnnotation? {
         return annotationPopoverKey.flatMap({ annotations[$0] })
+    }
+}
+
+/// Position within the page a PDF was left at. The page itself is a synced setting of the attachment; the offset within it is kept on
+/// this device only, for the most recently read documents.
+enum PdfScrollPositionStore {
+    struct Position {
+        let pageIndex: Int
+        let top: Double
+        let left: Double
+    }
+
+    private static let defaultsKey = "PdfReaderScrollPositions"
+    private static let limit = 200
+
+    private static func id(key: String, libraryId: LibraryIdentifier) -> String {
+        switch libraryId {
+        case .custom:
+            return "u_" + key
+
+        case .group(let groupId):
+            return "g\(groupId)_" + key
+        }
+    }
+
+    static func position(key: String, libraryId: LibraryIdentifier) -> Position? {
+        guard let stored = UserDefaults.standard.dictionary(forKey: defaultsKey)?[id(key: key, libraryId: libraryId)] as? [String: Double],
+              let pageIndex = stored["page"], let top = stored["top"], let left = stored["left"]
+        else { return nil }
+        return Position(pageIndex: Int(pageIndex), top: top, left: left)
+    }
+
+    static func store(pageIndex: Int, top: Double, left: Double, key: String, libraryId: LibraryIdentifier) {
+        var all = (UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: [String: Double]]) ?? [:]
+        all[id(key: key, libraryId: libraryId)] = ["page": Double(pageIndex), "top": top, "left": left, "date": Date().timeIntervalSince1970]
+        if all.count > limit {
+            let oldest = all.sorted(by: { ($0.value["date"] ?? 0) < ($1.value["date"] ?? 0) }).prefix(all.count - limit)
+            oldest.forEach({ all[$0.key] = nil })
+        }
+        UserDefaults.standard.set(all, forKey: defaultsKey)
     }
 }

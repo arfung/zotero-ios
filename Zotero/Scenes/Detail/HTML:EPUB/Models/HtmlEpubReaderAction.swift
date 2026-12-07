@@ -27,6 +27,8 @@ enum HtmlEpubReaderAction {
     case parseOutline(data: [String: Any])
     case processDocumentSearchResults(data: [String: Any])
     case removeAnnotation(String)
+    /// The document deleted annotations itself, for example by erasing ink completely or by undoing their creation.
+    case removeAnnotationsFromDocument([String])
     case removeSelectedAnnotations
     case saveAnnotations([String: Any])
     case searchAnnotations(String)
@@ -42,10 +44,13 @@ enum HtmlEpubReaderAction {
     case setSettings(HtmlEpubSettings)
     case setSidebarEditingEnabled(Bool)
     case setTags(key: String, tags: [Tag])
+    case setUndoState(canUndo: Bool, canRedo: Bool)
     case setToolOptions(color: String?, size: CGFloat?, tool: AnnotationTool)
     case setViewState([String: Any])
     case setViewStats([String: Any])
     case showAnnotationPopover(key: String, rect: CGRect)
+    case hideAnnotationPopover
+    case export(includeAnnotations: Bool)
     /// Starts a read aloud highlight session. Saves of the annotation created by the reader for the session are ignored until the session ends.
     case startReadAloudAnnotationSession
     case toggleTool(AnnotationTool)

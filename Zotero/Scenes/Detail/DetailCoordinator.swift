@@ -340,6 +340,19 @@ final class DetailCoordinator: Coordinator {
         preselectedAnnotationKey: String? = nil,
         previewRects: [CGRect]? = nil
     ) -> NavigationViewController {
+        if FeatureGates.enabled.contains(.pdfjsReader) {
+            return createHtmlEpubController(
+                key: key,
+                parentKey: parentKey,
+                libraryId: libraryId,
+                url: url,
+                readerURL: nil,
+                preselectedAnnotationKey: preselectedAnnotationKey,
+                initialPageIndex: page,
+                initialPreviewRects: previewRects
+            )
+        }
+
         let navigationController = NavigationViewController()
         navigationController.modalPresentationStyle = .fullScreen
 
@@ -368,6 +381,8 @@ final class DetailCoordinator: Coordinator {
         url: URL,
         readerURL: URL?,
         preselectedAnnotationKey: String? = nil,
+        initialPageIndex: Int? = nil,
+        initialPreviewRects: [CGRect]? = nil,
         kind: HtmlEpubReaderState.Kind = .document,
         pageRegionRenderer: PDFPageRegionRenderer? = nil,
         sourceContext: ReadingModeSourceContext? = nil
@@ -381,6 +396,8 @@ final class DetailCoordinator: Coordinator {
             url: url,
             readerURL: readerURL,
             preselectedAnnotationKey: preselectedAnnotationKey,
+            initialPageIndex: initialPageIndex,
+            initialPreviewRects: initialPreviewRects,
             kind: kind,
             pageRegionRenderer: pageRegionRenderer,
             sourceContext: sourceContext,

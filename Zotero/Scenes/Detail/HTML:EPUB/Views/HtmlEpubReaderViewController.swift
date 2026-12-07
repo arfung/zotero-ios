@@ -16,6 +16,13 @@ protocol HtmlEpubReaderContainerDelegate: AnyObject {
     var isSidebarVisible: Bool { get }
     var isReadAloudAvailable: Bool { get }
 
+    /// Image of an ink or image annotation of a PDF. Nil until the reader rendered it, which `annotationPreviewRendered` reports.
+    func annotationPreview(for key: String) -> UIImage?
+    var annotationPreviewRendered: Observable<(String, UIImage)>? { get }
+    /// Changes the font size of a text annotation of a PDF. The reader refits the box and saves the annotation.
+    func setTextAnnotationFontSize(key: String, size: CGFloat)
+    /// Merges ink annotations of a PDF into one.
+    func mergeAnnotations(keys: [String])
     func show(url: URL)
     /// Reports that the reader created its view content, or failed to. In standalone reading mode a failure means the
     /// structured document text couldn't be displayed.
@@ -60,6 +67,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     typealias SidebarController = HtmlEpubSidebarViewController
 
     private enum NavigationBarButton: Int {
+        case share = 1
         case sidebar = 7
     }
 
@@ -153,6 +161,48 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     private lazy var settingsButton: UIBarButtonItem = {
         return ReaderSettingsMenu.createBarButtonItem(menu: createSettingsMenu())
     }()
+    /// Citation of the parent item and export of the file. PDF only.
+    private lazy var shareButton: UIBarButtonItem = {
+        let share = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), style: .plain, target: nil, action: nil)
+        share.accessibilityLabel = L10n.Accessibility.Pdf.share
+        share.title = L10n.Accessibility.Pdf.share
+        share.tag = NavigationBarButton.share.rawValue
+        let deferredMenu = UIDeferredMenuElement.uncached { [weak self] elementProvider in
+            var elements: [UIMenuElement] = []
+            defer {
+                elementProvider(elements)
+            }
+            guard let self else { return }
+
+            if let parentKey = viewModel.state.parentKey {
+                elements.append(UIAction(title: L10n.Citation.copyCitation, image: .init(systemName: "doc.on.doc")) { [weak self] _ in
+                    guard let self else { return }
+                    coordinatorDelegate?.showCitation(for: parentKey, libraryId: viewModel.state.library.identifier)
+                })
+                elements.append(UIAction(title: L10n.Citation.copyBibliography, image: .init(systemName: "doc.on.doc")) { [weak self] _ in
+                    guard let self else { return }
+                    coordinatorDelegate?.copyBibliography(using: self, for: parentKey, libraryId: viewModel.state.library.identifier)
+                })
+            }
+
+            let exportOriginal = UIAction(title: L10n.Pdf.Export.export, image: .init(systemName: "square.and.arrow.up")) { [weak self] _ in
+                self?.viewModel.process(action: .export(includeAnnotations: false))
+            }
+            exportOriginal.accessibilityValue = L10n.Accessibility.Pdf.export
+            elements.append(exportOriginal)
+
+            if !viewModel.state.annotations.isEmpty {
+                let exportAnnotated = UIAction(title: L10n.Pdf.Export.exportAnnotated, image: .init(systemName: "square.and.arrow.up")) { [weak self] _ in
+                    self?.viewModel.process(action: .export(includeAnnotations: true))
+                }
+                exportAnnotated.accessibilityValue = L10n.Accessibility.Pdf.exportAnnotated
+                elements.append(exportAnnotated)
+            }
+        }
+        share.menu = UIMenu(children: [deferredMenu])
+        return share
+    }()
+    private var intraDocumentNavigationHandler: IntraDocumentNavigationButtonsHandler?
     private lazy var searchButton: UIBarButtonItem = {
         let search = UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), style: .plain, target: nil, action: nil)
         search.accessibilityLabel = L10n.Accessibility.Pdf.searchPdf
@@ -253,6 +303,14 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             let mode: ReadingModeHandler.Mode
             switch viewModel.state.kind {
             case .document:
+                if viewModel.state.isPdfDocument {
+                    // A PDF has no overlay for its structured text. Like in the previous PDF reader, reading mode is another reader presented over this one.
+                    let button = ReadingModeBarButton { [weak self] in
+                        self?.showPdfReadingMode()
+                    }
+                    navigationBarLeadingItems.append(button.item)
+                    return
+                }
                 guard ["html", "htm"].contains(file.ext.lowercased()) else {
                     DDLogInfo("HtmlEpubReaderViewController: no reading mode for '\(file.ext)' document")
                     return
@@ -340,7 +398,11 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             documentController.pageRegionRenderer = pageRegionRenderer
             documentController.view.translatesAutoresizingMaskIntoConstraints = false
 
-            let annotationToolbar = AnnotationToolbarViewController(tools: Defaults.shared.htmlEpubAnnotationTools.map({ $0.type }), undoRedoEnabled: false, size: navigationBarHeight)
+            let annotationToolbar = AnnotationToolbarViewController(
+                tools: (viewModel.state.isPdfDocument ? Defaults.shared.pdfAnnotationTools : Defaults.shared.htmlEpubAnnotationTools).map({ $0.type }),
+                undoRedoEnabled: viewModel.state.isPdfDocument,
+                size: navigationBarHeight
+            )
             annotationToolbar.delegate = self
 
             let pageIndicator = UIView()
@@ -361,6 +423,35 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             view.addSubview(documentController.view)
             view.addSubview(annotationToolbar.view)
             view.addSubview(pageIndicator)
+
+            if viewModel.state.isPdfDocument {
+                // Buttons to return from a followed link or a jump to another page.
+                let handler = IntraDocumentNavigationButtonsHandler(
+                    back: { [weak self] in
+                        self?.documentController?.navigateBack()
+                        self?.intraDocumentNavigationHandler?.backActionExecuted()
+                    },
+                    forward: { [weak self] in
+                        self?.documentController?.navigateForward()
+                        self?.intraDocumentNavigationHandler?.forwardActionExecuted()
+                    },
+                    delegate: self
+                )
+                handler.interfaceIsVisible = statusBarVisible
+                let backButton = handler.backButton
+                let forwardButton = handler.forwardButton
+                view.addSubview(backButton)
+                view.addSubview(forwardButton)
+                NSLayoutConstraint.activate([
+                    backButton.leadingAnchor.constraint(equalTo: documentController.view.leadingAnchor, constant: 20),
+                    documentController.view.bottomAnchor.constraint(equalTo: backButton.bottomAnchor, constant: 40),
+                    forwardButton.trailingAnchor.constraint(equalTo: documentController.view.trailingAnchor, constant: -20),
+                    forwardButton.heightAnchor.constraint(equalTo: backButton.heightAnchor),
+                    forwardButton.centerYAnchor.constraint(equalTo: backButton.centerYAnchor)
+                ])
+                handler.set(hasBackActions: false, hasForwardActions: false)
+                intraDocumentNavigationHandler = handler
+            }
 
             let documentLeftConstraint = documentController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor)
             let documentTopConstraint = documentController.view.topAnchor.constraint(equalTo: view.topAnchor)
@@ -535,6 +626,10 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             annotationToolbarController?.set(activeColor: color)
         }
 
+        if state.changes.contains(.undoState) {
+            annotationToolbarController?.didChange(undoState: state.canUndo, redoState: state.canRedo)
+        }
+
         if state.changes.contains(.activeTool) {
             if state.activeTool != nil {
                 readAloudHandler?.confirmActiveHighlightSession()
@@ -548,6 +643,14 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
         if state.changes.contains(.settings) || state.changes.contains(.canZoomReset) {
             settingsButton.menu = createSettingsMenu()
+        }
+
+        if state.changes.contains(.navigation) {
+            intraDocumentNavigationHandler?.set(hasBackActions: state.canNavigateBack, hasForwardActions: state.canNavigateForward)
+        }
+
+        if state.changes.contains(.export) {
+            update(exportState: state.exportState)
         }
 
         if state.changes.contains(.lastReadAloudPosition) {
@@ -598,7 +701,8 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
 
         func showPopover(forKey key: String, rect: CGRect) {
-            guard !isSidebarVisible else { return }
+            // With the list of annotations open the annotation is edited there. The outline and thumbnails offer no way to edit it.
+            guard !isSidebarVisible || sidebarController?.isShowingAnnotations == false else { return }
             let observable = coordinatorDelegate?.showAnnotationPopover(
                 state: viewModel.state,
                 sourceRect: rect,
@@ -634,7 +738,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                 if state.changes.contains(.tags) {
                     viewModel.process(action: .setTags(key: key, tags: state.tags))
                 }
-                if state.changes.contains(.highlight) || state.changes.contains(.type) {
+                if state.changes.contains(.highlight) || state.changes.contains(.type) || state.changes.contains(.lineWidth) {
                     viewModel.process(action:
                         .updateAnnotationProperties(
                             key: key,
@@ -725,8 +829,36 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         sourceContext?.sidebarVisibilityChanged(isSidebarVisible)
     }
 
+    /// Shows the progress of an export in place of the share button, and the share sheet once the file is ready.
+    private func update(exportState: PDFExportState?) {
+        var items = navigationBarOverflowItems
+        guard let shareId = items.firstIndex(where: { $0.tag == NavigationBarButton.share.rawValue }), let exportState else { return }
+
+        switch exportState {
+        case .preparing:
+            let indicator = UIActivityIndicatorView(style: .medium)
+            indicator.startAnimating()
+            let button = UIBarButtonItem(customView: indicator)
+            button.tag = NavigationBarButton.share.rawValue
+            items[shareId] = button
+
+        case .exported(let file):
+            DDLogInfo("HtmlEpubReaderViewController: share pdf file - \(file.createUrl().absoluteString)")
+            items[shareId] = shareButton
+            coordinatorDelegate?.share(url: file.createUrl(), barButton: shareButton)
+
+        case .failed(let error):
+            DDLogError("HtmlEpubReaderViewController: could not export pdf - \(error)")
+            coordinatorDelegate?.show(error: error)
+            items[shareId] = shareButton
+        }
+
+        navigationBarOverflowItems = items
+        applyNavigationBarButtons(windowSize: view.window?.bounds.size ?? .zero)
+    }
+
     private func createSettingsMenu() -> UIMenu {
-        let sections = viewModel.state.settings.createMenuSections { [weak self] settings in
+        let sections = viewModel.state.settings.createMenuSections(isPdf: viewModel.state.isPdfDocument) { [weak self] settings in
             self?.set(settings: settings)
         }
         var resetZoomAttributes: UIMenuElement.Attributes = .keepsMenuPresented
@@ -745,6 +877,38 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
         viewModel.process(action: .setSettings(settings))
         sourceContext?.appearanceChanged(settings.appearance)
+    }
+
+    /// Presents the structured text of this PDF in its own reader, full screen over this one. Turning reading mode off there returns here, closing
+    /// the document there closes this reader as well.
+    private func showPdfReadingMode() {
+        guard let coordinatorDelegate, (navigationController ?? self).presentedViewController == nil else { return }
+        coordinatorDelegate.showReadingMode(
+            userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
+            sourceContext: ReadingModeSourceContext(
+                isSidebarVisible: isSidebarVisible,
+                toolbarState: toolbarState,
+                initialPageIndex: viewModel.state.currentPage?.index,
+                documentPassword: documentController?.enteredPassword,
+                appearance: viewModel.state.settings.appearance,
+                close: { [weak self] in self?.close() },
+                sidebarVisibilityChanged: { _ in },
+                toolbarStateChanged: { [weak self] state in self?.toolbarState = state },
+                appearanceChanged: { [weak self] appearance in
+                    guard let self, viewModel.state.settings.appearance != appearance else { return }
+                    var settings = viewModel.state.settings
+                    settings.appearance = appearance
+                    set(settings: settings)
+                },
+                // The page read in reading mode is where this reader continues.
+                pageChanged: { [weak self] page in
+                    guard let self, viewModel.state.currentPage?.index != page else { return }
+                    documentController?.show(location: ["pageIndex": page])
+                },
+                readAloudHandOff: readAloudHandler?.stopForHandOff(),
+                readAloudHandedBack: { _ in }
+            )
+        )
     }
 
     private func close() {
@@ -790,8 +954,14 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     /// collapse into a "•••" menu when space is tight, in visual order search · settings), while the annotation
     /// toolbar toggle stays fixed inboard of them.
     private func updateNavigationBarTrailingItems() {
-        navigationBarOverflowItems = [searchButton, settingsButton]
+        navigationBarOverflowItems = viewModel.state.isPdfDocument ? [shareButton, searchButton, settingsButton] : [searchButton, settingsButton]
         navigationBarTrailingFixedItems = viewModel.state.library.metadataEditable ? [toolbarButton] : []
+    }
+}
+
+extension HtmlEpubReaderViewController: IntraDocumentNavigationButtonsHandlerDelegate {
+    var sidebarView: UIView? {
+        return sidebarController?.view
     }
 }
 
@@ -858,11 +1028,11 @@ extension HtmlEpubReaderViewController: AnnotationToolbarDelegate {
     }
 
     var canUndo: Bool {
-        return false
+        return viewModel.state.canUndo
     }
 
     var canRedo: Bool {
-        return false
+        return viewModel.state.canRedo
     }
 
     var maxAvailableToolbarSize: CGFloat {
@@ -890,7 +1060,7 @@ extension HtmlEpubReaderViewController: AnnotationToolbarDelegate {
         coordinatorDelegate?.showToolSettings(
             tool: tool,
             colorHex: colorHex,
-            sizeValue: nil,
+            sizeValue: viewModel.state.toolSizes[tool].flatMap(Float.init),
             sourceItem: sourceItem,
             userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle
         ) { [weak self] newColor, newSize in
@@ -899,9 +1069,11 @@ extension HtmlEpubReaderViewController: AnnotationToolbarDelegate {
     }
 
     func performUndo() {
+        documentController?.undo()
     }
 
     func performRedo() {
+        documentController?.redo()
     }
 }
 
@@ -912,6 +1084,22 @@ extension HtmlEpubReaderViewController: UIPopoverPresentationControllerDelegate 
 }
 
 extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
+    func annotationPreview(for key: String) -> UIImage? {
+        return documentController?.annotationPreview(for: key)
+    }
+
+    var annotationPreviewRendered: Observable<(String, UIImage)>? {
+        return documentController?.annotationPreviewRendered.asObservable()
+    }
+
+    func setTextAnnotationFontSize(key: String, size: CGFloat) {
+        documentController?.setTextAnnotationFontSize(key: key, size: size)
+    }
+
+    func mergeAnnotations(keys: [String]) {
+        documentController?.mergeAnnotations(keys: keys)
+    }
+
     var isReadAloudAvailable: Bool {
         readAloudHandler != nil
     }
@@ -951,6 +1139,7 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
 
         isChangingInterfaceVisibility = true
         statusBarVisible = !isHidden
+        intraDocumentNavigationHandler?.interfaceIsVisible = !isHidden
         annotationToolbarHandler?.interfaceVisibilityDidChange()
         updateContainerInsets(force: true)
 
@@ -1009,6 +1198,7 @@ extension HtmlEpubReaderViewController: ParentWithSidebarController {
         ])
 
         self.sidebarController = sidebarController
+        intraDocumentNavigationHandler?.updateButtonsZPosition()
         sidebarControllerLeft = sidebarLeftConstraint
         view.layoutIfNeeded()
     }
@@ -1040,6 +1230,18 @@ extension HtmlEpubReaderViewController: ReaderAnnotationsDelegate {
 }
 
 extension HtmlEpubReaderViewController: HtmlEpubSidebarDelegate {
+    var thumbnailRendered: Observable<(Int, UIImage)>? {
+        return documentController?.thumbnailRendered.asObservable()
+    }
+
+    var pageLabels: [String] {
+        return documentController?.pageLabels ?? []
+    }
+
+    func renderThumbnails(pageIndexes: [Int], maxHeight: CGFloat) {
+        documentController?.renderThumbnails(pageIndexes: pageIndexes, maxHeight: maxHeight)
+    }
+
     func tableOfContentsSelected(location: [String: Any]) {
         documentController?.show(location: location)
         if isSidebarVisible && sidebarController?.view.frame.width == view.frame.width {

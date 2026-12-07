@@ -19,6 +19,8 @@ struct FeatureGates: OptionSet {
     static let speech = FeatureGates(rawValue: 1 << 3)
     static let documentWorkerDebugging = FeatureGates(rawValue: 1 << 4)
     static let readingMode = FeatureGates(rawValue: 1 << 5)
+    /// Opens PDFs in the web reader (PDF.js), the same reader which displays snapshots and EPUBs, instead of the native PDF reader.
+    static let pdfjsReader = FeatureGates(rawValue: 1 << 6)
 
     static var enabled: FeatureGates {
         var gates: FeatureGates = []
@@ -30,6 +32,7 @@ struct FeatureGates: OptionSet {
         gates.insert(.speech)
         gates.insert(.documentWorkerDebugging)
         gates.insert(.readingMode)
+        gates.insert(.pdfjsReader)
 #else
 #if FEATURE_GATE_DOCUMENT_WORKER
         gates.insert(.documentWorker)
@@ -57,6 +60,10 @@ struct FeatureGates: OptionSet {
         gates.insert(.readingMode)
         // Reading mode renders the structured document text, which the document worker extracts.
         gates.insert(.documentWorker)
+#endif
+
+#if FEATURE_GATE_PDFJS_READER
+        gates.insert(.pdfjsReader)
 #endif
 #endif
 

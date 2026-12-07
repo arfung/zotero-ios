@@ -161,6 +161,13 @@ class HtmlEpubDocumentViewController: UIViewController {
                 view.safeAreaLayoutGuide.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
                 view.safeAreaLayoutGuide.trailingAnchor.constraint(equalTo: webView.trailingAnchor)
             ])
+            // A pinch on a trackpad doesn't reach the web content as touch events, so the reader can't see it. Pinches on the screen are handled
+            // by the reader itself.
+            let trackpadPinchRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(handleTrackpadPinch(_:)))
+            trackpadPinchRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+            trackpadPinchRecognizer.delegate = self
+            webView.addGestureRecognizer(trackpadPinchRecognizer)
+
             self.webView = webView
             webViewHandler = WebViewHandler(webView: webView, javascriptHandlers: JSHandlers.allCases.map({ $0.rawValue }))
             webViewHandler.receivedMessageHandler = { [weak self] handler, message in
@@ -170,6 +177,37 @@ class HtmlEpubDocumentViewController: UIViewController {
     }
 
     // MARK: - Actions
+
+    func zoomIn() {
+        webViewHandler.call(javascript: "window._view.zoomIn();").subscribe().disposed(by: disposeBag)
+    }
+
+    func zoomOut() {
+        webViewHandler.call(javascript: "window._view.zoomOut();").subscribe().disposed(by: disposeBag)
+    }
+
+    func zoomReset() {
+        webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
+    }
+
+    @objc private func handleTrackpadPinch(_ recognizer: UIPinchGestureRecognizer) {
+        let javascript: String
+        switch recognizer.state {
+        case .began:
+            let location = recognizer.location(in: webView)
+            javascript = "window._view.startPinchZoom(\(location.x), \(location.y)); window._view.updatePinchZoom(\(recognizer.scale));"
+
+        case .changed:
+            javascript = "window._view.updatePinchZoom(\(recognizer.scale));"
+
+        case .ended, .cancelled, .failed:
+            javascript = "window._view.endPinchZoom();"
+
+        default:
+            return
+        }
+        webViewHandler.call(javascript: javascript).subscribe().disposed(by: disposeBag)
+    }
 
     func show(location: [String: Any]) {
         webViewHandler.call(javascript: "navigate({ location: \(WebViewEncoder.encodeAsJSONForJavascript(location)) });").subscribe().disposed(by: disposeBag)
@@ -835,5 +873,11 @@ extension HtmlEpubDocumentViewController: ParentWithSidebarDocumentController {
     func disableAnnotationTools() {
         guard let tool = viewModel.state.activeTool else { return }
         viewModel.process(action: .toggleTool(tool))
+    }
+}
+
+extension HtmlEpubDocumentViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return true
     }
 }

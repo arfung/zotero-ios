@@ -495,6 +495,31 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         })
     }
 
+    override var keyCommands: [UIKeyCommand]? {
+        let commands: [UIKeyCommand] = [
+            .init(action: #selector(zoomIn), input: "=", modifierFlags: .command),
+            .init(action: #selector(zoomIn), input: "+", modifierFlags: .command),
+            .init(action: #selector(zoomIn), input: "=", modifierFlags: [.command, .shift]),
+            .init(action: #selector(zoomOut), input: "-", modifierFlags: .command),
+            .init(title: L10n.Reader.Settings.Zoom.reset, action: #selector(zoomReset), input: "0", modifierFlags: .command)
+        ]
+        // The system uses these combinations for text size, which doesn't apply here
+        commands.forEach({ $0.wantsPriorityOverSystemBehavior = true })
+        return commands
+    }
+
+    @objc private func zoomIn() {
+        documentController?.zoomIn()
+    }
+
+    @objc private func zoomOut() {
+        documentController?.zoomOut()
+    }
+
+    @objc private func zoomReset() {
+        documentController?.zoomReset()
+    }
+
     override var prefersStatusBarHidden: Bool {
         return !statusBarVisible
     }

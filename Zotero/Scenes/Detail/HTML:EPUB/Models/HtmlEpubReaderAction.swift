@@ -50,7 +50,7 @@ enum HtmlEpubReaderAction {
     case setViewStats([String: Any])
     case showAnnotationPopover(key: String, rect: CGRect)
     case hideAnnotationPopover
-    case export(includeAnnotations: Bool)
+    case export(includeAnnotations: Bool, password: String?)
     /// Starts a read aloud highlight session. Saves of the annotation created by the reader for the session are ignored until the session ends.
     case startReadAloudAnnotationSession
     case toggleTool(AnnotationTool)

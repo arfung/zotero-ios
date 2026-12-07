@@ -9,7 +9,6 @@
 import UIKit
 
 import CocoaLumberjackSwift
-import PSPDFKit
 import RealmSwift
 
 final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbProcessingActionHandler {
@@ -24,6 +23,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     private unowned let idleTimerController: IdleTimerController
     private unowned let lastReadWatcher: LastReadWatcher
     let backgroundQueue: DispatchQueue
+    private var pdfExporter: PDFWorkerDocumentExporter?
 
     init(
         dbStorage: DbStorage,
@@ -195,8 +195,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         case .userInterfaceStyleChanged(let userInterface):
             userInterfaceChanged(interfaceStyle: userInterface, in: viewModel)
 
-        case .export(let includeAnnotations):
-            export(includeAnnotations: includeAnnotations, in: viewModel)
+        case .export(let includeAnnotations, let password):
+            export(includeAnnotations: includeAnnotations, password: password, in: viewModel)
 
         case .resetZoom:
             update(viewModel: viewModel) { state in
@@ -327,53 +327,51 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     }
 
     /// Creates a copy of the PDF for sharing, optionally with the annotations written into the file.
-    private func export(includeAnnotations: Bool, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+    private func export(includeAnnotations: Bool, password: String?, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
         guard viewModel.state.isPdfDocument else { return }
-        let url = viewModel.state.originalFile.createUrl()
 
         update(viewModel: viewModel) { state in
             state.exportState = .preparing
             state.changes = .export
         }
 
-        var annotations: [PSPDFKit.Annotation] = []
+        // The annotations are written into the file by the document worker, like the desktop app does it.
+        var annotations: [[String: Any]] = []
         if includeAnnotations {
-            do {
-                // The annotations are written into the file by PSPDFKit, the reader can't do it.
-                let document = Document(url: url)
-                let request = ReadAnnotationsDbRequest(attachmentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier, page: nil)
-                let items = try dbStorage.perform(request: request, on: .main)
-                annotations = AnnotationConverter.annotations(
-                    from: items,
-                    type: .export,
-                    appearance: .light,
-                    currentUserId: viewModel.state.userId,
-                    library: viewModel.state.library,
-                    displayName: Defaults.shared.displayName,
-                    username: viewModel.state.username,
-                    documentPageCount: document.pageCount,
-                    boundingBoxConverter: document
-                )
-            } catch let error {
-                DDLogError("HtmlEpubReaderActionHandler: can't read annotations for export - \(error)")
+            let formatter = ISO8601DateFormatter()
+            annotations = viewModel.state.sortedKeys.compactMap { key -> [String: Any]? in
+                guard let annotation = viewModel.state.annotations[key], annotation.position["pageIndex"] is NSNumber else { return nil }
+                return [
+                    "id": annotation.key,
+                    "type": annotation.type.rawValue,
+                    "authorName": annotation.author,
+                    "comment": annotation.comment.replacingOccurrences(of: "</?(i|b|sub|sup)>", with: "", options: .regularExpression),
+                    "color": annotation.color,
+                    "position": annotation.position,
+                    "dateModified": formatter.string(from: annotation.dateModified),
+                    "tags": annotation.tags.map({ $0.name })
+                ]
             }
         }
 
-        PDFDocumentExporter.export(
+        let exporter = PDFWorkerDocumentExporter(fileStorage: fileStorage, dbStorage: dbStorage)
+        pdfExporter = exporter
+        exporter.export(
             annotations: annotations,
+            password: password,
             key: viewModel.state.key,
             libraryId: viewModel.state.library.identifier,
-            url: url,
-            fileStorage: fileStorage,
-            dbStorage: dbStorage,
+            url: viewModel.state.originalFile.createUrl(),
             completed: { [weak self, weak viewModel] result in
                 guard let self, let viewModel else { return }
+                pdfExporter = nil
                 update(viewModel: viewModel) { state in
                     switch result {
                     case .success(let file):
                         state.exportState = .exported(file)
 
                     case .failure(let error):
+                        DDLogError("HtmlEpubReaderActionHandler: can't export pdf - \(error)")
                         state.exportState = .failed(error)
                     }
                     state.changes = .export

@@ -223,26 +223,45 @@ extension AppDelegate: SceneActivityCounter {
 }
 
 extension AppDelegate: UIApplicationDelegate {
+    /// Readers and document workers copy their files to temporary directories and remove them when they are closed. A directory stays behind
+    /// when the app is terminated while they are open, so the leftovers are removed on launch, before anything creates a new one.
+    private func removeLeftoverTemporaryDirectories() {
+        let cacheUrl = Files.cache.createUrl()
+        guard let contents = try? FileManager.default.contentsOfDirectory(at: cacheUrl, includingPropertiesForKeys: nil) else { return }
+        let leftovers = contents.filter({ UUID(uuidString: $0.lastPathComponent) != nil })
+        guard !leftovers.isEmpty else { return }
+        DDLogInfo("AppDelegate: remove \(leftovers.count) leftover temporary directories")
+        DispatchQueue.global(qos: .utility).async {
+            for url in leftovers {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         if #available(iOS 26.0, *) {
             // TODO: - Remove when no longer necessary (hopefully when Xcode 26 is out of beta)
             nw_tls_create_options()
         }
-        if let key = Licenses.shared.pspdfkitKey {
-            PSPDFKit.SDK.setLicenseKey(key)
+        // PSPDFKit isn't used when PDFs are opened by the web reader, so it's not set up either.
+        if !FeatureGates.enabled.contains(.pdfjsReader) {
+            if let key = Licenses.shared.pspdfkitKey {
+                PSPDFKit.SDK.setLicenseKey(key)
+            }
+            DDLogInfo("AppDelegate: clearPSPDFKitCacheGuard: \(Defaults.shared.clearPSPDFKitCacheGuard); currentClearPSPDFKitCacheGuard: \(Defaults.currentClearPSPDFKitCacheGuard)")
+            if Defaults.shared.clearPSPDFKitCacheGuard < Defaults.currentClearPSPDFKitCacheGuard {
+                PSPDFKit.SDK.shared.cache.clear()
+                DDLogInfo("AppDelegate: did clear PSPDFKit cache")
+                Defaults.shared.clearPSPDFKitCacheGuard = Defaults.currentClearPSPDFKitCacheGuard
+            }
+            PSPDFKit.SDK.shared.styleManager.setLastUsedValue(AnnotationsConfig.imageAnnotationLineWidth,
+                                                              forProperty: "lineWidth",
+                                                              forKey: PSPDFKit.Annotation.ToolVariantID(tool: .square))
         }
-        DDLogInfo("AppDelegate: clearPSPDFKitCacheGuard: \(Defaults.shared.clearPSPDFKitCacheGuard); currentClearPSPDFKitCacheGuard: \(Defaults.currentClearPSPDFKitCacheGuard)")
-        if Defaults.shared.clearPSPDFKitCacheGuard < Defaults.currentClearPSPDFKitCacheGuard {
-            PSPDFKit.SDK.shared.cache.clear()
-            DDLogInfo("AppDelegate: did clear PSPDFKit cache")
-            Defaults.shared.clearPSPDFKitCacheGuard = Defaults.currentClearPSPDFKitCacheGuard
-        }
-        PSPDFKit.SDK.shared.styleManager.setLastUsedValue(AnnotationsConfig.imageAnnotationLineWidth,
-                                                          forProperty: "lineWidth",
-                                                          forKey: PSPDFKit.Annotation.ToolVariantID(tool: .square))
 
         DeviceInfoProvider.delegateStart = CFAbsoluteTimeGetCurrent()
         self.setupLogs()
+        self.removeLeftoverTemporaryDirectories()
         self.controllers = Controllers()
         self.setupAppearance()
         self.setupExportDefaults()

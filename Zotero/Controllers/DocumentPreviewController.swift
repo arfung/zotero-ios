@@ -7,6 +7,7 @@
 //
 
 import ImageIO
+import PDFKit
 import UIKit
 
 import CocoaLumberjackSwift
@@ -233,6 +234,10 @@ private enum PDFPreviewRenderer {
     private static let minLargeGlyphCount = 5
 
     static func render(url: URL, maxPixelSize: CGFloat) throws -> CGImage? {
+        if FeatureGates.enabled.contains(.pdfjsReader) {
+            // PSPDFKit isn't used when PDFs are opened by the web reader, the system renders the page instead.
+            return renderWithSystem(url: url, maxPixelSize: maxPixelSize)
+        }
         let document = Document(url: url)
         guard document.isValid, !document.isLocked, document.pageCount > 0 else { return nil }
         guard let pageIndex = pickPage(in: document), let pageInfo = document.pageInfoForPage(at: pageIndex) else { return nil }
@@ -279,6 +284,76 @@ private enum PDFPreviewRenderer {
             inkCoverage: coverage.ink,
             colorCoverage: coverage.color,
             glyphCount: glyphs.count,
+            hasLargeText: largeGlyphCount >= minLargeGlyphCount
+        )
+    }
+
+    private static func renderWithSystem(url: URL, maxPixelSize: CGFloat) -> CGImage? {
+        guard let document = PDFKit.PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else { return nil }
+
+        var picked: PDFKit.PDFPage?
+        var firstNonBlank: PDFKit.PDFPage?
+        for pageIndex in 0..<min(document.pageCount, Int(maxCandidatePages)) {
+            guard let page = document.page(at: pageIndex), let metrics = autoreleasepool(invoking: { measure(page: page) }) else { continue }
+            if firstNonBlank == nil {
+                guard !metrics.isBlank else { continue }
+                if metrics.isCoverLike || metrics.hasLargeText {
+                    picked = page
+                    break
+                }
+                firstNonBlank = page
+            } else if metrics.isStrongCover {
+                picked = page
+                break
+            }
+        }
+
+        guard let page = picked ?? firstNonBlank else { return nil }
+        return image(of: page, maxPixelSize: maxPixelSize)
+    }
+
+    private static func image(of page: PDFKit.PDFPage, maxPixelSize: CGFloat) -> CGImage? {
+        let bounds = page.bounds(for: .cropBox)
+        // The bounds don't include the rotation of the page, the rendered image does.
+        let isSideways = page.rotation % 180 != 0
+        let pageSize = isSideways ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
+        guard pageSize.width > 0, pageSize.height > 0 else { return nil }
+        let size = fittedSize(of: pageSize, maxPixelSize: maxPixelSize)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            // PDF pages are drawn with the origin in the bottom left corner.
+            context.cgContext.translateBy(x: 0, y: size.height)
+            context.cgContext.scaleBy(x: size.width / pageSize.width, y: -size.height / pageSize.height)
+            page.draw(with: .cropBox, to: context.cgContext)
+        }.cgImage
+    }
+
+    private static func measure(page: PDFKit.PDFPage) -> PageMetrics? {
+        let pageHeight = page.bounds(for: .cropBox).height
+        guard pageHeight > 0, let coverage = image(of: page, maxPixelSize: analysisPixelSize).flatMap(coverage(of:)) else { return nil }
+
+        let characters = Array((page.string ?? "").utf16)
+        let whitespace = CharacterSet.whitespacesAndNewlines
+        let minLargeHeight = pageHeight * largeTextRelativeHeight
+        var glyphCount = 0
+        var largeGlyphCount = 0
+        for (index, character) in characters.enumerated() {
+            if let scalar = Unicode.Scalar(character), whitespace.contains(scalar) { continue }
+            glyphCount += 1
+            // Only the beginning of the page is checked for large text, a title is found there and the rest isn't needed.
+            if largeGlyphCount < minLargeGlyphCount, glyphCount <= 500, page.characterBounds(at: index).height >= minLargeHeight {
+                largeGlyphCount += 1
+            }
+        }
+
+        return PageMetrics(
+            inkCoverage: coverage.ink,
+            colorCoverage: coverage.color,
+            glyphCount: glyphCount,
             hasLargeText: largeGlyphCount >= minLargeGlyphCount
         )
     }

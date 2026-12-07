@@ -123,7 +123,14 @@ final class CarPlayReadAloudSession {
         documentTitle = title
         documentAuthors = authors
         isStructuredDocument = contentType != "application/pdf"
-        pageCount = isStructuredDocument ? 1 : Document(url: file.createUrl()).pageCount
+        if isStructuredDocument {
+            pageCount = 1
+        } else if FeatureGates.enabled.contains(.pdfjsReader) {
+            // PSPDFKit isn't used when PDFs are opened by the web reader.
+            pageCount = PageCount(CGPDFDocument(file.createUrl() as CFURL)?.numberOfPages ?? 0)
+        } else {
+            pageCount = Document(url: file.createUrl()).pageCount
+        }
         currentPage = 0
         remoteVoicesController = RemoteVoicesController(apiClient: apiClient)
         positionStore = CarPlayReadAloudPositionStore(key: key, libraryId: libraryId, dbStorage: dbStorage)

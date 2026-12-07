@@ -42,7 +42,7 @@ class HtmlEpubSidebarViewController: UIViewController {
 
     /// Page thumbnails exist only for PDFs.
     private var sortedTabs: [Tab] {
-        return viewModel.state.isPdfDocument ? [.annotations, .outline, .thumbnails] : [.annotations, .outline]
+        return viewModel.state.isPdfDocument ? [.thumbnails, .annotations, .outline] : [.annotations, .outline]
     }
 
     /// Whether the list of annotations is the tab shown. When it is, a selected annotation is edited in the list.
@@ -79,7 +79,8 @@ class HtmlEpubSidebarViewController: UIViewController {
         definesPresentationContext = true
 
         setupViews()
-        select(tab: .annotations)
+        // PDFs open on their page thumbnails, other documents on annotations.
+        select(tab: sortedTabs.first ?? .annotations)
     }
 
     private func select(tab: Tab) {

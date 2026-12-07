@@ -11,7 +11,6 @@ import SwiftUI
 import UIKit
 
 import CocoaLumberjackSwift
-import PSPDFKit
 import RxSwift
 
 protocol HtmlEpubReaderCoordinatorDelegate: ReaderCoordinatorDelegate, ReaderSidebarCoordinatorDelegate, ReadAloudCoordinatorDelegate {
@@ -199,10 +198,13 @@ extension HtmlEpubCoordinator: HtmlEpubReaderCoordinatorDelegate {
         DDLogInfo("HtmlEpubCoordinator: show reading mode")
         guard let detailCoordinator = parentCoordinator as? DetailCoordinator else { return }
         // Figures, equations and tables of reading mode are images of page regions. The reader in the web view can't hand those over, so they
-        // are rendered from the file.
-        let document = Document(url: url)
-        if let password = sourceContext.documentPassword {
-            document.unlock(withPassword: password)
+        // are rendered from the file by the document worker.
+        let pageRegionRenderer: PDFPageRegionRenderer?
+        do {
+            pageRegionRenderer = try PDFWorkerPageRegionRenderer(url: url, password: sourceContext.documentPassword)
+        } catch let error {
+            DDLogError("HtmlEpubCoordinator: can't create page region renderer - \(error)")
+            pageRegionRenderer = nil
         }
         let controller = detailCoordinator.createHtmlEpubController(
             key: key,
@@ -211,7 +213,7 @@ extension HtmlEpubCoordinator: HtmlEpubReaderCoordinatorDelegate {
             url: url,
             readerURL: nil,
             kind: .standaloneReadingMode(sourceType: "pdf"),
-            pageRegionRenderer: PSPDFKitPageRegionRenderer(document: document),
+            pageRegionRenderer: pageRegionRenderer,
             sourceContext: sourceContext
         )
         controller.overrideUserInterfaceStyle = userInterfaceStyle

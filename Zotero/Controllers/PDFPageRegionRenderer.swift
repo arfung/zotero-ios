@@ -186,3 +186,62 @@ final class PSPDFKitPageRegionRenderer: PDFPageRegionRenderer {
         return request
     }
 }
+
+/// Renders regions of a PDF page with the document worker (PDF.js), the same way the desktop app renders areas of a PDF.
+final class PDFWorkerPageRegionRenderer: PDFPageRegionRenderer {
+    private let session: PDFWorkerSession
+    private let password: String?
+    private let resultQueue = DispatchQueue(label: "org.zotero.PDFWorkerPageRegionRenderer.result", qos: .userInitiated)
+
+    /// Has to be created on the main thread.
+    init(url: URL, password: String?) throws {
+        session = try PDFWorkerSession(url: url)
+        self.password = password
+    }
+
+    deinit {
+        let session = self.session
+        DispatchQueue.main.async {
+            session.close()
+        }
+    }
+
+    func renderPageRegions(pageIndex: Int, rects: [[Double]], scale: Double, completion: @escaping ([String]) -> Void) {
+        guard !rects.isEmpty else {
+            completion([])
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            var images = [String](repeating: "", count: rects.count)
+            let group = DispatchGroup()
+            for (index, rect) in rects.enumerated() {
+                guard pageIndex >= 0, rect.count == 4, rect[2] > rect[0], rect[3] > rect[1], scale > 0 else {
+                    DDLogError("PDFWorkerPageRegionRenderer: invalid region request; page=\(pageIndex); rect=\(rect); scale=\(scale)")
+                    continue
+                }
+                group.enter()
+                let parameters: [String: Any] = ["pageIndex": pageIndex, "rect": rect, "scale": scale, "password": password ?? NSNull()]
+                session.run(action: "pdf.renderArea", parameters: parameters) { result in
+                    switch result {
+                    case .success(let base64):
+                        if let base64 {
+                            images[index] = "data:image/png;base64,\(base64)"
+                        }
+
+                    case .failure(let error):
+                        DDLogError("PDFWorkerPageRegionRenderer: could not render region \(index) of page \(pageIndex) - \(error)")
+                    }
+                    group.leave()
+                }
+            }
+            group.notify(queue: .main) { [weak self] in
+                // The regions of a renderer which was released aren't reported.
+                guard let self else { return }
+                resultQueue.async {
+                    completion(images)
+                }
+            }
+        }
+    }
+}

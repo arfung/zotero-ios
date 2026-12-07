@@ -186,14 +186,14 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             }
 
             let exportOriginal = UIAction(title: L10n.Pdf.Export.export, image: .init(systemName: "square.and.arrow.up")) { [weak self] _ in
-                self?.viewModel.process(action: .export(includeAnnotations: false))
+                self?.viewModel.process(action: .export(includeAnnotations: false, password: nil))
             }
             exportOriginal.accessibilityValue = L10n.Accessibility.Pdf.export
             elements.append(exportOriginal)
 
             if !viewModel.state.annotations.isEmpty {
                 let exportAnnotated = UIAction(title: L10n.Pdf.Export.exportAnnotated, image: .init(systemName: "square.and.arrow.up")) { [weak self] _ in
-                    self?.viewModel.process(action: .export(includeAnnotations: true))
+                    self?.viewModel.process(action: .export(includeAnnotations: true, password: self?.documentController?.enteredPassword))
                 }
                 exportAnnotated.accessibilityValue = L10n.Accessibility.Pdf.exportAnnotated
                 elements.append(exportAnnotated)

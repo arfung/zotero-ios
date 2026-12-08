@@ -595,6 +595,7 @@ class HtmlEpubDocumentViewController: UIViewController {
             let layout = pdfLayoutId(of: state.settings)
             setPdfLayout(settings: state.settings, applyFitting: layout != lastPdfLayout)
             lastPdfLayout = layout
+            webViewHandler.call(javascript: "setPenExclusive({ penExclusive: \(!state.settings.drawWithFinger) });").subscribe().disposed(by: disposeBag)
         }
 
         func search(term: String) {
@@ -646,6 +647,8 @@ class HtmlEpubDocumentViewController: UIViewController {
             // A PDF is scaled by PDF.js, which starts with the page fitted to the width of the view.
             var viewState: String
             if data.type == "pdf" {
+                // With "Draw with Finger" off only a pencil draws, and a finger scrolls instead.
+                javascript += ", penExclusive: \(!state.settings.drawWithFinger)"
                 lastPdfLayout = pdfLayoutId(of: state.settings)
                 let fitting = "'\(state.settings.pdfPageFitting.readerValue)'"
                 viewState = "scale: \(data.scale > 0 ? "\(data.scale)" : fitting), scrollMode: \(state.settings.pdfScrollMode), spreadMode: \(state.settings.pdfSpreadMode)"

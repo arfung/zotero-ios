@@ -41,6 +41,9 @@ struct HtmlEpubSettings {
     /// With two pages side by side, whether the first page (usually a cover) stays alone.
     var pdfFirstPageSingle: Bool = true
     var pdfPageFitting: PdfPageFitting = .width
+    /// Whether a finger draws with the ink tool like a pencil does. With it on, two fingers scroll while drawing; with it off only a pencil
+    /// draws and one finger scrolls.
+    var drawWithFinger: Bool = true
 
     /// Values of the scroll and spread modes in PDF.js.
     var pdfScrollMode: Int {
@@ -97,6 +100,13 @@ struct HtmlEpubSettings {
                 selected: pdfPageFitting,
                 select: { value in apply({ $0.pdfPageFitting = value }) }
             ),
+            ReaderSettingsMenu.section(
+                title: L10n.Pdf.Settings.DrawWithFinger.title,
+                imageName: "hand.draw",
+                options: [(L10n.Pdf.Settings.DrawWithFinger.on, true), (L10n.Pdf.Settings.DrawWithFinger.off, false)],
+                selected: drawWithFinger,
+                select: { value in apply({ $0.drawWithFinger = value }) }
+            ),
             appearanceSection
         ]
 
@@ -110,7 +120,7 @@ struct HtmlEpubSettings {
 
 extension HtmlEpubSettings: Codable {
     enum Keys: String, CodingKey {
-        case appearance, pdfScrollDirection, pdfPageMode, pdfFirstPageSingle, pdfPageFitting
+        case appearance, pdfScrollDirection, pdfPageMode, pdfFirstPageSingle, pdfPageFitting, drawWithFinger
     }
 
     init(from decoder: Decoder) throws {
@@ -122,6 +132,7 @@ extension HtmlEpubSettings: Codable {
         pdfPageMode = (try? container.decode(UInt.self, forKey: .pdfPageMode)).flatMap({ PdfPageMode(rawValue: $0) }) ?? .single
         pdfFirstPageSingle = (try? container.decode(Bool.self, forKey: .pdfFirstPageSingle)) ?? true
         pdfPageFitting = (try? container.decode(UInt.self, forKey: .pdfPageFitting)).flatMap({ PdfPageFitting(rawValue: $0) }) ?? .width
+        drawWithFinger = (try? container.decode(Bool.self, forKey: .drawWithFinger)) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -131,5 +142,6 @@ extension HtmlEpubSettings: Codable {
         try container.encode(pdfPageMode.rawValue, forKey: .pdfPageMode)
         try container.encode(pdfFirstPageSingle, forKey: .pdfFirstPageSingle)
         try container.encode(pdfPageFitting.rawValue, forKey: .pdfPageFitting)
+        try container.encode(drawWithFinger, forKey: .drawWithFinger)
     }
 }

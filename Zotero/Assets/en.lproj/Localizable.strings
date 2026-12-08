@@ -277,6 +277,9 @@
 "pdf.settings.page_spreads.odd" = "Odd";
 "pdf.settings.page_spreads.even" = "Even";
 "pdf.settings.page_fitting.automatic" = "Automatic";
+"pdf.settings.draw_with_finger.title" = "Draw with Finger";
+"pdf.settings.draw_with_finger.on" = "On";
+"pdf.settings.draw_with_finger.off" = "Off";
 "pdf.export.export" = "Export PDF";
 "pdf.export.export_annotated" = "Export Annotated PDF";
 "pdf.sidebar.no_annotations" = "No Annotations";

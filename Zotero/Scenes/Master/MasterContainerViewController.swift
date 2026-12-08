@@ -324,13 +324,23 @@ final class MasterContainerViewController: UINavigationController {
                 hideBottomSheet = true
 
             case .regular:
-                hideBottomSheet = false
+                hideBottomSheet = !splitViewController.traitCollection.showsTagFilterInSidebar
 
             @unknown default:
                 break
             }
             setBottomSheet(hidden: hideBottomSheet)
         }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        // A phone can change between a layout which shows the tag filter in the sidebar and one which doesn't without the split view
+        // collapsing (e.g. when it's rotated)
+        guard UIDevice.current.userInterfaceIdiom == .phone, let splitViewController, !splitViewController.isCollapsed else { return }
+        let hidden = !splitViewController.traitCollection.showsTagFilterInSidebar
+        guard hidden != isBottomSheetHidden else { return }
+        setBottomSheet(hidden: hidden)
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
@@ -349,7 +359,7 @@ final class MasterContainerViewController: UINavigationController {
     }
 
     override func separateSecondaryViewController(for splitViewController: UISplitViewController) -> UIViewController? {
-        setBottomSheet(hidden: false)
+        setBottomSheet(hidden: !splitViewController.traitCollection.showsTagFilterInSidebar)
         guard topViewController?.isKind(of: UINavigationController.self) == true else {
             // When separating from an initially collapsed split view controller, the detail view controller is not yet set.
             coordinatorDelegate?.showDefaultCollection()
@@ -436,5 +446,15 @@ extension MasterContainerViewController: UIGestureRecognizerDelegate {
 extension MasterContainerViewController: UINavigationControllerDelegate {
     func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
         updateBottomPosition()
+    }
+}
+
+extension UITraitCollection {
+    /// Whether the tag filter is shown at the bottom of the sidebar, next to the items, instead of in the popup with item filters. That's so
+    /// on an iPad with a regular width, and on a phone which is as roomy (e.g. an unfolded iPhone Duo). Other phones can have a regular width
+    /// in landscape too, but they are too low for it.
+    var showsTagFilterInSidebar: Bool {
+        guard horizontalSizeClass == .regular else { return false }
+        return UIDevice.current.userInterfaceIdiom == .pad || verticalSizeClass == .regular
     }
 }

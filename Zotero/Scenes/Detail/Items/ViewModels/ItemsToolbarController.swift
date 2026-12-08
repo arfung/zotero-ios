@@ -85,7 +85,8 @@ final class ItemsToolbarController {
     }
 
     private var isCompact: Bool {
-        delegate?.traitCollection.horizontalSizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone
+        guard let traitCollection = delegate?.traitCollection else { return UIDevice.current.userInterfaceIdiom == .phone }
+        return traitCollection.horizontalSizeClass == .compact || (UIDevice.current.userInterfaceIdiom == .phone && !traitCollection.showsTagFilterInSidebar)
     }
 
     func willAppear() {
@@ -263,7 +264,7 @@ final class ItemsToolbarController {
         // There is different functionality based on horizontal size class. iPhone and compact iPad show tag filters in filter popup in items screen while iPad shows tag filters in master controller.
         // So filter icon and description should always show up on iPhone and compact iPad, while it should not show up on regular iPad for tag filters.
         // Therefore we ignore `.tag` filter on iPhone and compact iPad, and keep it on regular iPad.
-        if delegate?.traitCollection.horizontalSizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone {
+        if isCompact {
             return filters
         }
         return filters.filter({
@@ -410,6 +411,8 @@ final class ItemsToolbarController {
             }
 
             stackView.sizeToFit()
+            // Without a filter description or progress there's nothing to show, and the item would be drawn as an empty bar
+            item.isHidden = stackView.arrangedSubviews.allSatisfy({ $0.isHidden })
         }
     }
 }

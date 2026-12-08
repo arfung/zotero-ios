@@ -102,8 +102,11 @@ class BaseItemsViewController: UIViewController {
         super.traitCollectionDidChange(previousTraitCollection)
 
         // willTransition(to:with:) seems to not be not called for all transitions, so instead traitCollectionDidChange(_:) is used w/ a short animation block.
-        guard UIDevice.current.userInterfaceIdiom == .pad, traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass else { return }
-        if traitCollection.horizontalSizeClass == .regular {
+        guard traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass ||
+              traitCollection.showsTagFilterInSidebar != previousTraitCollection?.showsTagFilterInSidebar
+        else { return }
+        if traitCollection.showsTagFilterInSidebar != previousTraitCollection?.showsTagFilterInSidebar {
+            // The filters popup is laid out for the layout it was opened in, and the sidebar may show the tag filter now
             coordinatorDelegate?.dismissFilters()
         }
         setupTitle()

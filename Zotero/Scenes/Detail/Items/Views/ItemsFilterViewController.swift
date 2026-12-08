@@ -17,6 +17,8 @@ class ItemsFilterViewController: UIViewController {
 
     private static let downloadsHeight: CGFloat = 44
     private static let width: CGFloat = 320
+    /// Height of the tag filter when the filters are shown in a popover, which happens on a phone with a regular width (iPhone Duo).
+    private static let tagFilterPopoverHeight: CGFloat = 480
     private let tagFilterController: TagFilterViewController
     private let disposeBag: DisposeBag
 
@@ -114,7 +116,7 @@ class ItemsFilterViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
-        preferredContentSize = CGSize(width: Self.width, height: Self.downloadsHeight)
+        updatePreferredContentSize()
         if !tagFilterController.view.isHidden {
             delegate?.tagOptionsDidChange()
         }
@@ -124,8 +126,10 @@ class ItemsFilterViewController: UIViewController {
     
     private func showHideTagFilter() {
         let wasHidden = tagFilterController.view.isHidden
-        let isCollapsed = (presentingViewController as? MainViewController)?.isCollapsed
-        if UIDevice.current.userInterfaceIdiom == .phone || isCollapsed == true {
+        // The tag filter is shown here unless the sidebar shows it
+        let sidebarShowsTagFilter = (presentingViewController as? MainViewController)
+            .flatMap({ !$0.isCollapsed && $0.traitCollection.showsTagFilterInSidebar }) ?? (UIDevice.current.userInterfaceIdiom == .pad)
+        if !sidebarShowsTagFilter {
             tagFilterController.view.isHidden = false
             separator.isHidden = false
             containerTop.constant = 4
@@ -134,9 +138,18 @@ class ItemsFilterViewController: UIViewController {
             separator.isHidden = true
             containerTop.constant = 15
         }
+        updatePreferredContentSize()
         if wasHidden && !tagFilterController.view.isHidden {
             delegate?.tagOptionsDidChange()
         }
+    }
+
+    private func updatePreferredContentSize() {
+        // A popover is only as tall as this, so the tag filter needs its own room or it's cut off
+        let tagFilterHeight = tagFilterController.view.isHidden ? 0 : Self.tagFilterPopoverHeight
+        let size = CGSize(width: Self.width, height: Self.downloadsHeight + tagFilterHeight)
+        guard preferredContentSize != size else { return }
+        preferredContentSize = size
     }
 }
 

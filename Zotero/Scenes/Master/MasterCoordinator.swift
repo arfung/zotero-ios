@@ -302,7 +302,8 @@ extension MasterCoordinator: MasterCollectionsCoordinatorDelegate {
 
 extension MasterCoordinator: MasterContainerCoordinatorDelegate {
     func createBottomController() -> DraggableViewController? {
-        guard UIDevice.current.userInterfaceIdiom == .pad, let viewModel = mainCoordinatorDelegate.sharedTagFilterViewModel else { return nil }
+        // Created on phones too, a phone as large as an iPad (unfolded iPhone Duo) shows it. The container keeps it hidden elsewhere.
+        guard let viewModel = mainCoordinatorDelegate.sharedTagFilterViewModel else { return nil }
         return TagFilterViewController(viewModel: viewModel, context: .masterBottomSheet)
     }
 }

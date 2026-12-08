@@ -46,7 +46,12 @@ final class ItemsFilterCoordinator: NSObject, Coordinator {
 
         super.init()
 
-        navigationController.dismissHandler = { [weak self] in
+        // The popup's tag filter takes over from the one in the sidebar while it's shown, the sidebar's gets the items' changes again afterwards
+        let previousTagFilterDelegate = filtersDelegate.tagFilterDelegate
+        navigationController.dismissHandler = { [weak self, weak filtersDelegate, weak previousTagFilterDelegate] in
+            if let previousTagFilterDelegate {
+                filtersDelegate?.tagFilterDelegate = previousTagFilterDelegate
+            }
             guard let self = self else { return }
             self.parentCoordinator?.childDidFinish(self)
         }

@@ -740,8 +740,17 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
     }
 
     func dismissFilters() {
-        guard let coordinator = childCoordinators.first(where: { $0 is ItemsFilterCoordinator }) as? ItemsFilterCoordinator else { return }
-        coordinator.navigationController?.dismiss(animated: true)
+        guard let coordinator = childCoordinators.first(where: { $0 is ItemsFilterCoordinator }) as? ItemsFilterCoordinator,
+              let navigationController = coordinator.navigationController
+        else { return }
+        if let transitionCoordinator = navigationController.transitionCoordinator {
+            // Still being presented, a dismissal now would be ignored
+            transitionCoordinator.animate(alongsideTransition: nil) { [weak navigationController] _ in
+                navigationController?.dismiss(animated: true)
+            }
+        } else {
+            navigationController.dismiss(animated: true)
+        }
     }
 
     func show(error: ItemsError) {

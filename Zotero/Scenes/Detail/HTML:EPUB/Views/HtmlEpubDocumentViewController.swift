@@ -6,6 +6,7 @@
 //  Copyright © 2023 Corporation for Digital Scholarship. All rights reserved.
 //
 
+import PencilKit
 import UIKit
 import WebKit
 
@@ -71,6 +72,15 @@ class HtmlEpubDocumentViewController: UIViewController {
     private(set) var pageLabels: [String] = []
 
     private weak var webView: WKWebView!
+    /// Draws pen strokes of the ink tool in PDFs natively, for lower latency than the web view offers. A finished stroke is handed to the
+    /// reader, which stores it as an ink annotation and renders it, and is then removed from the canvas.
+    private weak var inkCanvasView: PKCanvasView?
+    /// Whether the reader was told to leave pen strokes of the ink tool to `inkCanvasView`.
+    private var isNativeInkEnabled = false
+    /// Number of points of the web view a PDF point takes up, `nil` until reported by the reader.
+    private var pdfPointSize: CGFloat?
+    /// Number of strokes at the start of the canvas' drawing which were already handed to the reader.
+    private var handedOverStrokeCount = 0
     private var webViewHandler: WebViewHandler!
     var containerInsets: NSDirectionalEdgeInsets? {
         didSet {
@@ -181,6 +191,30 @@ class HtmlEpubDocumentViewController: UIViewController {
             trackpadPinchRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
             trackpadPinchRecognizer.delegate = self
             webView.addGestureRecognizer(trackpadPinchRecognizer)
+
+            if #available(iOS 17.0, *) {
+                // The canvas only shows the strokes. Its recognizer is attached to the container, so that fingers still reach the web view
+                // and the web view's handling of touches doesn't get in the way of drawing.
+                let canvasView = PKCanvasView()
+                canvasView.translatesAutoresizingMaskIntoConstraints = false
+                canvasView.backgroundColor = .clear
+                canvasView.isOpaque = false
+                canvasView.isUserInteractionEnabled = false
+                canvasView.drawingPolicy = .pencilOnly
+                // PencilKit adjusts ink colors in dark mode, but the stroke has to match what the reader renders afterwards
+                canvasView.overrideUserInterfaceStyle = .light
+                canvasView.delegate = self
+                canvasView.drawingGestureRecognizer.isEnabled = false
+                view.addSubview(canvasView)
+                view.addGestureRecognizer(canvasView.drawingGestureRecognizer)
+                NSLayoutConstraint.activate([
+                    canvasView.topAnchor.constraint(equalTo: webView.topAnchor),
+                    canvasView.bottomAnchor.constraint(equalTo: webView.bottomAnchor),
+                    canvasView.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
+                    canvasView.trailingAnchor.constraint(equalTo: webView.trailingAnchor)
+                ])
+                inkCanvasView = canvasView
+            }
 
             self.webView = webView
             webViewHandler = WebViewHandler(webView: webView, javascriptHandlers: JSHandlers.allCases.map({ $0.rawValue }))
@@ -582,6 +616,10 @@ class HtmlEpubDocumentViewController: UIViewController {
             set(tool: state.activeTool, color: state.activeTool.flatMap({ state.toolColors[$0] }), size: state.activeTool.flatMap({ state.toolSizes[$0] }))
         }
 
+        if state.changes.contains(.activeTool) || state.changes.contains(.toolColor) {
+            updateNativeInk(state: state)
+        }
+
         if state.changes.contains(.appearance) {
             updateInterface(to: state.settings.appearance, userInterfaceStyle: state.interfaceStyle)
         }
@@ -856,6 +894,78 @@ class HtmlEpubDocumentViewController: UIViewController {
         webViewHandler.call(javascript: "setTool({ \(options) });").subscribe().disposed(by: disposeBag)
     }
 
+    // MARK: - Native ink
+
+    /// Lets the canvas draw pen strokes while the ink tool is active in a PDF.
+    private func updateNativeInk(state: HtmlEpubReaderState) {
+        guard let inkCanvasView else { return }
+        let enabled = state.isPdfDocument && state.activeTool == .ink
+        inkCanvasView.drawingGestureRecognizer.isEnabled = enabled
+        if enabled {
+            updateInkTool()
+        }
+        guard enabled != isNativeInkEnabled else { return }
+        isNativeInkEnabled = enabled
+        webViewHandler.call(javascript: "setNativeInk({ nativeInk: \(enabled) });")
+            .observe(on: MainScheduler.instance)
+            .subscribe(onSuccess: { [weak self] result in
+                guard let self, let pointSize = result as? Double, pointSize > 0 else { return }
+                pdfPointSize = pointSize
+                updateInkTool()
+            })
+            .disposed(by: disposeBag)
+    }
+
+    /// Matches the canvas' tool to how the reader renders ink of the active color and size at the current zoom.
+    private func updateInkTool() {
+        guard #available(iOS 17.0, *), let inkCanvasView else { return }
+        let state = viewModel.state
+        let color = state.toolColors[.ink] ?? .black
+        let size = state.toolSizes[.ink] ?? 2
+        let range = PKInkingTool.InkType.monoline.validWidthRange
+        let width = min(max(size * (pdfPointSize ?? 1), range.lowerBound), range.upperBound)
+        inkCanvasView.tool = PKInkingTool(.monoline, color: color, width: width)
+    }
+
+    private func handOverInkStrokes() {
+        guard let inkCanvasView else { return }
+        let strokes = inkCanvasView.drawing.strokes
+        guard strokes.count > handedOverStrokeCount else { return }
+        let newStrokes = strokes[handedOverStrokeCount...]
+        handedOverStrokeCount = strokes.count
+
+        var calls: [String] = []
+        for stroke in newStrokes {
+            var points: [String] = []
+            for point in stroke.path.interpolatedPoints(by: .distance(2)) {
+                let location = point.location.applying(stroke.transform)
+                points.append(String(format: "%.2f,%.2f", location.x, location.y))
+            }
+            guard !points.isEmpty else { continue }
+            calls.append("addInkStroke({ points: [\(points.joined(separator: ","))] });")
+        }
+        let count = newStrokes.count
+        webViewHandler.call(javascript: calls.joined(separator: " ") + " true;")
+            .observe(on: MainScheduler.instance)
+            // The reader renders the annotation in its next frame, keep the stroke until then to avoid a flicker
+            .delay(.milliseconds(120), scheduler: MainScheduler.instance)
+            .subscribe(onSuccess: { [weak self] _ in
+                self?.removeHandedOverInkStrokes(count: count)
+            }, onFailure: { [weak self] error in
+                DDLogError("HtmlEpubDocumentViewController: can't hand over ink strokes - \(error)")
+                self?.removeHandedOverInkStrokes(count: count)
+            })
+            .disposed(by: disposeBag)
+    }
+
+    private func removeHandedOverInkStrokes(count: Int) {
+        guard let inkCanvasView else { return }
+        let strokes = inkCanvasView.drawing.strokes
+        let removed = min(count, handedOverStrokeCount, strokes.count)
+        handedOverStrokeCount -= removed
+        inkCanvasView.drawing = PKDrawing(strokes: Array(strokes.dropFirst(removed)))
+    }
+
     private func applyContainerInsetsIfInitialized() {
         guard let containerInsets, isReaderInitialized else { return }
         let javascript = "setContainerInsets({ top: \(containerInsets.top), contentTop: \(contentTopInset), right: \(containerInsets.trailing), bottom: \(containerInsets.bottom), left: \(containerInsets.leading) });"
@@ -958,6 +1068,11 @@ class HtmlEpubDocumentViewController: UIViewController {
                 guard let params = data["params"] as? [String: Any] else {
                     DDLogWarn("HtmlEpubDocumentViewController: event \(event) missing params - \(message)")
                     return
+                }
+                if isNativeInkEnabled, let scale = (params["state"] as? [String: Any])?["scale"] as? Double, scale > 0 {
+                    // The reader's scale is in CSS pixels per 1/96 in, a PDF point is 1/72 in
+                    pdfPointSize = scale * 96 / 72
+                    updateInkTool()
                 }
                 viewModel.process(action: .setViewState(params))
 
@@ -1072,6 +1187,12 @@ extension HtmlEpubDocumentViewController: ParentWithSidebarDocumentController {
     func disableAnnotationTools() {
         guard let tool = viewModel.state.activeTool else { return }
         viewModel.process(action: .toggleTool(tool))
+    }
+}
+
+extension HtmlEpubDocumentViewController: PKCanvasViewDelegate {
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        handOverInkStrokes()
     }
 }
 

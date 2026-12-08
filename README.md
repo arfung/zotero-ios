@@ -3,6 +3,10 @@
 ## Why this fork?
 This fork incorporates one much-desired feature to the iOS fork: when using the share sheet to save web pages, this version also saves a snapshot of the web page as an attachment to the Zotero record. The desktop versions of Zotero already do this.
 
+### Experimental: PDF.js reader
+
+The [`pdfjs-reader`](https://github.com/arfung/zotero-ios/tree/pdfjs-reader) branch builds on the snapshot feature and opens PDFs in the PDF.js view of the reader that Zotero uses on the desktop, instead of the Nutrient (PSPDFKit) SDK. It is a work in progress. That branch has its own [build instructions](https://github.com/arfung/zotero-ios/tree/pdfjs-reader#building); the steps below for running on your own device apply to it as well.
+
 ## Building
 
 The snapshot feature is on the [`snapshot-spike`](https://github.com/arfung/zotero-ios/tree/snapshot-spike) branch. This fork's `master` branch is the official Zotero code.

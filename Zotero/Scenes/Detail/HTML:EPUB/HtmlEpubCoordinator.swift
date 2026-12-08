@@ -23,7 +23,7 @@ protocol HtmlEpubReaderCoordinatorDelegate: ReaderCoordinatorDelegate, ReaderSid
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func showSearch(
         viewModel: ViewModel<HtmlEpubReaderActionHandler>,
-        documentController: HtmlEpubDocumentViewController,
+        documentController: ReaderDocumentViewController,
         text: String?,
         sender: UIBarButtonItem,
         userInterfaceStyle: UIUserInterfaceStyle
@@ -153,7 +153,7 @@ final class HtmlEpubCoordinator: ReaderCoordinator {
 extension HtmlEpubCoordinator: HtmlEpubReaderCoordinatorDelegate {
     func showSearch(
         viewModel: ViewModel<HtmlEpubReaderActionHandler>,
-        documentController: HtmlEpubDocumentViewController,
+        documentController: ReaderDocumentViewController,
         text: String?,
         sender: UIBarButtonItem,
         userInterfaceStyle: UIUserInterfaceStyle

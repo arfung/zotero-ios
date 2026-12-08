@@ -9,9 +9,9 @@
 import Foundation
 
 struct FeatureGates: OptionSet {
-    typealias RawValue = Int8
+    typealias RawValue = Int16
 
-    let rawValue: Int8
+    let rawValue: Int16
 
     static let multipleOpenItems = FeatureGates(rawValue: 1 << 0)
     static let documentWorker = FeatureGates(rawValue: 1 << 1)
@@ -21,6 +21,9 @@ struct FeatureGates: OptionSet {
     static let readingMode = FeatureGates(rawValue: 1 << 5)
     /// Opens PDFs in the web reader (PDF.js), the same reader which displays snapshots and EPUBs, instead of the native PDF reader.
     static let pdfjsReader = FeatureGates(rawValue: 1 << 6)
+    /// Opens PDFs in an experimental reader built on Apple's PDFKit. Takes precedence over `pdfjsReader`, which it also turns on, because
+    /// everything else that handles PDFs (export, previews, reading mode) then takes the paths which don't use the native PDF reader's SDK.
+    static let pdfkitReader = FeatureGates(rawValue: 1 << 7)
 
     static var enabled: FeatureGates {
         var gates: FeatureGates = []
@@ -63,6 +66,11 @@ struct FeatureGates: OptionSet {
 #endif
 
 #if FEATURE_GATE_PDFJS_READER
+        gates.insert(.pdfjsReader)
+#endif
+
+#if FEATURE_GATE_PDFKIT_READER
+        gates.insert(.pdfkitReader)
         gates.insert(.pdfjsReader)
 #endif
 #endif

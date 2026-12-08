@@ -31,7 +31,7 @@ private struct ReaderSDTPack {
     let schemaMajorVersion: Int
 }
 
-class HtmlEpubDocumentViewController: UIViewController {
+class HtmlEpubDocumentViewController: ReaderDocumentViewController {
     enum JSHandlers: String, CaseIterable {
         case text = "textHandler"
         case log = "logHandler"
@@ -60,16 +60,11 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     private let viewModel: ViewModel<HtmlEpubReaderActionHandler>
     private let disposeBag: DisposeBag
-    /// Page index and image of a PDF page thumbnail rendered by the reader.
-    let thumbnailRendered = PublishSubject<(Int, UIImage)>()
     /// Layout of PDF pages last applied. A change of it changes how wide the content is, so the pages are fitted again.
     private var lastPdfLayout: String?
-    let annotationPreviewRendered = PublishSubject<(String, UIImage)>()
     /// Images of ink and image annotations rendered by the reader, by annotation key.
     private var annotationPreviews: [String: UIImage] = [:]
     private var requestedAnnotationPreviews: Set<String> = []
-    /// Labels of the pages of a PDF, as the document defines them. Empty until the reader reports them.
-    private(set) var pageLabels: [String] = []
 
     private weak var webView: WKWebView!
     /// Draws pen strokes of the ink tool in PDFs natively, for lower latency than the web view offers. A finished stroke is handed to the
@@ -82,14 +77,11 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// Number of strokes at the start of the canvas' drawing which were already handed to the reader.
     private var handedOverStrokeCount = 0
     private var webViewHandler: WebViewHandler!
-    var containerInsets: NSDirectionalEdgeInsets? {
+    override var containerInsets: NSDirectionalEdgeInsets? {
         didSet {
             applyContainerInsetsIfInitialized()
         }
     }
-    /// Height at the top of the web view which the interface covers and the document scrolls under. Set before `containerInsets`,
-    /// which applies both.
-    var contentTopInset: CGFloat = 0
     private var isReaderInitialized: Bool
     /// Pending read-aloud bridge requests, keyed by the `requestID` sent to the reader and resolved on the matching
     /// response event (e.g. `onReadAloudStartBlockIndex`).
@@ -109,9 +101,6 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// Indicates whether `createView` was already called, so that calls which need the view aren't made before it.
     private var didCreateView: Bool = false
     private var didAskForPassword = false
-    weak var parentDelegate: HtmlEpubReaderContainerDelegate?
-    /// Renders regions of the source document for standalone reading mode, `nil` for other documents.
-    weak var pageRegionRenderer: PDFPageRegionRenderer?
 
     init(viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
         self.viewModel = viewModel
@@ -226,15 +215,15 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     // MARK: - Actions
 
-    func zoomIn() {
+    override func zoomIn() {
         webViewHandler.call(javascript: "window._view.zoomIn();").subscribe().disposed(by: disposeBag)
     }
 
-    func zoomOut() {
+    override func zoomOut() {
         webViewHandler.call(javascript: "window._view.zoomOut();").subscribe().disposed(by: disposeBag)
     }
 
-    func zoomReset() {
+    override func zoomReset() {
         webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
     }
 
@@ -257,15 +246,15 @@ class HtmlEpubDocumentViewController: UIViewController {
         webViewHandler.call(javascript: javascript).subscribe().disposed(by: disposeBag)
     }
 
-    func show(location: [String: Any]) {
+    override func show(location: [String: Any]) {
         webViewHandler.call(javascript: "navigate({ location: \(WebViewEncoder.encodeAsJSONForJavascript(location)) });").subscribe().disposed(by: disposeBag)
     }
 
-    func selectSearchResult(index: Int) {
+    override func selectSearchResult(index: Int) {
         webViewHandler.call(javascript: "window._view.find({ index: \(index) });").subscribe().disposed(by: disposeBag)
     }
 
-    func clearSearch() {
+    override func clearSearch() {
         webViewHandler.call(javascript: "window._view.find();").subscribe().disposed(by: disposeBag)
     }
 
@@ -278,7 +267,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// Waits for the structured-document-text pack which was already handed over, or is being handed over, to the reader.
     /// - parameter completion: Called with whether the reader has the pack. Not called if this returns `false`.
     /// - returns: `false` if the pack wasn't handed over, so the caller has to provide it with `setSDTPack`.
-    func waitForSDTPack(completion: @escaping (Bool) -> Void) -> Bool {
+    override func waitForSDTPack(completion: @escaping (Bool) -> Void) -> Bool {
         switch sdtPackState {
         case .none:
             return false
@@ -298,7 +287,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// The pack is handed over only for the first consumer which asks for it, the rest wait for the same handover.
     /// `completion` reports whether the reader has the pack, so a consumer can wait for it before making a call which
     /// needs it.
-    func setSDTPack(bytes: Data, packVersion: Int, schemaMajorVersion: Int, completion: ((Bool) -> Void)? = nil) {
+    override func setSDTPack(bytes: Data, packVersion: Int, schemaMajorVersion: Int, completion: ((Bool) -> Void)? = nil) {
         switch sdtPackState {
         case .set:
             completion?(true)
@@ -415,7 +404,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// Resolved asynchronously via the `onReadingModeEnabled` event, keyed by `requestID`. The reader reports whether
     /// reading mode is enabled *after* the attempt, so `completion` can report `false` for an enable request which
     /// failed, for example when the structured text is unavailable.
-    func setReadingModeEnabled(_ enabled: Bool, completion: @escaping (Bool) -> Void) {
+    override func setReadingModeEnabled(_ enabled: Bool, completion: @escaping (Bool) -> Void) {
         let requestID = nextReaderRequestID
         nextReaderRequestID += 1
         readingModeRequests[requestID] = completion
@@ -430,7 +419,7 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     /// Fetches the structured-document-text block index currently in view (read fresh, so read-aloud can start where the
     /// reader is). Resolved asynchronously via the `onReadAloudStartBlockIndex` event, keyed by `requestID`.
-    func getReadAloudStartBlockIndex(completion: @escaping (Int?) -> Void) {
+    override func getReadAloudStartBlockIndex(completion: @escaping (Int?) -> Void) {
         let requestID = nextReaderRequestID
         nextReaderRequestID += 1
         readAloudStartBlockIndexRequests[requestID] = completion
@@ -450,7 +439,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// The first call of a session starts it. Only one request can be in flight at a time, because the reader assigns the
     /// annotation key and it has to be known before the annotation can be resized instead of created again. While a
     /// request is in flight only the latest requested range is remembered and sent when the reader responds.
-    func setReadAloudAnnotation(type: AnnotationTool, color: String, sdtStart: [Int], sdtEnd: [Int]) {
+    override func setReadAloudAnnotation(type: AnnotationTool, color: String, sdtStart: [Int], sdtEnd: [Int]) {
         let readerType: String
         switch type {
         case .highlight:
@@ -511,7 +500,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// write of a session), `store: false` discards it and removes it from the document.
     ///
     /// Called for both a confirmed and a discarded session, in this order, so the first call decides the outcome.
-    func endReadAloudAnnotationSession(store: Bool) {
+    override func endReadAloudAnnotationSession(store: Bool) {
         guard var session = readAloudAnnotationSession, session.pendingEnd == nil else { return }
 
         if session.requestID != nil {
@@ -563,7 +552,7 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     /// Spotlights the currently-read segment (`sdtStart`…`sdtEnd`) in the reader. The reader maps the SDT position to a
     /// selector, draws the spotlight, and scrolls it into view if needed. Fire-and-forget.
-    func setReadAloudSpotlight(sdtStart: [Int], sdtEnd: [Int]) {
+    override func setReadAloudSpotlight(sdtStart: [Int], sdtEnd: [Int]) {
         let anchor: [String: Any] = ["start": sdtStart, "end": sdtEnd]
         webViewHandler.call(javascript: "setReadAloudSpotlight({ anchor: \(WebViewEncoder.encodeAsJSONForJavascript(anchor)) });")
             .observe(on: MainScheduler.instance)
@@ -574,7 +563,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     }
 
     /// Clears the read-aloud spotlight in the reader.
-    func clearReadAloudSpotlight() {
+    override func clearReadAloudSpotlight() {
         webViewHandler.call(javascript: "setReadAloudSpotlight({});")
             .subscribe(onFailure: { error in
                 DDLogError("HtmlEpubDocumentViewController: clearing read aloud spotlight failed - \(error)")
@@ -769,14 +758,14 @@ class HtmlEpubDocumentViewController: UIViewController {
     }
 
     /// Asks the reader to render thumbnails of PDF pages. They arrive in `thumbnailRendered`, also again when annotations on a rendered page change.
-    func renderThumbnails(pageIndexes: [Int], maxHeight: CGFloat) {
+    override func renderThumbnails(pageIndexes: [Int], maxHeight: CGFloat) {
         guard !pageIndexes.isEmpty else { return }
         let indexes = pageIndexes.map({ "\($0)" }).joined(separator: ",")
         webViewHandler.call(javascript: "renderThumbnails([\(indexes)], { maxHeight: \(Int(maxHeight)) });").subscribe().disposed(by: disposeBag)
     }
 
     /// Returns the image of an ink or image annotation, and asks the reader for it when it wasn't rendered yet.
-    func annotationPreview(for key: String) -> UIImage? {
+    override func annotationPreview(for key: String) -> UIImage? {
         if let image = annotationPreviews[key] {
             return image
         }
@@ -796,27 +785,26 @@ class HtmlEpubDocumentViewController: UIViewController {
         webViewHandler.call(javascript: "renderAnnotationImages([\(ids)]);").subscribe().disposed(by: disposeBag)
     }
 
-    func setTextAnnotationFontSize(key: String, size: CGFloat) {
+    override func setTextAnnotationFontSize(key: String, size: CGFloat) {
         webViewHandler.call(javascript: "setTextAnnotationFontSize({id: '\(key)', fontSize: \(size)});").subscribe().disposed(by: disposeBag)
     }
 
-    func mergeAnnotations(keys: [String]) {
+    override func mergeAnnotations(keys: [String]) {
         let ids = keys.map({ "'\($0)'" }).joined(separator: ", ")
         webViewHandler.call(javascript: "mergeAnnotations([\(ids)]);").subscribe().disposed(by: disposeBag)
     }
 
     /// Password last entered for a locked PDF. The reader asks again when it was wrong, so once the document is shown this is the one which unlocked it.
-    private(set) var enteredPassword: String?
 
     private func pdfLayoutId(of settings: HtmlEpubSettings) -> String {
         return "\(settings.pdfPageFitting.readerValue)-\(settings.pdfScrollMode)-\(settings.pdfSpreadMode)"
     }
 
-    func navigateBack() {
+    override func navigateBack() {
         webViewHandler.call(javascript: "navigateBack();").subscribe().disposed(by: disposeBag)
     }
 
-    func navigateForward() {
+    override func navigateForward() {
         webViewHandler.call(javascript: "navigateForward();").subscribe().disposed(by: disposeBag)
     }
 
@@ -829,7 +817,7 @@ class HtmlEpubDocumentViewController: UIViewController {
         webViewHandler.call(javascript: "setLayout({ \(options) });").subscribe().disposed(by: disposeBag)
     }
 
-    func undo() {
+    override func undo() {
         webViewHandler.call(javascript: "undo();").subscribe().disposed(by: disposeBag)
     }
 
@@ -851,7 +839,7 @@ class HtmlEpubDocumentViewController: UIViewController {
         present(controller, animated: true)
     }
 
-    func redo() {
+    override func redo() {
         webViewHandler.call(javascript: "redo();").subscribe().disposed(by: disposeBag)
     }
 
@@ -1183,8 +1171,8 @@ class HtmlEpubDocumentViewController: UIViewController {
     }
 }
 
-extension HtmlEpubDocumentViewController: ParentWithSidebarDocumentController {
-    func disableAnnotationTools() {
+extension HtmlEpubDocumentViewController {
+    override func disableAnnotationTools() {
         guard let tool = viewModel.state.activeTool else { return }
         viewModel.process(action: .toggleTool(tool))
     }

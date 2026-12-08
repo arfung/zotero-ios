@@ -340,6 +340,7 @@ final class DetailCoordinator: Coordinator {
         preselectedAnnotationKey: String? = nil,
         previewRects: [CGRect]? = nil
     ) -> NavigationViewController {
+        // The PDFKit reader is shown by the same reader as PDF.js, its gate includes this one
         if FeatureGates.enabled.contains(.pdfjsReader) {
             return createHtmlEpubController(
                 key: key,

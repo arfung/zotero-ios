@@ -63,7 +63,7 @@ struct ReadingModeSourceContext {
 }
 
 class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
-    typealias DocumentController = HtmlEpubDocumentViewController
+    typealias DocumentController = ReaderDocumentViewController
     typealias SidebarController = HtmlEpubSidebarViewController
 
     private enum NavigationBarButton: Int {
@@ -93,7 +93,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     private weak var speechHighlighterTopConstraint: NSLayoutConstraint?
     let disposeBag: DisposeBag
 
-    weak var documentController: HtmlEpubDocumentViewController?
+    weak var documentController: ReaderDocumentViewController?
     private weak var documentControllerTop: NSLayoutConstraint!
     private weak var topFadeView: UIView?
     private weak var topFadeHeight: NSLayoutConstraint?
@@ -401,7 +401,12 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
 
         func setupViews() {
-            let documentController = HtmlEpubDocumentViewController(viewModel: viewModel)
+            let documentController: ReaderDocumentViewController
+            if FeatureGates.enabled.contains(.pdfkitReader) && viewModel.state.isPdfDocument {
+                documentController = PDFKitDocumentViewController(viewModel: viewModel)
+            } else {
+                documentController = HtmlEpubDocumentViewController(viewModel: viewModel)
+            }
             documentController.parentDelegate = self
             documentController.pageRegionRenderer = pageRegionRenderer
             documentController.view.translatesAutoresizingMaskIntoConstraints = false
@@ -1301,7 +1306,17 @@ extension HtmlEpubReaderViewController: SpeechManagerDelegate {
         return viewModel.state.title
     }
 
+    /// The controller which displays a PDF with PDFKit, if it's in use. Read aloud then works with pages and their geometry, like in the
+    /// previous PDF reader, instead of positions in the structured text, which only the web reader can resolve.
+    private var pdfKitController: PDFKitDocumentViewController? {
+        return documentController as? PDFKitDocumentViewController
+    }
+
     var documentFile: FileData? {
+        if pdfKitController != nil {
+            // PDFKit displays the attachment itself, there is no temporary copy
+            return viewModel.state.originalFile as? FileData
+        }
         return viewModel.state.documentFile as? FileData
     }
 
@@ -1311,6 +1326,9 @@ extension HtmlEpubReaderViewController: SpeechManagerDelegate {
     }
 
     var documentPassword: String? {
+        if let pdfKitController {
+            return pdfKitController.enteredPassword
+        }
         // HTML/EPUB documents are never locked/encrypted. The source document of standalone reading mode (a PDF) can be.
         return sourceContext?.documentPassword
     }
@@ -1320,39 +1338,56 @@ extension HtmlEpubReaderViewController: SpeechManagerDelegate {
     // don't map to SDT pages, so these report the single page 0 (playback starts at the document beginning; page-follow
     // is not supported — see `moved(to:from:)`).
     func getCurrentPageIndex() -> Int {
-        return 0
+        return pdfKitController?.currentPageIndex ?? 0
     }
 
     func getNextPageIndex(from currentPageIndex: Int) -> Int? {
-        return nil
+        guard let pdfKitController, currentPageIndex + 1 < pdfKitController.pageCount else { return nil }
+        return currentPageIndex + 1
     }
 
     func getPreviousPageIndex(from currentPageIndex: Int) -> Int? {
-        return nil
+        guard pdfKitController != nil, currentPageIndex > 0 else { return nil }
+        return currentPageIndex - 1
     }
 
     func pageIndex(forStructuredDocumentTextPage page: Int) -> Int? {
+        if let pdfKitController {
+            return page >= 0 && page < pdfKitController.pageCount ? page : nil
+        }
         return page == 0 ? 0 : nil
     }
 
     func structuredDocumentTextPage(forPageIndex pageIndex: Int) -> Int? {
+        if let pdfKitController {
+            return pageIndex >= 0 && pageIndex < pdfKitController.pageCount ? pageIndex : nil
+        }
         return pageIndex == 0 ? 0 : nil
     }
 
     func moved(to pageIndex: Int, from previousPageIndex: Int) {
+        if let pdfKitController {
+            // Follow only if the user is still viewing the page which was being read
+            if pdfKitController.currentPageIndex == previousPageIndex {
+                pdfKitController.show(location: ["pageIndex": pageIndex])
+            }
+            return
+        }
         // Visual page-follow during playback is not yet supported for HTML/EPUB (there is no structured-document-text
         // page → reader-location mapping). No-op for now; audio playback still advances through the whole document.
     }
 
     func focusPage(_ pageIndex: Int) {
+        pdfKitController?.show(location: ["pageIndex": pageIndex])
         // See `moved(to:from:)`. No-op for now.
     }
 
     var readAloudUsesSDTSegments: Bool {
-        return true
+        return pdfKitController == nil
     }
 
     func readAloudLoaded(sdtPackData: Data, packVersion: Int, schemaMajorVersion: Int) {
+        guard pdfKitController == nil else { return }
         guard let documentController else {
             DDLogError("HtmlEpubReaderViewController: can't hand SDT pack to reader, document controller missing")
             return
@@ -1371,6 +1406,10 @@ extension HtmlEpubReaderViewController: SpeechManagerDelegate {
     }
 
     func readAloudHighlightChanged(position: ReadAloudPosition, pageIndex: Int) {
+        if case .pdf(let rects) = position {
+            pdfKitController?.updateReadAloudHighlight(rects: rects, pageIndex: pageIndex)
+            return
+        }
         // Spotlight the currently-spoken segment in the web view via its reader SDT position.
         guard case .htmlEpub(let sdtStart, let sdtEnd) = position else { return }
         readAloudSpotlight = (sdtStart, sdtEnd)
@@ -1378,12 +1417,23 @@ extension HtmlEpubReaderViewController: SpeechManagerDelegate {
     }
 
     func annotationPreviewChanged(position: ReadAloudPosition, pageIndex: Int, tool: AnnotationTool, color: String) {
+        if case .pdf(let rects) = position {
+            if let pdfKitController, pdfKitController.currentPageIndex != pageIndex {
+                pdfKitController.show(location: ["pageIndex": pageIndex])
+            }
+            pdfKitController?.updateAnnotationPreview(rects: rects, pageIndex: pageIndex, tool: tool, color: color)
+            return
+        }
         // Render/resize/restyle the preview annotation in the document. It's stored in the database when the session is confirmed.
         guard case .htmlEpub(let sdtStart, let sdtEnd) = position else { return }
         documentController?.setReadAloudAnnotation(type: tool, color: color, sdtStart: sdtStart, sdtEnd: sdtEnd)
     }
 
     func createAnnotation(ofType tool: AnnotationTool, color: String, position: ReadAloudPosition, onPage pageIndex: Int) {
+        if case .pdf(let rects) = position {
+            pdfKitController?.createAnnotation(tool: tool, rects: rects, pageIndex: pageIndex, color: color)
+            return
+        }
         // Confirmed highlight session: store the preview annotation reported by the document (single DB write).
         documentController?.endReadAloudAnnotationSession(store: true)
     }
@@ -1391,6 +1441,7 @@ extension HtmlEpubReaderViewController: SpeechManagerDelegate {
     func clearAnnotationPreview() {
         // Session ended. This is also called right after `createAnnotation` when the session was confirmed, in which case the session is already ended and nothing is discarded.
         documentController?.endReadAloudAnnotationSession(store: false)
+        pdfKitController?.clearAnnotationPreview()
     }
 }
 
@@ -1438,6 +1489,7 @@ extension HtmlEpubReaderViewController: ReadAloudViewDelegate {
         // Clear the read-aloud spotlight when playback stops.
         readAloudSpotlight = nil
         documentController?.clearReadAloudSpotlight()
+        pdfKitController?.clearReadAloudHighlight()
     }
 
     func showSpeechHighlighterOverlay(_ overlay: ReadAloudHighlighterOverlayView, isCompact: Bool, speechControlsView: UIView?, animated: Bool) {

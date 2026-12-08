@@ -115,6 +115,19 @@ final class MainViewController: UISplitViewController {
         set(userActivity: .mainActivity().set(title: detailCoordinator.displayTitle))
     }
 
+    /// Keeps the bar items and the status bar at the top on devices where the system would otherwise move part of them to a vertical bar at the
+    /// side (e.g. a landscape iPhone Duo), so that the library looks the same in every orientation.
+    @available(iOS 27.1, *)
+    override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
+        return .disabled
+    }
+
+    /// The split view decides for all its columns, so that the bars don't move as the user navigates.
+    @available(iOS 27.1, *)
+    override var childForPreferredVerticalBarBehavior: UIViewController? {
+        return nil
+    }
+
     func getDetailCoordinator(for libraryId: LibraryIdentifier?, and collectionId: CollectionIdentifier?, completion: @escaping (DetailCoordinator) -> Void) {
         if let detailCoordinator, libraryId == nil || libraryId == detailCoordinator.libraryId, collectionId == nil || collectionId == detailCoordinator.collection.identifier {
             completion(detailCoordinator)

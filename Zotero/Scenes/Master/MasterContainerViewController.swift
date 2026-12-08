@@ -100,15 +100,18 @@ final class MasterContainerViewController: UINavigationController {
             let visibleArea = UILayoutGuide()
             view.addLayoutGuide(visibleArea)
 
+            // In the sidebar the system background is translucent, so the list would show through the handle.
+            let opaqueBackground = UIColor { UIColor.systemBackground.resolvedColor(with: $0).withAlphaComponent(1) }
+
             let bottomContainer = UIView()
             bottomContainer.translatesAutoresizingMaskIntoConstraints = false
             bottomContainer.layer.masksToBounds = true
-            bottomContainer.backgroundColor = .systemBackground
+            bottomContainer.backgroundColor = opaqueBackground
             view.addSubview(bottomContainer)
 
             let handleBackground = UIView()
             handleBackground.translatesAutoresizingMaskIntoConstraints = false
-            handleBackground.backgroundColor = .systemBackground
+            handleBackground.backgroundColor = opaqueBackground
             bottomContainer.addSubview(handleBackground)
 
             let dragIcon = UIImageView(image: Asset.Images.dragHandle.image.withRenderingMode(.alwaysTemplate))
@@ -300,6 +303,7 @@ final class MasterContainerViewController: UINavigationController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        keepBottomContainerAboveToolbar()
         let availableHeight = currentAvailableHeight()
         guard lastAvailableHeight != availableHeight else { return }
         lastAvailableHeight = availableHeight
@@ -352,6 +356,16 @@ final class MasterContainerViewController: UINavigationController {
             return nil
         }
         return super.separateSecondaryViewController(for: splitViewController)
+    }
+
+    /// A toolbar is added to the view after the bottom container. Even when hidden, it lies over the bottom edge and takes touches meant for the handle
+    /// of a collapsed bottom sheet, so the container is kept above it.
+    private func keepBottomContainerAboveToolbar() {
+        guard let bottomContainer,
+              let containerIndex = view.subviews.firstIndex(of: bottomContainer),
+              let toolbar = view.subviews[(containerIndex + 1)...].last(where: { $0 is UIToolbar })
+        else { return }
+        view.insertSubview(bottomContainer, aboveSubview: toolbar)
     }
 
     // MARK: - Bottom Panning

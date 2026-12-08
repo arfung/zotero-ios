@@ -503,6 +503,13 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         return !statusBarVisible
     }
 
+    /// Keeps the bar items and the status bar at the top on devices where the system would otherwise move part of them to a vertical bar at the
+    /// side (e.g. a landscape iPhone Duo), so that the reader looks the same in every orientation.
+    @available(iOS 27.1, *)
+    override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
+        return .disabled
+    }
+
     // MARK: - Actions
 
     private func toggleSidebar(animated: Bool) {

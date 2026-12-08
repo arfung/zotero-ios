@@ -8,7 +8,7 @@ Improvements so far:
 
 1. **Web snapshots from the share sheet.** Saving a web page from the share sheet also saves a snapshot of the page as an attachment, as the desktop version of Zotero does.
 1. **Better zoom in the snapshot viewer.** Snapshots zoom in a more consistent and functional way, with pinch, trackpad pinch and keyboard shortcuts. The same change works in the desktop version of Zotero.
-1. **PDF.js instead of Nutrient.** PDFs open in the PDF.js reader that the desktop version of Zotero uses, instead of the Nutrient (PSPDFKit) SDK.
+1. **PDF.js instead of Nutrient.** PDFs open in the PDF.js reader that the desktop version of Zotero uses, instead of the Nutrient (PSPDFKit) commercial SDK.
 1. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons.
 
 Smaller changes:

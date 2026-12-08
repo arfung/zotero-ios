@@ -95,6 +95,8 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     weak var documentController: HtmlEpubDocumentViewController?
     private weak var documentControllerTop: NSLayoutConstraint!
+    private weak var topFadeView: UIView?
+    private weak var topFadeHeight: NSLayoutConstraint?
     weak var documentControllerLeft: NSLayoutConstraint?
     private weak var pageIndicator: UIView?
     private weak var pageIndicatorLabel: UILabel?
@@ -115,6 +117,12 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     var statusBarHeight: CGFloat
     private var lastLayoutSize: CGSize?
     private var lastContainerInsets: NSDirectionalEdgeInsets?
+    private var lastContentTopInset: CGFloat?
+    /// Whether the document runs up to the top of the screen, underneath the navigation bar, instead of ending below it.
+    /// An EPUB can be paginated, and a page can't be scrolled out from under the bar.
+    private var documentScrollsUnderTopBars: Bool {
+        return viewModel.state.kind.isStandaloneReadingMode || viewModel.state.originalFile.ext.lowercased() != "epub"
+    }
     private var isChangingInterfaceVisibility: Bool
     var containerTopInset: CGFloat {
         return lastContainerInsets?.top ?? currentContainerInsets().top
@@ -472,6 +480,22 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                 pageIndicatorLabel.leadingAnchor.constraint(equalTo: pageIndicator.leadingAnchor, constant: 12),
                 pageIndicator.trailingAnchor.constraint(equalTo: pageIndicatorLabel.trailingAnchor, constant: 12)
             ])
+
+            if documentScrollsUnderTopBars {
+                // The document runs under the status bar and the navigation bar, which stay readable over a blur that fades out below them.
+                let fadeView = TopFadeView()
+                fadeView.translatesAutoresizingMaskIntoConstraints = false
+                view.insertSubview(fadeView, aboveSubview: documentController.view)
+                let fadeHeight = fadeView.heightAnchor.constraint(equalToConstant: statusBarHeight + navigationBarHeight)
+                NSLayoutConstraint.activate([
+                    fadeView.topAnchor.constraint(equalTo: view.topAnchor),
+                    fadeView.leadingAnchor.constraint(equalTo: documentController.view.leadingAnchor),
+                    fadeView.trailingAnchor.constraint(equalTo: documentController.view.trailingAnchor),
+                    fadeHeight
+                ])
+                topFadeView = fadeView
+                topFadeHeight = fadeHeight
+            }
 
             self.documentController = documentController
             annotationToolbarController = annotationToolbar
@@ -935,7 +959,15 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         // the document fills the screen and only the toolbar, if it's still shown, insets the content.
         let top = isNavigationBarHidden ? toolbarHeight : (statusBarHeight + navigationBarHeight + toolbarHeight)
 
-        return NSDirectionalEdgeInsets(top: top, leading: 0, bottom: 0, trailing: 0)
+        return NSDirectionalEdgeInsets(top: documentScrollsUnderTopBars ? 0 : top, leading: 0, bottom: 0, trailing: 0)
+    }
+
+    /// Height of the bars which cover the top of a document that scrolls under them. It stays the same while the bars are hidden, so that
+    /// hiding them doesn't move the document.
+    private func currentContentTopInset(forToolbarState state: AnnotationToolbarHandler.State? = nil) -> CGFloat {
+        guard documentScrollsUnderTopBars else { return 0 }
+        let toolbarHeight = isTopToolbarVisible(forToolbarState: state ?? toolbarState) ? (annotationToolbarController?.size ?? 0) : 0
+        return statusBarHeight + navigationBarHeight + toolbarHeight
     }
 
     private func isTopToolbarVisible(forToolbarState state: AnnotationToolbarHandler.State) -> Bool {
@@ -943,10 +975,16 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     }
 
     private func updateContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil, force: Bool = false) {
+        if !isNavigationBarHidden {
+            topFadeHeight?.constant = statusBarHeight + navigationBarHeight
+        }
         let insets = currentContainerInsets(forToolbarState: state)
-        guard force || (insets != lastContainerInsets) else { return }
+        let contentTopInset = currentContentTopInset(forToolbarState: state)
+        guard force || (insets != lastContainerInsets) || (contentTopInset != lastContentTopInset) else { return }
 
         lastContainerInsets = insets
+        lastContentTopInset = contentTopInset
+        documentController?.contentTopInset = contentTopInset
         documentController?.containerInsets = insets
     }
 
@@ -1150,6 +1188,7 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
             if shouldChangeNavigationBarVisibility {
                 navigationController?.navigationBar.alpha = isHidden ? 0 : 1
                 navigationController?.setNavigationBarHidden(isHidden, animated: false)
+                topFadeView?.alpha = isHidden ? 0 : 1
             }
             applyPageIndicator(navBarHidden: isHidden)
             view.layoutIfNeeded()
@@ -1421,7 +1460,7 @@ extension HtmlEpubReaderViewController: ReadAloudViewDelegate {
                     overlay.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
                 ])
             } else {
-                let topConstraint = overlay.topAnchor.constraint(equalTo: view.topAnchor, constant: containerTopInset + 20)
+                let topConstraint = overlay.topAnchor.constraint(equalTo: view.topAnchor, constant: max(containerTopInset, lastContentTopInset ?? 0) + 20)
                 speechHighlighterTopConstraint = topConstraint
                 NSLayoutConstraint.activate([
                     topConstraint,
@@ -1446,5 +1485,31 @@ extension HtmlEpubReaderViewController: ReadAloudViewDelegate {
         // Re-style the preview annotation (same range, new tool/color) mid-session.
         guard let sdt = readAloudHandler?.speechManager.currentHighlightSDTRange else { return }
         documentController?.setReadAloudAnnotation(type: tool, color: color, sdtStart: sdt.start, sdtEnd: sdt.end)
+    }
+}
+
+/// A blur over the top of the document which is strongest at the top edge and fades out towards the bottom.
+private final class TopFadeView: UIView {
+    private let gradient = CAGradientLayer()
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        let effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
+        effectView.frame = bounds
+        effectView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(effectView)
+        gradient.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+        gradient.locations = [0, 0.3, 1]
+        layer.mask = gradient
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gradient.frame = bounds
     }
 }

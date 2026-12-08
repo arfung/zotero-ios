@@ -77,6 +77,9 @@ class HtmlEpubDocumentViewController: UIViewController {
             applyContainerInsetsIfInitialized()
         }
     }
+    /// Height at the top of the web view which the interface covers and the document scrolls under. Set before `containerInsets`,
+    /// which applies both.
+    var contentTopInset: CGFloat = 0
     private var isReaderInitialized: Bool
     /// Pending read-aloud bridge requests, keyed by the `requestID` sent to the reader and resolved on the matching
     /// response event (e.g. `onReadAloudStartBlockIndex`).
@@ -855,7 +858,7 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     private func applyContainerInsetsIfInitialized() {
         guard let containerInsets, isReaderInitialized else { return }
-        let javascript = "setContainerInsets({ top: \(containerInsets.top), right: \(containerInsets.trailing), bottom: \(containerInsets.bottom), left: \(containerInsets.leading) });"
+        let javascript = "setContainerInsets({ top: \(containerInsets.top), contentTop: \(contentTopInset), right: \(containerInsets.trailing), bottom: \(containerInsets.bottom), left: \(containerInsets.leading) });"
         webViewHandler.call(javascript: javascript)
             .observe(on: MainScheduler.instance)
             .subscribe(onFailure: { error in

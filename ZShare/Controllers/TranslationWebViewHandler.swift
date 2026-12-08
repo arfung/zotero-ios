@@ -65,6 +65,11 @@ final class TranslationWebViewHandler: WebViewHandler {
 
     private var itemSelectionMessageId: Int?
     private var isChallengePending: Bool
+    /// How long to wait for the shared page to load.
+    private static let loadTimeout: RxTimeInterval = .seconds(20)
+    /// How long translation may show no sign of activity before it's considered stuck.
+    private static let translationInactivityTimeout: RxTimeInterval = .seconds(45)
+    private var translationWatchdog: Disposable?
 
     // MARK: - Lifecycle
 
@@ -86,7 +91,7 @@ final class TranslationWebViewHandler: WebViewHandler {
         DDLogInfo("TranslationWebViewHandler: load web data")
         return performAfterInitialization()
             .flatMap { _ -> Single<()> in
-                self.load(webUrl: url)
+                self.load(webUrl: url, timeout: Self.loadTimeout)
             }
             .flatMap { _ -> Single<Any> in
                 // Use Safari's preprocessing script, so that the page data (including the snapshot HTML) is the same as when sharing from Safari.
@@ -156,6 +161,7 @@ final class TranslationWebViewHandler: WebViewHandler {
         }
         .flatMap({ _ -> Single<Any> in
             DDLogInfo("TranslationWebViewHandler: call translate js")
+            self.restartTranslationWatchdog()
             let encodedHtml = WebViewEncoder.encodeForJavascript(html.data(using: .utf8))
             let jsonFramesData = try? JSONSerialization.data(withJSONObject: frames, options: .fragmentsAllowed)
             let encodedFrames = jsonFramesData.flatMap({ WebViewEncoder.encodeForJavascript($0) }) ?? "''"
@@ -163,6 +169,7 @@ final class TranslationWebViewHandler: WebViewHandler {
         })
         .subscribe(onFailure: { [weak self] error in
             DDLogError("TranslationWebViewHandler: translation failed - \(error)")
+            self?.stopTranslationWatchdog()
             self?.observable.on(.error(error))
         })
         .disposed(by: disposeBag)
@@ -202,6 +209,33 @@ final class TranslationWebViewHandler: WebViewHandler {
         }
     }
 
+    // MARK: - Translation watchdog
+
+    /// Translators report back through messages. If one never finishes (e.g. its script stops on an unhandled error or waits for something that
+    /// never comes), nothing would end the translation. So when there's been no message for a while and nothing is expected (a response to an
+    /// HTTP request, the user picking an item or passing a challenge), translation ends as if no translator succeeded, which saves the page as a
+    /// webpage item.
+    private func restartTranslationWatchdog() {
+        translationWatchdog?.dispose()
+        translationWatchdog = Single<Int>.timer(Self.translationInactivityTimeout, scheduler: MainScheduler.instance)
+            .subscribe(onSuccess: { [weak self] _ in
+                guard let self else { return }
+                if hasActiveRequests || itemSelectionMessageId != nil || isChallengePending {
+                    restartTranslationWatchdog()
+                    return
+                }
+                DDLogError("TranslationWebViewHandler: translation is stuck, ending it")
+                translationWatchdog = nil
+                translationDisposeBag = nil
+                observable.on(.error(Error.noSuccessfulTranslators))
+            })
+    }
+
+    private func stopTranslationWatchdog() {
+        translationWatchdog?.dispose()
+        translationWatchdog = nil
+    }
+
     /// Sends selected item back to `webView`.
     /// - parameter item: Selected item by the user.
     func selectItem(_ item: (String, String)) {
@@ -209,6 +243,7 @@ final class TranslationWebViewHandler: WebViewHandler {
         let (key, value) = item
         sendMessaging(response: [key: value], for: messageId)
         itemSelectionMessageId = nil
+        restartTranslationWatchdog()
     }
 
     /// The User-Agent of the shared page is Safari's, but clearance cookies in the web view's store were obtained with the web view's User-Agent.
@@ -220,6 +255,7 @@ final class TranslationWebViewHandler: WebViewHandler {
         if !isSuccess, !isChallengePending, isCloudflareChallenge(statusCode: statusCode, headers: headers, responseText: responseText) {
             isChallengePending = true
             translationDisposeBag = nil
+            stopTranslationWatchdog()
             observable.on(.next(.challengeDetected(url)))
             return
         }
@@ -249,6 +285,18 @@ final class TranslationWebViewHandler: WebViewHandler {
     /// Each message contains a `messageId` in the body, which is used to identify the message in case a response is expected.
     private func receiveMessage(name: String, body: Any) {
         guard let handler = JSHandlers(rawValue: name) else { return }
+
+        switch handler {
+        case .item, .saveAsWeb:
+            // Translation ended.
+            stopTranslationWatchdog()
+
+        case .request, .itemSelection, .progress, .log:
+            // A sign of activity. Not before translation starts though, as the web view also logs while it's being set up.
+            if translationWatchdog != nil {
+                restartTranslationWatchdog()
+            }
+        }
 
         switch handler {
         case .request:

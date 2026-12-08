@@ -722,8 +722,14 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         DDLogInfo("DetailCoordinator: show item filters")
 
         let navigationController = NavigationViewController()
-        navigationController.modalPresentationStyle = .popover
-        navigationController.popoverPresentationController?.sourceItem = button
+        if self.navigationController?.traitCollection.horizontalSizeClass == .compact {
+            // A popover would be shown as a sheet too, but changing it to a popover while it's being presented (e.g. when an iPhone Duo is unfolded)
+            // leaves it on screen without a presenter
+            navigationController.modalPresentationStyle = .pageSheet
+        } else {
+            navigationController.modalPresentationStyle = .popover
+            navigationController.popoverPresentationController?.sourceItem = button
+        }
 
         let coordinator = ItemsFilterCoordinator(
             filters: filters,
@@ -743,14 +749,9 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         guard let coordinator = childCoordinators.first(where: { $0 is ItemsFilterCoordinator }) as? ItemsFilterCoordinator,
               let navigationController = coordinator.navigationController
         else { return }
-        if let transitionCoordinator = navigationController.transitionCoordinator {
-            // Still being presented, a dismissal now would be ignored
-            transitionCoordinator.animate(alongsideTransition: nil) { [weak navigationController] _ in
-                navigationController?.dismiss(animated: true)
-            }
-        } else {
-            navigationController.dismiss(animated: true)
-        }
+        // A dismissal while it's still being presented leaves it on screen, it dismisses itself when it has appeared
+        guard !navigationController.isBeingPresented && navigationController.transitionCoordinator == nil else { return }
+        navigationController.dismiss(animated: true)
     }
 
     func show(error: ItemsError) {

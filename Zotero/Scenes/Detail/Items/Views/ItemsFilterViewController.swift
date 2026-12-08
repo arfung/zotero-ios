@@ -122,8 +122,38 @@ class ItemsFilterViewController: UIViewController {
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        dismissIfSidebarShowsTagFilter()
+    }
+
     // MARK: - Actions
-    
+
+    /// The layout can change while this is being presented (e.g. an iPhone Duo is unfolded), when a dismissal by the presenter is ignored.
+    private func dismissIfSidebarShowsTagFilter(retries: Int = 5) {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
+              let main = (presentingViewController ?? view.window?.rootViewController) as? MainViewController,
+              !main.isCollapsed && main.traitCollection.showsTagFilterInSidebar
+        else { return }
+        let container: UIViewController = navigationController ?? self
+        if !container.isBeingPresented && !container.isBeingDismissed && container.transitionCoordinator == nil {
+            container.dismiss(animated: true)
+        }
+        guard retries > 0 else { return }
+        // A dismissal during a transition is ignored, so check again
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.view.window != nil else { return }
+            self.dismissIfSidebarShowsTagFilter(retries: retries - 1)
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        DispatchQueue.main.async { [weak self] in
+            self?.dismissIfSidebarShowsTagFilter()
+        }
+    }
+
     private func showHideTagFilter() {
         let wasHidden = tagFilterController.view.isHidden
         // The tag filter is shown here unless the sidebar shows it
@@ -159,6 +189,7 @@ extension ItemsFilterViewController: UIAdaptivePresentationControllerDelegate {
         willPresentWithAdaptiveStyle style: UIModalPresentationStyle,
         transitionCoordinator: UIViewControllerTransitionCoordinator?
     ) {
+        dismissIfSidebarShowsTagFilter()
         if let transitionCoordinator {
             transitionCoordinator.animate { _ in
                 self.showHideTagFilter()

@@ -110,6 +110,7 @@ class BaseItemsViewController: UIViewController {
             coordinatorDelegate?.dismissFilters()
         }
         setupTitle()
+        updateSearchBarPlacement()
         UIView.animate(withDuration: 0.1) {
             self.toolbarController?.reloadToolbarItems(for: self.toolbarData)
         }
@@ -351,6 +352,16 @@ class BaseItemsViewController: UIViewController {
         controller.delegate = self
         navigationItem.hidesSearchBarWhenScrolling = false
         navigationItem.searchController = controller
+        updateSearchBarPlacement()
+    }
+
+    /// On a narrow phone screen the search field would take a row of its own above the items, so it's shown as a button until it's used.
+    private func updateSearchBarPlacement() {
+        guard #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone else { return }
+        let placement: UINavigationItem.SearchBarPlacement = traitCollection.horizontalSizeClass == .compact ? .integratedButton : .automatic
+        guard navigationItem.preferredSearchBarPlacement != placement else { return }
+        navigationItem.searchBarPlacementAllowsToolbarIntegration = false
+        navigationItem.preferredSearchBarPlacement = placement
     }
 
     func setupRightBarButtonItems(expectedItems: [RightBarButtonItem]) {

@@ -173,9 +173,12 @@ final class AppDelegate: UIResponder {
 
     private func setupAppearance() {
         // Navigation bars
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithDefaultBackground()
-        UINavigationBar.appearance().scrollEdgeAppearance = appearance
+        if #unavailable(iOS 26.0.0) {
+            // With Liquid Glass the bar has no background of its own, its items float above the content
+            let appearance = UINavigationBarAppearance()
+            appearance.configureWithDefaultBackground()
+            UINavigationBar.appearance().scrollEdgeAppearance = appearance
+        }
         UINavigationBar.appearance().tintColor = Asset.Colors.zoteroBlue.color
         // Toolbars
         UIToolbar.appearance().tintColor = Asset.Colors.zoteroBlue.color

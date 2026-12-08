@@ -89,19 +89,60 @@ final class ItemsToolbarController {
         return traitCollection.horizontalSizeClass == .compact || (UIDevice.current.userInterfaceIdiom == .phone && !traitCollection.showsTagFilterInSidebar)
     }
 
+    /// With Liquid Glass on an iPad the filter and sort buttons are at the leading side of the navigation bar, where they get its scroll edge
+    /// effect, and the toolbar is only shown while there's something else to show in it.
+    private var usesTopBar: Bool {
+        guard #available(iOS 26.0, *) else { return false }
+        return UIDevice.current.userInterfaceIdiom == .pad && !isCompact
+    }
+    private var itemsInTopBar = false
+    private var isEditing = false
+
     func willAppear() {
-        viewController.navigationController?.setToolbarHidden(false, animated: false)
+        updateToolbarVisibility()
+    }
+
+    private func updateToolbarVisibility() {
+        var isHidden = false
+        if itemsInTopBar && !isEditing {
+            isHidden = viewController.toolbarItems?.first(where: { $0.tag == ToolbarItem.title.tag })?.isHidden ?? true
+        }
+        guard let navigationController = viewController.navigationController, navigationController.isToolbarHidden != isHidden else { return }
+        navigationController.setToolbarHidden(isHidden, animated: false)
+    }
+
+    private func normalItem(_ type: ToolbarItem) -> UIBarButtonItem? {
+        return viewController.toolbarItems?.first(where: { $0.tag == type.tag }) ?? viewController.navigationItem.leftBarButtonItems?.first(where: { $0.tag == type.tag })
     }
 
     // MARK: - Actions
 
     func createToolbarItems(data: Data) {
+        isEditing = data.isEditing
         if data.isEditing {
+            if itemsInTopBar {
+                viewController.navigationItem.leftBarButtonItems = nil
+                itemsInTopBar = false
+            }
             viewController.toolbarItems = createEditingToolbarItems(from: editingActions)
             updateEditingToolbarItems(for: data.selectedItems)
+            updateToolbarVisibility()
         } else {
             let filters = sizeClassSpecificFilters(from: data.filters)
-            viewController.toolbarItems = createNormalToolbarItems(for: filters)
+            let items = createNormalToolbarItems(for: filters)
+            if usesTopBar {
+                let topBarTags = [ToolbarItem.filter.tag, ToolbarItem.documentWorkerRecorder.tag, ToolbarItem.sort.tag]
+                viewController.navigationItem.leftItemsSupplementBackButton = true
+                viewController.navigationItem.leftBarButtonItems = items.filter({ topBarTags.contains($0.tag) })
+                viewController.toolbarItems = [.flexibleSpace()] + items.filter({ $0.tag == ToolbarItem.title.tag }) + [.flexibleSpace()]
+                itemsInTopBar = true
+            } else {
+                if itemsInTopBar {
+                    viewController.navigationItem.leftBarButtonItems = nil
+                    itemsInTopBar = false
+                }
+                viewController.toolbarItems = items
+            }
             updateNormalToolbarItems(
                 for: filters,
                 sortType: data.sortType,
@@ -246,6 +287,11 @@ final class ItemsToolbarController {
     }
 
     func reloadToolbarItems(for data: Data) {
+        if !data.isEditing && usesTopBar != itemsInTopBar {
+            // The layout changed (e.g. an iPad's window became narrow), so the buttons move to the other bar
+            createToolbarItems(data: data)
+            return
+        }
         if data.isEditing {
             updateEditingToolbarItems(for: data.selectedItems)
         } else {
@@ -341,11 +387,11 @@ final class ItemsToolbarController {
         identifierLookupBatchData: ItemsState.IdentifierLookupBatchData,
         itemCount: Int
     ) {
-        if let item = viewController.toolbarItems?.first(where: { $0.tag == ToolbarItem.sort.tag }) {
+        if let item = normalItem(.sort) {
             item.menu = createSortMenu(for: sortType)
         }
 
-        if let item = viewController.toolbarItems?.first(where: { $0.tag == ToolbarItem.filter.tag }) {
+        if let item = normalItem(.filter) {
             let filterImageName = filters.isEmpty ? "line.horizontal.3.decrease.circle" : "line.horizontal.3.decrease.circle.fill"
             let filterImage = UIImage(systemName: filterImageName)
             item.image = filterImage
@@ -414,5 +460,6 @@ final class ItemsToolbarController {
             // Without a filter description or progress there's nothing to show, and the item would be drawn as an empty bar
             item.isHidden = stackView.arrangedSubviews.allSatisfy({ $0.isHidden })
         }
+        updateToolbarVisibility()
     }
 }

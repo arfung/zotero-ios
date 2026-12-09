@@ -325,3 +325,32 @@ extension AppDelegate: UIApplicationDelegate {
         return UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
     }
 }
+
+// MARK: - Menu bar
+
+extension AppDelegate: MainMenuActions {
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+        MainMenu.build(with: builder)
+    }
+
+    // The app delegate ends every responder chain, so the links of the Help menu work from any screen.
+
+    @objc func zoteroOpenDocumentation(_ sender: Any?) {
+        open(url: "https://www.zotero.org/support/")
+    }
+
+    @objc func zoteroOpenTroubleshooting(_ sender: Any?) {
+        open(url: "https://www.zotero.org/support/getting_help")
+    }
+
+    @objc func zoteroOpenForums(_ sender: Any?) {
+        open(url: "https://forums.zotero.org/")
+    }
+
+    private func open(url: String) {
+        guard let url = URL(string: url) else { return }
+        UIApplication.shared.open(url)
+    }
+}

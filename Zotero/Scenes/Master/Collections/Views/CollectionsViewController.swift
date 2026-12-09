@@ -243,3 +243,92 @@ extension CollectionsViewController: SplitControllerDelegate {
         return splitViewController.isCollapsed == false
     }
 }
+
+// MARK: - Menu bar
+
+extension CollectionsViewController: MainMenuActions {
+    /// The collection whose items are shown next to the collections.
+    private var selectedCollection: Collection? {
+        guard isSplit, let selectedCollectionId = viewModel.state.selectedCollectionId else { return nil }
+        return viewModel.state.collectionTree.collection(for: selectedCollectionId)
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        let library = viewModel.state.library
+        switch action {
+        case #selector(zoteroNewCollection(_:)):
+            return library.metadataEditable
+
+        case #selector(zoteroNewSubcollection(_:)):
+            guard library.metadataEditable, case .collection = selectedCollection?.identifier else { return false }
+            return true
+
+        case #selector(zoteroCreateBibliographyFromCollection(_:)):
+            guard case .collection = selectedCollection?.identifier else { return false }
+            return true
+
+        case #selector(zoteroExpandAllCollections(_:)):
+            return collectionViewHandler?.hasExpandableCollection == true && collectionViewHandler?.allCollectionsExpanded == false
+
+        case #selector(zoteroCollapseAllCollections(_:)):
+            return collectionViewHandler?.hasExpandableCollection == true && collectionViewHandler?.allCollectionsExpanded == true
+
+        case #selector(zoteroDownloadCollectionFiles(_:)):
+            switch selectedCollection?.identifier {
+            case .collection, .custom(.all), .custom(.unfiled), .custom(.publications), .custom(.recentlyRead):
+                return true
+
+            default:
+                return false
+            }
+
+        case #selector(zoteroRemoveCollectionDownloads(_:)):
+            switch selectedCollection?.identifier {
+            case .collection, .custom:
+                return true
+
+            default:
+                return false
+            }
+
+        case #selector(find(_:)):
+            // Find in the collections only when they're focused, otherwise the items are searched.
+            return false
+
+        default:
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    @objc func zoteroNewCollection(_ sender: Any?) {
+        viewModel.process(action: .startEditing(.add))
+    }
+
+    @objc func zoteroNewSubcollection(_ sender: Any?) {
+        guard let selectedCollection else { return }
+        viewModel.process(action: .startEditing(.addSubcollection(selectedCollection)))
+    }
+
+    @objc func zoteroCreateBibliographyFromCollection(_ sender: Any?) {
+        guard let selectedCollection else { return }
+        viewModel.process(action: .loadItemKeysForBibliography(selectedCollection))
+    }
+
+    @objc func zoteroExpandAllCollections(_ sender: Any?) {
+        viewModel.process(action: .expandAll(selectedCollectionIsRoot: collectionViewHandler.selectedCollectionIsRoot))
+    }
+
+    @objc func zoteroCollapseAllCollections(_ sender: Any?) {
+        viewModel.process(action: .collapseAll(selectedCollectionIsRoot: collectionViewHandler.selectedCollectionIsRoot))
+    }
+
+    @objc func zoteroDownloadCollectionFiles(_ sender: Any?) {
+        guard let selectedCollection else { return }
+        viewModel.process(action: .downloadAttachments(selectedCollection.identifier))
+    }
+
+    @objc func zoteroRemoveCollectionDownloads(_ sender: Any?) {
+        guard let selectedCollection else { return }
+        viewModel.process(action: .removeDownloads(selectedCollection.identifier))
+    }
+}

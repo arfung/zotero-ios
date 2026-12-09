@@ -134,7 +134,7 @@ extension ParentWithSidebarController {
         return barButton
     }
 
-    private func setAnnotationToolbar(hidden: Bool) {
+    func setAnnotationToolbar(hidden: Bool) {
         toolbarButton.checkboxButton?.isSelected = !hidden
         annotationToolbarHandler?.set(hidden: hidden, animated: true)
         if hidden {

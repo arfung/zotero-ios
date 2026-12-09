@@ -336,6 +336,15 @@ class BaseItemsViewController: UIViewController {
 
     func downloadsFilterDidChange(enabled: Bool) {}
 
+    /// Actions of the context menu of the item in the given row, for the menu bar.
+    func contextMenuActions(at row: Int) -> [ItemAction] { return [] }
+
+    /// Performs an action of the menu bar on the selected items.
+    func perform(itemAction: ItemAction.Kind) {}
+
+    /// Selects every item, starting the selection if needed.
+    func selectAllItems() {}
+
     // MARK: - Setups
 
     func setupTitle() {
@@ -431,5 +440,157 @@ extension BaseItemsViewController: FiltersDelegate {
 extension BaseItemsViewController: UISearchControllerDelegate {
     func didDismissSearchController(_ searchController: UISearchController) {
         search(for: "")
+    }
+}
+
+// MARK: - Menu bar
+
+extension BaseItemsViewController: MainMenuActions {
+    private typealias Actions = MainMenuActions
+
+    /// Commands of the menu bar which act on the selected items, and what they do.
+    private static let itemActions: [Selector: ItemAction.Kind] = [
+        #selector(Actions.zoteroCopyCitation(_:)): .copyCitation,
+        #selector(Actions.zoteroCopyBibliography(_:)): .copyBibliography,
+        #selector(Actions.zoteroCreateBibliographyFromItems(_:)): .share,
+        #selector(Actions.zoteroAddToCollection(_:)): .addToCollection,
+        #selector(Actions.zoteroRemoveFromCollection(_:)): .removeFromCollection,
+        #selector(Actions.zoteroRemoveFromRecentlyRead(_:)): .removeFromRecentlyRead,
+        #selector(Actions.zoteroDuplicateItem(_:)): .duplicate,
+        #selector(Actions.zoteroCreateParentItem(_:)): .createParent,
+        #selector(Actions.zoteroRetrieveMetadata(_:)): .retrieveMetadata,
+        #selector(Actions.zoteroDownloadFiles(_:)): .download,
+        #selector(Actions.zoteroRemoveDownloadedFiles(_:)): .removeDownload,
+        #selector(Actions.zoteroRestoreToLibrary(_:)): .restore
+    ]
+
+    /// What the selected items allow. One item allows what its context menu offers, several what the toolbar offers while selecting.
+    private var availableItemActions: Set<ItemAction.Kind> {
+        let data = toolbarData
+        guard data.isEditing, !data.selectedItems.isEmpty else { return [] }
+        if data.selectedItems.count == 1, let row = tableView?.indexPathsForSelectedRows?.first?.row {
+            return Set(contextMenuActions(at: row).map({ $0.type }))
+        }
+        var actions = Set(toolbarController?.editingActions.map({ $0.type }) ?? [])
+        if actions.contains(.share) {
+            actions.formUnion([.copyCitation, .copyBibliography])
+        }
+        return actions
+    }
+
+    /// The item action of "Move to Trash", which deletes permanently in the trash.
+    private var trashAction: ItemAction.Kind {
+        return collection.identifier.isTrash ? .delete : .trash
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if let kind = Self.itemActions[action] {
+            return availableItemActions.contains(kind)
+        }
+        switch action {
+        case #selector(zoteroMoveToTrash(_:)):
+            return availableItemActions.contains(trashAction)
+
+        case #selector(selectAll(_:)):
+            let data = toolbarData
+            return data.itemCount > 0 && (!data.isEditing || data.selectedItems.count < data.itemCount)
+
+        case #selector(find(_:)):
+            return navigationItem.searchController != nil
+
+        case #selector(zoteroSortItems(_:)), #selector(zoteroToggleDownloadedFilesFilter(_:)):
+            return self is ItemsToolbarControllerDelegate
+
+        case #selector(zoteroToggleSubcollectionItems(_:)):
+            return !collection.identifier.isTrash
+
+        default:
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        switch command.action {
+        case #selector(zoteroMoveToTrash(_:)):
+            command.title = collection.identifier.isTrash ? L10n.Menu.Edit.deletePermanently : L10n.moveToTrash
+
+        case #selector(zoteroSortItems(_:)):
+            let sortType = toolbarData.sortType
+            switch command.propertyList as? String {
+            case MainMenu.sortAscending:
+                command.state = sortType.ascending ? .on : .off
+
+            case MainMenu.sortDescending:
+                command.state = sortType.ascending ? .off : .on
+
+            default:
+                command.state = (command.propertyList as? Int) == sortType.field.rawValue ? .on : .off
+            }
+
+        case #selector(zoteroToggleDownloadedFilesFilter(_:)):
+            command.state = toolbarData.filters.contains(.downloadedFiles) ? .on : .off
+
+        case #selector(zoteroToggleSubcollectionItems(_:)):
+            command.state = Defaults.shared.showSubcollectionItems ? .on : .off
+
+        default:
+            break
+        }
+    }
+
+    private func performItemAction(for selector: Selector) {
+        guard let kind = Self.itemActions[selector] else { return }
+        perform(itemAction: kind)
+    }
+
+    @objc func zoteroCopyCitation(_ sender: Any?) { performItemAction(for: #selector(zoteroCopyCitation(_:))) }
+    @objc func zoteroCopyBibliography(_ sender: Any?) { performItemAction(for: #selector(zoteroCopyBibliography(_:))) }
+    @objc func zoteroCreateBibliographyFromItems(_ sender: Any?) { performItemAction(for: #selector(zoteroCreateBibliographyFromItems(_:))) }
+    @objc func zoteroAddToCollection(_ sender: Any?) { performItemAction(for: #selector(zoteroAddToCollection(_:))) }
+    @objc func zoteroRemoveFromCollection(_ sender: Any?) { performItemAction(for: #selector(zoteroRemoveFromCollection(_:))) }
+    @objc func zoteroRemoveFromRecentlyRead(_ sender: Any?) { performItemAction(for: #selector(zoteroRemoveFromRecentlyRead(_:))) }
+    @objc func zoteroDuplicateItem(_ sender: Any?) { performItemAction(for: #selector(zoteroDuplicateItem(_:))) }
+    @objc func zoteroCreateParentItem(_ sender: Any?) { performItemAction(for: #selector(zoteroCreateParentItem(_:))) }
+    @objc func zoteroRetrieveMetadata(_ sender: Any?) { performItemAction(for: #selector(zoteroRetrieveMetadata(_:))) }
+    @objc func zoteroDownloadFiles(_ sender: Any?) { performItemAction(for: #selector(zoteroDownloadFiles(_:))) }
+    @objc func zoteroRemoveDownloadedFiles(_ sender: Any?) { performItemAction(for: #selector(zoteroRemoveDownloadedFiles(_:))) }
+    @objc func zoteroRestoreToLibrary(_ sender: Any?) { performItemAction(for: #selector(zoteroRestoreToLibrary(_:))) }
+
+    @objc func zoteroMoveToTrash(_ sender: Any?) {
+        perform(itemAction: trashAction)
+    }
+
+    override func selectAll(_ sender: Any?) {
+        selectAllItems()
+    }
+
+    override func find(_ sender: Any?) {
+        navigationItem.searchController?.searchBar.becomeFirstResponder()
+    }
+
+    @objc func zoteroSortItems(_ sender: Any?) {
+        guard let delegate = self as? ItemsToolbarControllerDelegate, let propertyList = (sender as? UICommand)?.propertyList else { return }
+        var sortType = toolbarData.sortType
+        switch propertyList as? String {
+        case MainMenu.sortAscending:
+            sortType.ascending = true
+
+        case MainMenu.sortDescending:
+            sortType.ascending = false
+
+        default:
+            guard let field = (propertyList as? Int).flatMap(ItemsSortType.Field.init(rawValue:)) else { return }
+            sortType = ItemsSortType(field: field, ascending: field.defaultOrderAscending)
+        }
+        delegate.sortTypeChanged(sortType)
+    }
+
+    @objc func zoteroToggleDownloadedFilesFilter(_ sender: Any?) {
+        (self as? ItemsToolbarControllerDelegate)?.downloadsFilterChanged(enabled: !toolbarData.filters.contains(.downloadedFiles))
+    }
+
+    @objc func zoteroToggleSubcollectionItems(_ sender: Any?) {
+        Defaults.shared.showSubcollectionItems.toggle()
     }
 }

@@ -616,12 +616,10 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     }
 
     override var keyCommands: [UIKeyCommand]? {
+        // Command-Plus, Command-Minus and Command-0 are in the View menu of the menu bar, these are other keys for zooming in.
         let commands: [UIKeyCommand] = [
             .init(action: #selector(zoomIn), input: "=", modifierFlags: .command),
-            .init(action: #selector(zoomIn), input: "+", modifierFlags: .command),
-            .init(action: #selector(zoomIn), input: "=", modifierFlags: [.command, .shift]),
-            .init(action: #selector(zoomOut), input: "-", modifierFlags: .command),
-            .init(title: L10n.Reader.Settings.Zoom.reset, action: #selector(zoomReset), input: "0", modifierFlags: .command)
+            .init(action: #selector(zoomIn), input: "=", modifierFlags: [.command, .shift])
         ]
         // The system uses these combinations for text size, which doesn't apply here
         commands.forEach({ $0.wantsPriorityOverSystemBehavior = true })
@@ -630,14 +628,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     @objc private func zoomIn() {
         documentController?.zoomIn()
-    }
-
-    @objc private func zoomOut() {
-        documentController?.zoomOut()
-    }
-
-    @objc private func zoomReset() {
-        documentController?.zoomReset()
     }
 
     override var prefersStatusBarHidden: Bool {
@@ -1579,5 +1569,289 @@ private final class TopFadeView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         gradient.frame = bounds
+    }
+}
+
+// MARK: - Menu bar
+
+extension HtmlEpubReaderViewController: MainMenuActions {
+    private var isPdf: Bool {
+        return viewModel.state.isPdfDocument
+    }
+
+    /// Page shown and the number of pages, for the Go menu. PDFs only.
+    private var pageNavigation: (current: Int, count: Int)? {
+        guard isPdf, let current = viewModel.state.currentPage?.index, let count = viewModel.state.pagesCount, count > 0 else { return nil }
+        return (current, count)
+    }
+
+    private var canShowReadingMode: Bool {
+        guard FeatureGates.enabled.contains(.readingMode) else { return false }
+        if readingModeHandler != nil {
+            return true
+        }
+        return isPdf && !viewModel.state.kind.isStandaloneReadingMode && viewModel.state.documentFile is FileData
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        let state = viewModel.state
+        switch action {
+        case MainMenu.performClose, #selector(toggleSidebar(_:)), #selector(zoteroZoomIn(_:)), #selector(zoteroZoomOut(_:)):
+            return true
+
+        case MainMenu.undo:
+            // While text is edited, the undo of the text is meant.
+            return isPdf && state.canUndo && !MainMenu.isEditingText
+
+        case MainMenu.redo:
+            return isPdf && state.canRedo && !MainMenu.isEditingText
+
+        case #selector(zoteroResetZoom(_:)):
+            return state.canZoomReset
+
+        case #selector(find(_:)):
+            return documentController != nil
+
+        case #selector(zoteroExportPdf(_:)):
+            return isPdf && !state.kind.isStandaloneReadingMode
+
+        case #selector(zoteroExportAnnotatedPdf(_:)):
+            return isPdf && !state.kind.isStandaloneReadingMode && !state.annotations.isEmpty
+
+        case #selector(zoteroCopyCitation(_:)), #selector(zoteroCopyBibliography(_:)):
+            return state.parentKey != nil
+
+        case #selector(zoteroSetReaderSetting(_:)):
+            guard let (kind, _) = MainMenu.readerSetting(from: sender) else { return true }
+            switch kind {
+            case .appearance:
+                return true
+
+            case .pageFitting, .pageMode, .scrollDirection:
+                return isPdf && !state.kind.isStandaloneReadingMode
+
+            case .pageSpreads:
+                return isPdf && !state.kind.isStandaloneReadingMode && state.settings.pdfPageMode == .double
+            }
+
+        case #selector(zoteroToggleAnnotationToolbar(_:)):
+            return state.library.metadataEditable
+
+        case #selector(zoteroToggleReadingMode(_:)):
+            return canShowReadingMode
+
+        case #selector(zoteroToggleReadAloud(_:)):
+            return readAloudHandler != nil
+
+        case #selector(zoteroGoBack(_:)):
+            return state.canNavigateBack
+
+        case #selector(zoteroGoForward(_:)):
+            return state.canNavigateForward
+
+        case #selector(zoteroPreviousPage(_:)), #selector(zoteroFirstPage(_:)):
+            return (pageNavigation?.current ?? 0) > 0
+
+        case #selector(zoteroNextPage(_:)), #selector(zoteroLastPage(_:)):
+            guard let pageNavigation else { return false }
+            return pageNavigation.current + 1 < pageNavigation.count
+
+        case #selector(zoteroGoToPage(_:)):
+            return (pageNavigation?.count ?? 0) > 1
+
+        default:
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        switch command.action {
+        case MainMenu.performClose:
+            command.title = L10n.Menu.File.closeDocument
+
+        case #selector(toggleSidebar(_:)):
+            command.title = isSidebarVisible ? L10n.Menu.View.hideSidebar : L10n.Menu.View.showSidebar
+
+        case #selector(zoteroToggleAnnotationToolbar(_:)):
+            command.title = toolbarState.visible ? L10n.Menu.View.hideAnnotationToolbar : L10n.Menu.View.showAnnotationToolbar
+
+        case #selector(zoteroToggleReadingMode(_:)):
+            command.state = viewModel.state.kind.isStandaloneReadingMode ? .on : .off
+
+        case #selector(zoteroSetReaderSetting(_:)):
+            guard let (kind, value) = MainMenu.readerSetting(from: command) else { return }
+            let settings = viewModel.state.settings
+            let current: UInt
+            switch kind {
+            case .appearance: current = settings.appearance.rawValue
+            case .pageFitting: current = settings.pdfPageFitting.rawValue
+            case .pageMode: current = settings.pdfPageMode.rawValue
+            case .pageSpreads: current = settings.pdfFirstPageSingle ? 0 : 1
+            case .scrollDirection: current = settings.pdfScrollDirection.rawValue
+            }
+            command.state = current == value ? .on : .off
+
+        default:
+            break
+        }
+    }
+
+    // File
+
+    /// Close of the File menu closes the document rather than the window.
+    @available(iOS 26.0, *)
+    override func performClose(_ sender: Any?) {
+        close()
+    }
+
+    @objc func zoteroExportPdf(_ sender: Any?) {
+        viewModel.process(action: .export(includeAnnotations: false, password: nil))
+    }
+
+    @objc func zoteroExportAnnotatedPdf(_ sender: Any?) {
+        viewModel.process(action: .export(includeAnnotations: true, password: documentController?.enteredPassword))
+    }
+
+    // Edit
+
+    @objc func undo(_ sender: Any?) {
+        performUndo()
+    }
+
+    @objc func redo(_ sender: Any?) {
+        performRedo()
+    }
+
+    @objc func zoteroCopyCitation(_ sender: Any?) {
+        guard let parentKey = viewModel.state.parentKey else { return }
+        coordinatorDelegate?.showCitation(for: parentKey, libraryId: viewModel.state.library.identifier)
+    }
+
+    @objc func zoteroCopyBibliography(_ sender: Any?) {
+        guard let parentKey = viewModel.state.parentKey else { return }
+        coordinatorDelegate?.copyBibliography(using: self, for: parentKey, libraryId: viewModel.state.library.identifier)
+    }
+
+    override func find(_ sender: Any?) {
+        guard let documentController else { return }
+        coordinatorDelegate?.showSearch(
+            viewModel: viewModel,
+            documentController: documentController,
+            text: nil,
+            sender: searchButton,
+            userInterfaceStyle: presentedUserInterfaceStyle(for: viewModel.state.settings.appearance)
+        )
+    }
+
+    // View
+
+    @objc func zoteroZoomIn(_ sender: Any?) {
+        documentController?.zoomIn()
+    }
+
+    @objc func zoteroZoomOut(_ sender: Any?) {
+        documentController?.zoomOut()
+    }
+
+    @objc func zoteroResetZoom(_ sender: Any?) {
+        documentController?.zoomReset()
+    }
+
+    @objc func zoteroSetReaderSetting(_ sender: Any?) {
+        guard let (kind, value) = MainMenu.readerSetting(from: sender) else { return }
+        var settings = viewModel.state.settings
+        switch kind {
+        case .appearance:
+            guard let appearance = ReaderSettings.Appearance(rawValue: value) else { return }
+            settings.appearance = appearance
+
+        case .pageFitting:
+            guard let fitting = HtmlEpubSettings.PdfPageFitting(rawValue: value) else { return }
+            settings.pdfPageFitting = fitting
+
+        case .pageMode:
+            guard let mode = HtmlEpubSettings.PdfPageMode(rawValue: value) else { return }
+            settings.pdfPageMode = mode
+
+        case .pageSpreads:
+            settings.pdfFirstPageSingle = value == 0
+
+        case .scrollDirection:
+            guard let direction = HtmlEpubSettings.PdfScrollDirection(rawValue: value) else { return }
+            settings.pdfScrollDirection = direction
+        }
+        set(settings: settings)
+    }
+
+    override func toggleSidebar(_ sender: Any?) {
+        toggleSidebar(animated: true)
+    }
+
+    @objc func zoteroToggleAnnotationToolbar(_ sender: Any?) {
+        setAnnotationToolbar(hidden: toolbarState.visible)
+    }
+
+    @objc func zoteroToggleReadingMode(_ sender: Any?) {
+        if let readingModeHandler {
+            readingModeHandler.toggle()
+        } else {
+            showPdfReadingMode()
+        }
+    }
+
+    @objc func zoteroToggleReadAloud(_ sender: Any?) {
+        readAloudHandler?.toggleReadAloud()
+    }
+
+    // Go
+
+    @objc func zoteroGoBack(_ sender: Any?) {
+        documentController?.navigateBack()
+    }
+
+    @objc func zoteroGoForward(_ sender: Any?) {
+        documentController?.navigateForward()
+    }
+
+    private func show(pageIndex: Int) {
+        documentController?.show(location: ["pageIndex": pageIndex])
+    }
+
+    @objc func zoteroPreviousPage(_ sender: Any?) {
+        guard let pageNavigation, pageNavigation.current > 0 else { return }
+        show(pageIndex: pageNavigation.current - 1)
+    }
+
+    @objc func zoteroNextPage(_ sender: Any?) {
+        guard let pageNavigation, pageNavigation.current + 1 < pageNavigation.count else { return }
+        show(pageIndex: pageNavigation.current + 1)
+    }
+
+    @objc func zoteroFirstPage(_ sender: Any?) {
+        show(pageIndex: 0)
+    }
+
+    @objc func zoteroLastPage(_ sender: Any?) {
+        guard let pageNavigation else { return }
+        show(pageIndex: pageNavigation.count - 1)
+    }
+
+    @objc func zoteroGoToPage(_ sender: Any?) {
+        guard let pageNavigation else { return }
+        let count = pageNavigation.count
+        let controller = UIAlertController(title: L10n.Menu.Go.goToPage.replacingOccurrences(of: "…", with: ""), message: L10n.Menu.Go.goToPageMessage(count), preferredStyle: .alert)
+        controller.addTextField { field in
+            field.keyboardType = .numberPad
+            field.placeholder = "\(pageNavigation.current + 1)"
+        }
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
+        let go = UIAlertAction(title: L10n.ok, style: .default) { [weak self, weak controller] _ in
+            guard let text = controller?.textFields?.first?.text, let page = Int(text.trimmingCharacters(in: .whitespaces)) else { return }
+            self?.show(pageIndex: min(max(page, 1), count) - 1)
+        }
+        controller.addAction(go)
+        controller.preferredAction = go
+        present(controller, animated: true)
     }
 }

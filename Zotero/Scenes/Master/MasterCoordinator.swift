@@ -237,7 +237,12 @@ extension MasterCoordinator: MasterLibrariesCoordinatorDelegate {
         childCoordinators.append(coordinator)
         coordinator.start(animated: false)
 
-        navigationController.present(containerController, animated: true, completion: nil)
+        // Settings can also be opened from the menu bar while another screen is presented.
+        var presenter: UIViewController = navigationController
+        while let presented = presenter.presentedViewController, !presented.isBeingDismissed {
+            presenter = presented
+        }
+        presenter.present(containerController, animated: true, completion: nil)
     }
 }
 

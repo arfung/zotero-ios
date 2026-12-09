@@ -48,7 +48,7 @@ final class ItemsToolbarController {
     }
 
     private unowned let viewController: UIViewController
-    private let editingActions: [ItemAction]
+    let editingActions: [ItemAction]
     private let disposeBag: DisposeBag
 
     private weak var delegate: ItemsToolbarControllerDelegate?

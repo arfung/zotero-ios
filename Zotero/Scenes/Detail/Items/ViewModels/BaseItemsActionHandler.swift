@@ -37,7 +37,7 @@ class BaseItemsActionHandler: BackgroundDbProcessingActionHandler {
         let modificationIndex = filters.firstIndex(where: { existing in
             switch (existing, filter) {
             // Update array inside existing `tags` filter
-            case (.tags, .tags):
+            case (.tags, .tags), (.advancedSearch, .advancedSearch):
                 return true
 
             default:

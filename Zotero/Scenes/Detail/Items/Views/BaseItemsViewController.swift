@@ -435,6 +435,14 @@ extension BaseItemsViewController: FiltersDelegate {
     func tagOptionsDidChange() {
         updateTagFilter(filters: toolbarData.filters, collectionId: collection.identifier, libraryId: library.identifier)
     }
+
+    var supportsAdvancedSearch: Bool {
+        return self is ItemsViewController
+    }
+
+    func advancedSearchRequested() {
+        (self as? ItemsToolbarControllerDelegate)?.showAdvancedSearch()
+    }
 }
 
 extension BaseItemsViewController: UISearchControllerDelegate {

@@ -606,6 +606,25 @@ extension ItemsViewController: ItemsToolbarControllerDelegate {
             viewModel.process(action: .disableFilter(.downloadedFiles))
         }
     }
+
+    func showAdvancedSearch() {
+        let current = viewModel.state.filters.lazy.compactMap({ $0.advancedSearch }).first
+        coordinatorDelegate?.showAdvancedSearch(search: current, library: viewModel.state.library, collection: viewModel.state.collection) { [weak self] search in
+            self?.apply(advancedSearch: search)
+        }
+    }
+
+    func clearAdvancedSearch() {
+        apply(advancedSearch: nil)
+    }
+
+    private func apply(advancedSearch search: AdvancedSearch?) {
+        if let search {
+            viewModel.process(action: .enableFilter(.advancedSearch(search)))
+        } else if let current = viewModel.state.filters.first(where: { $0.isAdvancedSearch }) {
+            viewModel.process(action: .disableFilter(current))
+        }
+    }
 }
 
 extension ItemsViewController: DetailCoordinatorAttachmentProvider {
@@ -626,6 +645,9 @@ extension ItemsViewController {
 
         case #selector(zoteroAddFile(_:)):
             return canAddItems && viewModel.state.library.filesEditable
+
+        case #selector(zoteroAdvancedSearch(_:)):
+            return !viewModel.state.collection.identifier.isTrash
 
         default:
             return super.canPerformAction(action, withSender: sender)
@@ -650,5 +672,9 @@ extension ItemsViewController {
 
     @objc func zoteroAddFile(_ sender: Any?) {
         coordinatorDelegate?.perform(addAction: .file, viewModel: viewModel)
+    }
+
+    @objc func zoteroAdvancedSearch(_ sender: Any?) {
+        showAdvancedSearch()
     }
 }

@@ -56,6 +56,15 @@ class ItemsFilterViewController: UIViewController {
                 })
                 .disposed(by: disposeBag)
             navigationItem.rightBarButtonItem = done
+
+            if delegate?.supportsAdvancedSearch == true {
+                navigationItem.leftBarButtonItem = UIBarButtonItem(title: L10n.Items.Filters.advancedSearch, primaryAction: UIAction { [weak self] _ in
+                    let delegate = self?.delegate
+                    self?.navigationController?.presentingViewController?.dismiss(animated: true) {
+                        delegate?.advancedSearchRequested()
+                    }
+                })
+            }
         }
 
         func setupViews() {

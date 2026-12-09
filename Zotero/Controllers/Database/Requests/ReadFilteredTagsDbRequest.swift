@@ -74,6 +74,10 @@ struct ReadFilteredTagsDbRequest: DbResponseRequest {
                 for name in selectedNames {
                     predicates.append(NSPredicate(format: "any item.tags.tag.name == %@", name))
                 }
+
+            case .advancedSearch(let search):
+                let keys = AdvancedSearchEvaluator(database: database, libraryId: libraryId).topLevelKeys(for: search)
+                predicates.append(NSPredicate(format: "item.key IN %@ OR item.parent.key IN %@ OR item.parent.parent.key IN %@", keys, keys, keys))
             }
         }
 

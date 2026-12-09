@@ -37,6 +37,7 @@ import CocoaLumberjackSwift
     @objc optional func zoteroCopyCitation(_ sender: Any?)
     @objc optional func zoteroCopyBibliography(_ sender: Any?)
     @objc optional func zoteroMoveToTrash(_ sender: Any?)
+    @objc optional func zoteroAdvancedSearch(_ sender: Any?)
 
     // View
     @objc optional func zoteroSortItems(_ sender: Any?)
@@ -235,6 +236,14 @@ enum MainMenu {
             builder.insertSibling(itemEditing, afterMenu: .standardEdit)
         } else {
             builder.insertChild(itemEditing, atEndOfMenu: .edit)
+        }
+        let advancedSearch = inline([
+            keyCommand(L10n.Menu.Edit.advancedSearch, #selector(Actions.zoteroAdvancedSearch(_:)), input: "f", modifiers: [.command, .shift])
+        ])
+        if builder.menu(for: .find) != nil {
+            builder.insertChild(advancedSearch, atEndOfMenu: .find)
+        } else {
+            builder.insertChild(advancedSearch, atEndOfMenu: .edit)
         }
 
         // View

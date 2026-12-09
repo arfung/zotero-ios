@@ -18,6 +18,9 @@ protocol FiltersDelegate: AnyObject {
     func downloadsFilterDidChange(enabled: Bool)
     func tagSelectionDidChange(selected: Set<String>)
     func tagOptionsDidChange()
+    /// Whether the items can be filtered with an advanced search.
+    var supportsAdvancedSearch: Bool { get }
+    func advancedSearchRequested()
 }
 
 final class ItemsFilterCoordinator: NSObject, Coordinator {

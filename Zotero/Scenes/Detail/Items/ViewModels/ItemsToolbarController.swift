@@ -18,6 +18,13 @@ protocol ItemsToolbarControllerDelegate: UITraitEnvironment {
     func showDocumentWorkerRecorder(button: UIBarButtonItem)
     func sortTypeChanged(_ sortType: ItemsSortType)
     func downloadsFilterChanged(enabled: Bool)
+    func showAdvancedSearch()
+    func clearAdvancedSearch()
+}
+
+extension ItemsToolbarControllerDelegate {
+    func showAdvancedSearch() {}
+    func clearAdvancedSearch() {}
 }
 
 final class ItemsToolbarController {
@@ -52,10 +59,13 @@ final class ItemsToolbarController {
     private let disposeBag: DisposeBag
 
     private weak var delegate: ItemsToolbarControllerDelegate?
+    /// The trash has no advanced search.
+    private let supportsAdvancedSearch: Bool
 
     init(viewController: UIViewController, data: Data, collection: Collection, library: Library, delegate: ItemsToolbarControllerDelegate) {
         self.viewController = viewController
         self.delegate = delegate
+        supportsAdvancedSearch = !collection.identifier.isTrash
         editingActions = createEditingActions(collection: collection, library: library)
         disposeBag = DisposeBag()
 
@@ -223,7 +233,7 @@ final class ItemsToolbarController {
                 filterButton.primaryAction = createFilterPrimaryAction(image: filterImage)
             } else {
                 let downloadsFilterEnabled = data.filters.contains(where: { $0.isDownloadedFilesFilter })
-                filterButton.menu = createFilterMenu(downloadsFilterEnabled: downloadsFilterEnabled)
+                filterButton.menu = createFilterMenu(downloadsFilterEnabled: downloadsFilterEnabled, advancedSearchEnabled: data.filters.contains(where: { $0.isAdvancedSearch }))
             }
             filterButton.tag = ToolbarItem.filter.tag
             filterButton.accessibilityLabel = L10n.Accessibility.Items.filterItems
@@ -318,17 +328,31 @@ final class ItemsToolbarController {
             case .tags:
                 return false
                 
-            case .downloadedFiles:
+            case .downloadedFiles, .advancedSearch:
                 return true
             }
         })
     }
 
-    private func createFilterMenu(downloadsFilterEnabled: Bool) -> UIMenu {
+    private func createFilterMenu(downloadsFilterEnabled: Bool, advancedSearchEnabled: Bool) -> UIMenu {
         let downloadsAction = UIAction(title: L10n.Items.Filters.downloads, image: UIImage(systemName: "arrow.down.circle"), state: downloadsFilterEnabled ? .on : .off) { [weak self] _ in
             self?.delegate?.downloadsFilterChanged(enabled: !downloadsFilterEnabled)
         }
-        return UIMenu(title: L10n.Items.Filters.title, children: [downloadsAction])
+        var children: [UIMenuElement] = [downloadsAction]
+        if supportsAdvancedSearch {
+            var searchActions: [UIMenuElement] = [
+                UIAction(title: L10n.Items.Filters.advancedSearch, image: UIImage(systemName: "text.magnifyingglass"), state: advancedSearchEnabled ? .on : .off) { [weak self] _ in
+                    self?.delegate?.showAdvancedSearch()
+                }
+            ]
+            if advancedSearchEnabled {
+                searchActions.append(UIAction(title: L10n.Items.Filters.clearAdvancedSearch, image: UIImage(systemName: "xmark.circle")) { [weak self] _ in
+                    self?.delegate?.clearAdvancedSearch()
+                })
+            }
+            children.append(UIMenu(title: "", options: .displayInline, children: searchActions))
+        }
+        return UIMenu(title: L10n.Items.Filters.title, children: children)
     }
 
     private func createFilterPrimaryAction(image: UIImage?) -> UIAction {
@@ -401,7 +425,7 @@ final class ItemsToolbarController {
             } else {
                 item.primaryAction = nil
                 let downloadsFilterEnabled = filters.contains(where: { $0.isDownloadedFilesFilter })
-                item.menu = createFilterMenu(downloadsFilterEnabled: downloadsFilterEnabled)
+                item.menu = createFilterMenu(downloadsFilterEnabled: downloadsFilterEnabled, advancedSearchEnabled: filters.contains(where: { $0.isAdvancedSearch }))
             }
         }
 

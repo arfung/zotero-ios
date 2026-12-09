@@ -61,6 +61,7 @@ protocol DetailItemsCoordinatorDelegate: AnyObject {
     func showFilters(filters: [ItemsFilter], filtersDelegate: BaseItemsViewController, button: UIBarButtonItem)
     func dismissFilters()
     func showLookup()
+    func showAdvancedSearch(search: AdvancedSearch?, library: Library, collection: Collection, apply: @escaping (AdvancedSearch?) -> Void)
 }
 
 protocol DetailItemDetailCoordinatorDelegate: AnyObject {
@@ -830,6 +831,77 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
     
     func showLookup() {
         showLookup(startWith: .manual(restoreLookupState: true))
+    }
+
+    func showAdvancedSearch(search: AdvancedSearch?, library: Library, collection: Collection, apply: @escaping (AdvancedSearch?) -> Void) {
+        guard let dbStorage = controllers.userControllers?.dbStorage, let navigationController else { return }
+        DDLogInfo("DetailCoordinator: show advanced search")
+
+        let options: ReadAdvancedSearchOptionsDbRequest.Response
+        do {
+            options = try dbStorage.perform(request: ReadAdvancedSearchOptionsDbRequest(libraryId: library.identifier), on: .main)
+        } catch let error {
+            DDLogError("DetailCoordinator: can't read advanced search options - \(error)")
+            return
+        }
+
+        // As on desktop, a search can be saved in the library or in a collection or saved search, which then limits it
+        let canSave: Bool
+        switch collection.identifier {
+        case .collection, .search, .custom(.all):
+            canSave = library.metadataEditable
+
+        case .custom:
+            canSave = false
+        }
+        let untitled = L10n.AdvancedSearch.untitled
+        var defaultSaveName = untitled
+        var number = 2
+        while options.savedSearchNames.contains(defaultSaveName) {
+            defaultSaveName = "\(untitled) \(number)"
+            number += 1
+        }
+
+        let model = AdvancedSearchModel(
+            search: search,
+            canSave: canSave,
+            defaultSaveName: defaultSaveName,
+            schemaController: controllers.schemaController,
+            collections: options.collections,
+            savedSearches: options.savedSearches,
+            users: options.users
+        )
+        let controller = UINavigationController(rootViewController: UIHostingController(rootView: AdvancedSearchView(model: model)))
+        controller.modalPresentationStyle = .formSheet
+        controller.isModalInPresentation = true
+
+        model.onCancel = { [weak controller] in
+            controller?.dismiss(animated: true)
+        }
+        model.onClear = {
+            apply(nil)
+        }
+        model.onSearch = { [weak controller] search in
+            apply(search)
+            controller?.dismiss(animated: true)
+        }
+        model.onSave = { [weak controller] name, search in
+            let saved = search.scoped(to: collection.identifier, includeSubcollections: Defaults.shared.showSubcollectionItems)
+            let request = CreateSearchDbRequest(key: KeyGenerator.newKey, name: name, conditions: saved.conditions, libraryId: library.identifier)
+            do {
+                try dbStorage.perform(request: request, on: .main)
+            } catch let error {
+                DDLogError("DetailCoordinator: can't save search - \(error)")
+                let alert = UIAlertController(title: L10n.error, message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: L10n.ok, style: .cancel))
+                controller?.present(alert, animated: true)
+                return
+            }
+            apply(search)
+            controller?.dismiss(animated: true)
+        }
+
+        navigationController.present(controller, animated: true)
     }
 }
 

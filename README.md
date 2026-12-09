@@ -9,8 +9,10 @@ Improvements so far:
 1. **Web snapshots from the share sheet.** Saving a web page from the share sheet also saves a snapshot of the page as an attachment, as the desktop version of Zotero does.
 2. **Better zoom in the snapshot viewer.** Snapshots zoom in a more consistent and functional way, with pinch, trackpad pinch and keyboard shortcuts. The same change works in the desktop version of Zotero.
 3. **PDFKit instead of Nutrient.** PDFs open in the PDFkit (iOS Apple tools) instead of the Nutrient (PSPDFKit) commercial SDK. This source code has a switch for which underlying PDF engine-PDF.js (used by desktop Zotero); Nutrient (current Zotero iOS); PDFKit - which is Apple’s PDF framework.
-4. Added a full set of menus and menu items according to iPadOS standards.
-5. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons.
+4. **Menus** Added a full set of menus and menu items according to iPadOS standards.
+5. **EPUB Import** Added EPUB importing of meta-data, as the desktop version does.
+6. **Advanced Search** Added advanced search dialog and functionality, matching desktop version.
+7. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons.
 
 Smaller changes:
 

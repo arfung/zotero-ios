@@ -399,6 +399,7 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
 
         let item = UIBarButtonItem(customView: container)
         item.tag = navbarButtonTag
+        item.setCheckboxMenuRepresentation(title: L10n.AccessibilityPopup.showSpeech, image: UIImage(systemName: "headphones"))
         navbarItemContainer = container
         navbarHeadphonesButtonRef = button
         navbarHeadphonesWarningDot = warningDot

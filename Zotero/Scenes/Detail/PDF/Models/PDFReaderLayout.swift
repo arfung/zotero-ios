@@ -23,6 +23,22 @@ struct PDFReaderLayout {
         return UIScreen.main.bounds.width
     }
 
+    /// Width of the reader sidebar in a view of the given width. Where the sidebar covers the document, like on a narrow iPhone screen, it
+    /// covers the whole view. Beside the document it's a column like the sidebar of a split view: as wide as the iPad sidebar, or about a
+    /// third of the view where that's narrower, like on the inner screen of iPhone Duo in portrait.
+    static func sidebarWidth(forViewWidth width: CGFloat) -> CGFloat {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return sidebarWidth
+        }
+        if UIDevice.current.isCompactReaderWidth(size: CGSize(width: width, height: 0)) {
+            return width
+        }
+        return min(sidebarColumnWidth, max(minSidebarColumnWidth, (width / 3).rounded()))
+    }
+
+    private static let sidebarColumnWidth: CGFloat = 320
+    private static let minSidebarColumnWidth: CGFloat = 260
+
     // Annotation
     static let annotationLayout = AnnotationViewLayout(type: .cell)
 }

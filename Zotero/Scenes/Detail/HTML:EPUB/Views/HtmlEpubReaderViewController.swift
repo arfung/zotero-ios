@@ -107,6 +107,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     var annotationToolbarHandler: AnnotationToolbarHandler?
     weak var sidebarController: HtmlEpubSidebarViewController?
     weak var sidebarControllerLeft: NSLayoutConstraint?
+    private weak var sidebarControllerWidth: NSLayoutConstraint?
     var navigationBarHeight: CGFloat {
         return self.navigationController?.navigationBar.frame.height ?? 0.0
     }
@@ -116,6 +117,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     var navigationBarOverflowItems: [UIBarButtonItem] = []
     var statusBarHeight: CGFloat
     private var lastLayoutSize: CGSize?
+    private var lastIsBarSharingRowWithStatusBar: Bool?
     private var lastContainerInsets: NSDirectionalEdgeInsets?
     private var lastContentTopInset: CGFloat?
     /// Whether the document runs up to the top of the screen, underneath the navigation bar, instead of ending below it.
@@ -573,9 +575,15 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
 
+        updateNavigationBarButtonsForStatusBarIfNeeded()
+
         let layoutSize = view.bounds.size
         let isSizeChange = lastLayoutSize != layoutSize
         lastLayoutSize = layoutSize
+        if isSizeChange {
+            isCompactWidth = UIDevice.current.isCompactReaderWidth(size: layoutSize)
+            layoutSidebar(forViewWidth: layoutSize.width)
+        }
         updateStatusBarHeight(allowZero: isSizeChange)
         if isSizeChange || !isChangingInterfaceVisibility || isTopToolbarVisible(forToolbarState: toolbarState) {
             updateContainerInsets()
@@ -594,14 +602,35 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        updateNavigationBarButtonsForStatusBarIfNeeded()
+    }
+
+    /// The status bar moves beside the navigation bar or above it as the window changes, like when iPhone Duo folds or unfolds or
+    /// rotates, which changes how many buttons fit in the bar.
+    private func updateNavigationBarButtonsForStatusBarIfNeeded() {
+        let isBarSharingRowWithStatusBar = isNavigationBarSharingRowWithStatusBar
+        guard lastIsBarSharingRowWithStatusBar != isBarSharingRowWithStatusBar else { return }
+        lastIsBarSharingRowWithStatusBar = isBarSharingRowWithStatusBar
+        applyNavigationBarButtons(windowSize: windowSize)
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
-        isCompactWidth = UIDevice.current.isCompactWidth(size: size)
+        isCompactWidth = UIDevice.current.isCompactReaderWidth(size: size)
 
         guard viewIfLoaded != nil else { return }
 
+        layoutSidebar(forViewWidth: size.width)
+        // The sidebar covers the document in a compact layout, so it closes the annotation toolbar like opening it does.
+        if isSidebarVisible && isCompactWidth && toolbarState.visible {
+            closeAnnotationToolbar()
+        }
         applyNavigationBarButtons(windowSize: size)
+        // The window still has its old size and safe area here, so where the status bar goes is checked again once it has the new ones.
+        lastIsBarSharingRowWithStatusBar = nil
 
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
@@ -610,6 +639,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             updateContainerInsets(force: true)
         }, completion: { [weak self] _ in
             guard let self else { return }
+            updateNavigationBarButtonsForStatusBarIfNeeded()
             updateStatusBarHeight(allowZero: true)
             updateContainerInsets(force: true)
         })
@@ -1226,11 +1256,12 @@ extension HtmlEpubReaderViewController: ParentWithSidebarController {
         view.insertSubview(sidebarController.view, aboveSubview: annotationToolbarController.view)
         view.insertSubview(separator, aboveSubview: sidebarController.view)
 
-        let sidebarLeftConstraint = sidebarController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -PDFReaderLayout.sidebarWidth)
+        let sidebarLeftConstraint = sidebarController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -sidebarWidth)
+        let sidebarWidthConstraint = sidebarController.view.widthAnchor.constraint(equalToConstant: sidebarWidth)
         NSLayoutConstraint.activate([
             sidebarController.view.topAnchor.constraint(equalTo: view.topAnchor),
             sidebarController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            sidebarController.view.widthAnchor.constraint(equalToConstant: PDFReaderLayout.sidebarWidth),
+            sidebarWidthConstraint,
             sidebarLeftConstraint,
             separator.widthAnchor.constraint(equalToConstant: PDFReaderLayout.separatorWidth),
             separator.leadingAnchor.constraint(equalTo: sidebarController.view.trailingAnchor),
@@ -1241,7 +1272,28 @@ extension HtmlEpubReaderViewController: ParentWithSidebarController {
         self.sidebarController = sidebarController
         intraDocumentNavigationHandler?.updateButtonsZPosition()
         sidebarControllerLeft = sidebarLeftConstraint
+        sidebarControllerWidth = sidebarWidthConstraint
         view.layoutIfNeeded()
+    }
+}
+
+extension HtmlEpubReaderViewController {
+    /// Follows the view rather than the screen the app started on, so that the sidebar still fits when the window changes size, like
+    /// when iPhone Duo folds or unfolds or iPhone rotates.
+    var sidebarWidth: CGFloat {
+        return PDFReaderLayout.sidebarWidth(forViewWidth: view.bounds.width)
+    }
+
+    /// Fits the sidebar to a view of the given width, as it changes between covering the document and sitting beside it.
+    fileprivate func layoutSidebar(forViewWidth width: CGFloat) {
+        guard let sidebarControllerWidth else { return }
+        let sidebarWidth = PDFReaderLayout.sidebarWidth(forViewWidth: width)
+        sidebarControllerWidth.constant = sidebarWidth
+        if isSidebarVisible {
+            documentControllerLeft?.constant = isCompactWidth ? 0 : sidebarWidth
+        } else {
+            sidebarControllerLeft?.constant = -sidebarWidth
+        }
     }
 }
 

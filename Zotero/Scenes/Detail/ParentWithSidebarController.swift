@@ -36,6 +36,8 @@ protocol ParentWithSidebarController: UIViewController {
     var annotationToolbarHandler: AnnotationToolbarHandler? { get }
     var toolbarState: AnnotationToolbarHandler.State { get }
     var isSidebarVisible: Bool { get }
+    /// Width of the sidebar, also how far the document moves aside for it where it doesn't cover the document.
+    var sidebarWidth: CGFloat { get }
     var isToolbarVisible: Bool { get }
     var isCompactWidth: Bool { get }
     var isDocumentLocked: Bool { get }
@@ -59,6 +61,10 @@ extension ParentWithSidebarController {
         return toolbarState.visible
     }
 
+    var sidebarWidth: CGFloat {
+        return PDFReaderLayout.sidebarWidth
+    }
+
     /// Builds the navigation bar from item groups so that, when the bar runs out of room, the overflow items collapse
     /// into the system "•••" menu instead of being squashed/clipped (which is what happens with the classic
     /// `left/rightBarButtonItems` arrays).
@@ -72,10 +78,25 @@ extension ParentWithSidebarController {
     ///   better than collapsing some into a "•••" menu.
     /// - `trailingItemGroups` are laid out leading→trailing in array order, so the fixed groups come first (inboard)
     ///   and the overflow group sits at the trailing edge.
+    /// - Where the bar shares its row with the status bar, like on the outer screen of iPhone Duo, only about four
+    ///   buttons fit, and when they don't the system collapses all of them, close button included, into one "•••"
+    ///   menu. The bar then shows the close and sidebar buttons and a "•••" menu of its own with the rest.
     func applyNavigationBarButtons(windowSize: CGSize) {
         let spacer = UIBarButtonItem(systemItem: .flexibleSpace, primaryAction: nil, menu: nil)
 
-        if windowSize.width < 385 {
+        if isNavigationBarSharingRowWithStatusBar {
+            navigationItem.leadingItemGroups = []
+            navigationItem.trailingItemGroups = []
+
+            // Custom-view buttons can't collapse into the system "•••" menu, and with one in a bar that's too narrow the
+            // system collapses every button instead, so they're only in the menu here.
+            let visibleItems = navigationBarLeadingItems.prefix(2).filter { $0.customView == nil }
+            let menuItems = (navigationBarLeadingItems + navigationBarTrailingFixedItems + navigationBarOverflowItems).filter { item in
+                !visibleItems.contains(where: { $0 === item })
+            }
+            navigationItem.leftBarButtonItems = visibleItems
+            navigationItem.rightBarButtonItems = menuItems.isEmpty ? [] : [createMoreButton(for: menuItems)]
+        } else if windowSize.width < 385 {
             navigationItem.leftBarButtonItems = nil
             navigationItem.rightBarButtonItems = nil
 
@@ -97,6 +118,25 @@ extension ParentWithSidebarController {
 
     var isSidebarVisible: Bool {
         return sidebarControllerLeft?.constant == 0
+    }
+
+    /// Whether the navigation bar shares its row with the status bar, which leaves room for only a few buttons. On the outer screen of
+    /// iPhone Duo the status bar sits in the top trailing corner, beside the navigation bar, and the window keeps a safe area inset on
+    /// that side; no other iPhone window is taller than wide and has a side inset.
+    var isNavigationBarSharingRowWithStatusBar: Bool {
+        guard UIDevice.current.userInterfaceIdiom == .phone, let window = view.window else { return false }
+        let insets = window.safeAreaInsets
+        return window.bounds.height > window.bounds.width && (insets.left > 0 || insets.right > 0)
+    }
+
+    /// A "•••" button with a menu of the given bar buttons, each shown as it would be in the system overflow menu.
+    private func createMoreButton(for items: [UIBarButtonItem]) -> UIBarButtonItem {
+        let menu = UIMenu(children: [UIDeferredMenuElement.uncached { completion in
+            completion(items.compactMap { $0.menuElement })
+        }])
+        let button = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: menu)
+        button.accessibilityLabel = L10n.AdvancedSearch.more
+        return button
     }
 
     func createToolbarButton() -> UIBarButtonItem {
@@ -131,6 +171,7 @@ extension ParentWithSidebarController {
         barButton.accessibilityLabel = L10n.Accessibility.Pdf.toggleAnnotationToolbar
         barButton.title = L10n.Accessibility.Pdf.toggleAnnotationToolbar
         barButton.largeContentSizeImage = UIImage(systemName: "pencil.and.outline", withConfiguration: UIImage.SymbolConfiguration(scale: .large))
+        barButton.setCheckboxMenuRepresentation(title: L10n.Accessibility.Pdf.toggleAnnotationToolbar, image: UIImage(systemName: "pencil.and.outline"))
         return barButton
     }
 
@@ -153,16 +194,16 @@ extension ParentWithSidebarController {
         }
         // If the layout is compact, show annotation sidebar above pdf document.
         if !isCompactWidth {
-            documentControllerLeft?.constant = visible ? PDFReaderLayout.sidebarWidth : 0
+            documentControllerLeft?.constant = visible ? sidebarWidth : 0
         } else if visible && toolbarState.visible {
             closeAnnotationToolbar()
         }
-        sidebarControllerLeft?.constant = visible ? 0 : -PDFReaderLayout.sidebarWidth
+        sidebarControllerLeft?.constant = visible ? 0 : -sidebarWidth
         if toolbarState.visible {
             annotationToolbarHandler?.recalculateConstraints()
         }
 
-        if let button = navigationItem.leftBarButtonItems?.first(where: { $0.tag == sidebarButtonTag }) {
+        if let button = navigationBarLeadingItems.first(where: { $0.tag == sidebarButtonTag }) {
             setupAccessibility(forSidebarButton: button)
         }
 

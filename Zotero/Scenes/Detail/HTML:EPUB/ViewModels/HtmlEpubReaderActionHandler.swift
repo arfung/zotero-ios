@@ -24,6 +24,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     private unowned let lastReadWatcher: LastReadWatcher
     let backgroundQueue: DispatchQueue
     private var pdfExporter: PDFWorkerDocumentExporter?
+    private var pageModificationSession: PDFWorkerSession?
 
     init(
         dbStorage: DbStorage,
@@ -197,6 +198,9 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
         case .export(let includeAnnotations, let password):
             export(includeAnnotations: includeAnnotations, password: password, in: viewModel)
+
+        case .modifyPages(let modification, let password):
+            modifyPages(modification, password: password, in: viewModel)
 
         case .resetZoom:
             update(viewModel: viewModel) { state in
@@ -378,6 +382,83 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 }
             }
         )
+    }
+
+    /// Rotates or deletes pages by rewriting the PDF file with the document worker, as the desktop app does it. The new file is uploaded by the next sync.
+    private func modifyPages(_ modification: PdfPageModification, password: String?, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        let library = viewModel.state.library
+        guard viewModel.state.isPdfDocument, library.metadataEditable, library.filesEditable, !viewModel.state.isModifyingPages, !modification.pageIndexes.isEmpty else { return }
+
+        let action: String
+        var parameters: [String: Any] = ["pageIndexes": modification.pageIndexes, "password": password ?? NSNull()]
+        switch modification {
+        case .rotate(_, let degrees):
+            action = "pdf.rotatePages"
+            parameters["degrees"] = degrees
+
+        case .delete:
+            action = "pdf.deletePages"
+        }
+
+        let file = viewModel.state.originalFile
+        let session: PDFWorkerSession
+        do {
+            session = try PDFWorkerSession(url: file.createUrl())
+        } catch let error {
+            DDLogError("HtmlEpubReaderActionHandler: can't start document worker to modify pages - \(error)")
+            update(viewModel: viewModel) { state in
+                state.error = .cantModifyPages
+            }
+            return
+        }
+        pageModificationSession = session
+
+        update(viewModel: viewModel) { state in
+            state.isModifyingPages = true
+            state.changes = .pageModification
+        }
+
+        session.run(action: action, parameters: parameters) { [weak self, weak viewModel] result in
+            guard let self, let viewModel else { return }
+            pageModificationSession = nil
+
+            do {
+                guard case .success(let base64) = result, let data = base64.flatMap({ Data(base64Encoded: $0) }), !data.isEmpty else {
+                    if case .failure(let error) = result {
+                        throw error
+                    }
+                    throw PDFWorkerSession.Error.invalidResult
+                }
+                try fileStorage.write(data, to: file, options: .atomic)
+                guard let fileMd5 = md5(from: file.createUrl()) else { throw PDFWorkerSession.Error.invalidResult }
+                let request = ModifyPdfPagesDbRequest(
+                    attachmentKey: viewModel.state.key,
+                    libraryId: library.identifier,
+                    md5: fileMd5,
+                    mtime: Int(round(Date().timeIntervalSince1970 * 1000)),
+                    deletedPageIndexes: modification.deletedPageIndexes
+                )
+                try dbStorage.perform(request: request, on: .main)
+            } catch let error {
+                DDLogError("HtmlEpubReaderActionHandler: can't modify pages - \(error)")
+                update(viewModel: viewModel) { state in
+                    state.isModifyingPages = false
+                    state.error = .cantModifyPages
+                    state.changes = .pageModification
+                }
+                return
+            }
+
+            // Let the database changes of annotations reach the state before the document is reloaded.
+            DispatchQueue.main.async { [weak self, weak viewModel] in
+                guard let self, let viewModel else { return }
+                update(viewModel: viewModel) { state in
+                    state.isModifyingPages = false
+                    state.lastPageModification = modification
+                    state.changes = [.pageModification, .pagesModified]
+                }
+            }
+        }
     }
 
     private func setCurrentOutline(id: UUID, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
@@ -1278,6 +1359,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         @discardableResult
         func checkWhetherMd5Changed(forItem item: RItem, andUpdateViewModel viewModel: ViewModel<HtmlEpubReaderActionHandler>, handler: HtmlEpubReaderActionHandler) -> Bool {
             guard let md5 = cachedMD5(from: viewModel.state.originalFile.createUrl(), using: fileStorage.fileManager), !item.backendMd5.isEmpty, item.backendMd5 != md5 else { return false }
+            // The file was changed on this device (pages were rotated or deleted) and hasn't been uploaded yet.
+            if item.attachmentNeedsSync && item.fields.filter(.key(FieldKeys.Item.Attachment.md5)).first?.value == md5 {
+                return false
+            }
             handler.update(viewModel: viewModel) { state in
                 state.changes = .md5
             }

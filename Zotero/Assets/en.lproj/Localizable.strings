@@ -282,6 +282,11 @@
 "pdf.settings.draw_with_finger.off" = "Off";
 "pdf.export.export" = "Export PDF";
 "pdf.export.export_annotated" = "Export Annotated PDF";
+"pdf.pages.rotate_left" = "Rotate Left";
+"pdf.pages.rotate_right" = "Rotate Right";
+"pdf.pages.delete_title" = "Delete Page";
+"pdf.pages.delete_message" = "Are you sure you want to delete this page from the PDF file?";
+"pdf.pages.delete_message_with_annotations" = "Are you sure you want to delete this page from the PDF file? The annotations on it will be deleted too.";
 "pdf.sidebar.no_annotations" = "No Annotations";
 "pdf.sidebar.no_outline" = "No Outline";
 "pdf.delete_annotation" = "Do you really want to delete this annotation?";
@@ -563,6 +568,7 @@
 "errors.pdf.incompatible_document" = "This document is not supported.";
 "errors.pdf.empty_document" = "This document is empty.";
 "errors.pdf.page_index_not_int" = "Incorrect format of page stored for this document";
+"errors.pdf.cant_modify_pages" = "The pages of this PDF could not be changed.";
 "errors.pdf.document_changed" = "This document has been changed on another device. Please reopen it to continue editing.";
 "errors.reader.cant_enable_reading_mode" = "Reading mode is not available for this document.";
 

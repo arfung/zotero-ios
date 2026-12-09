@@ -40,6 +40,10 @@ struct HtmlEpubReaderState: ViewModelState {
         static let undoState = Changes(rawValue: 1 << 21)
         static let navigation = Changes(rawValue: 1 << 22)
         static let export = Changes(rawValue: 1 << 23)
+        /// Pages of the PDF started or stopped being rotated or deleted, see `isModifyingPages`.
+        static let pageModification = Changes(rawValue: 1 << 24)
+        /// Pages of the PDF were rotated or deleted and the file was rewritten, see `lastPageModification`.
+        static let pagesModified = Changes(rawValue: 1 << 25)
     }
 
     /// What the reader displays.
@@ -131,11 +135,12 @@ struct HtmlEpubReaderState: ViewModelState {
         case cantEnableReadingMode
         /// Reading mode is all the reader shows and it couldn't be shown, so there is nothing left to display.
         case cantShowReadingMode
+        case cantModifyPages
         case unknown
 
         var title: String {
             switch self {
-            case .cantDeleteAnnotation, .cantAddAnnotations, .cantUpdateAnnotation, .incompatibleDocument, .cantEnableReadingMode, .cantShowReadingMode, .unknown:
+            case .cantDeleteAnnotation, .cantAddAnnotations, .cantUpdateAnnotation, .incompatibleDocument, .cantEnableReadingMode, .cantShowReadingMode, .cantModifyPages, .unknown:
                 return L10n.error
             }
         }
@@ -157,6 +162,9 @@ struct HtmlEpubReaderState: ViewModelState {
             case .cantEnableReadingMode, .cantShowReadingMode:
                 return L10n.Errors.Reader.cantEnableReadingMode
 
+            case .cantModifyPages:
+                return L10n.Errors.Pdf.cantModifyPages
+
             case .unknown:
                 return L10n.Errors.unknown
             }
@@ -168,7 +176,7 @@ struct HtmlEpubReaderState: ViewModelState {
                 // Reading mode is the whole content of the reader, so closing it is the only thing left to do.
                 return true
 
-            case .cantDeleteAnnotation, .cantAddAnnotations, .cantUpdateAnnotation, .incompatibleDocument, .cantEnableReadingMode, .unknown:
+            case .cantDeleteAnnotation, .cantAddAnnotations, .cantUpdateAnnotation, .incompatibleDocument, .cantEnableReadingMode, .cantModifyPages, .unknown:
                 return false
             }
         }
@@ -254,6 +262,10 @@ struct HtmlEpubReaderState: ViewModelState {
     var canNavigateForward: Bool = false
     /// Progress of exporting the PDF for sharing. PDF only.
     var exportState: PDFExportState?
+    /// Pages of the PDF are being rotated or deleted.
+    var isModifyingPages = false
+    /// The last rotation or deletion of pages, set with `.pagesModified`.
+    var lastPageModification: PdfPageModification?
 
     /// The document is a PDF displayed by the reader itself (PDF.js), not the structured text of one.
     var isPdfDocument: Bool {

@@ -22,6 +22,9 @@ class ReaderDocumentViewController: UIViewController, ParentWithSidebarDocumentC
     var pageLabels: [String] = []
     var enteredPassword: String?
 
+    /// Whether pages of the document can be rotated and deleted, which reloads the document afterwards.
+    var canModifyPages: Bool { return false }
+
     @objc dynamic func disableAnnotationTools() { }
 
     func zoomIn() { }

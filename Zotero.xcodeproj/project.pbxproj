@@ -922,6 +922,7 @@
 		B36E9D4925E51B0E00CD1109 /* AnnotationPosition.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36E9D4825E51B0E00CD1109 /* AnnotationPosition.swift */; };
 		B36EBFF5273162DD00CD788D /* bitcoin.zip in Resources */ = {isa = PBXBuildFile; fileRef = B36EBFF4273162DD00CD788D /* bitcoin.zip */; };
 		B36FD9AF2A78FB13002D77E8 /* EditAnnotationFontSizeDbRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36FD9AE2A78FB13002D77E8 /* EditAnnotationFontSizeDbRequest.swift */; };
+		B3A1C0F22E8500010001AAF2 /* ModifyPdfPagesDbRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3A1C0F12E8500010001AAF1 /* ModifyPdfPagesDbRequest.swift */; };
 		B36FD9B12A7924CB002D77E8 /* FontSizePickerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36FD9B02A7924CB002D77E8 /* FontSizePickerViewController.swift */; };
 		B36FD9B32A7929C8002D77E8 /* FontSizeCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36FD9B22A7929C8002D77E8 /* FontSizeCell.swift */; };
 		B370625D2D5CD7ED00E1722B /* Outline.swift in Sources */ = {isa = PBXBuildFile; fileRef = B370625C2D5CD7EB00E1722B /* Outline.swift */; };
@@ -2162,6 +2163,7 @@
 		B36E9D4825E51B0E00CD1109 /* AnnotationPosition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationPosition.swift; sourceTree = "<group>"; };
 		B36EBFF4273162DD00CD788D /* bitcoin.zip */ = {isa = PBXFileReference; lastKnownFileType = archive.zip; path = bitcoin.zip; sourceTree = "<group>"; };
 		B36FD9AE2A78FB13002D77E8 /* EditAnnotationFontSizeDbRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditAnnotationFontSizeDbRequest.swift; sourceTree = "<group>"; };
+		B3A1C0F12E8500010001AAF1 /* ModifyPdfPagesDbRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModifyPdfPagesDbRequest.swift; sourceTree = "<group>"; };
 		B36FD9B02A7924CB002D77E8 /* FontSizePickerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontSizePickerViewController.swift; sourceTree = "<group>"; };
 		B36FD9B22A7929C8002D77E8 /* FontSizeCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FontSizeCell.swift; sourceTree = "<group>"; };
 		B370625C2D5CD7EB00E1722B /* Outline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Outline.swift; sourceTree = "<group>"; };
@@ -3103,6 +3105,7 @@
 				B3BF7EE628A51BDC00A5A659 /* DeleteTagFromItemDbRequest.swift */,
 				B310091C272C0126003FC743 /* DeleteWebDavDeletionsDbRequest.swift */,
 				B36FD9AE2A78FB13002D77E8 /* EditAnnotationFontSizeDbRequest.swift */,
+				B3A1C0F12E8500010001AAF1 /* ModifyPdfPagesDbRequest.swift */,
 				B3229FD228C0A09200DAF3B7 /* EditAnnotationPathsDbRequest.swift */,
 				B3229FD028C0A07500DAF3B7 /* EditAnnotationRectsDbRequest.swift */,
 				B37EFDBB2A73EEA8008507C5 /* EditAnnotationRotationDbRequest.swift */,
@@ -6075,6 +6078,7 @@
 				B3E8FE3B27142A9900F51458 /* StylePickerState.swift in Sources */,
 				B3E8FE2D271429C300F51458 /* ExportActionHandler.swift in Sources */,
 				B36FD9AF2A78FB13002D77E8 /* EditAnnotationFontSizeDbRequest.swift in Sources */,
+				B3A1C0F22E8500010001AAF2 /* ModifyPdfPagesDbRequest.swift in Sources */,
 				B300B3352429222B00C1FE1E /* TranslatorMetadata.swift in Sources */,
 				61391B832B3C6F83003B314A /* CopyBibliographyActionHandler.swift in Sources */,
 				B3ADAE4A2833B56F00D46271 /* LookupViewController.swift in Sources */,

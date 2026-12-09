@@ -1289,6 +1289,15 @@ extension HtmlEpubReaderViewController: HtmlEpubSidebarDelegate {
         return documentController?.pageLabels ?? []
     }
 
+    var canModifyPages: Bool {
+        let library = viewModel.state.library
+        return viewModel.state.isPdfDocument && library.metadataEditable && library.filesEditable && documentController?.canModifyPages == true
+    }
+
+    func modifyPages(_ modification: PdfPageModification) {
+        viewModel.process(action: .modifyPages(modification, password: documentController?.enteredPassword))
+    }
+
     func renderThumbnails(pageIndexes: [Int], maxHeight: CGFloat) {
         documentController?.renderThumbnails(pageIndexes: pageIndexes, maxHeight: maxHeight)
     }

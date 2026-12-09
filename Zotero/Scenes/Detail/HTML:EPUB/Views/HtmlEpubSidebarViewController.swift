@@ -17,6 +17,9 @@ protocol HtmlEpubSidebarDelegate: AnyObject {
     func renderThumbnails(pageIndexes: [Int], maxHeight: CGFloat)
     /// Labels of the pages of a PDF, empty if the reader hasn't reported them.
     var pageLabels: [String] { get }
+    /// Whether pages of the PDF can be rotated and deleted from their thumbnails.
+    var canModifyPages: Bool { get }
+    func modifyPages(_ modification: PdfPageModification)
 }
 
 class HtmlEpubSidebarViewController: UIViewController {
@@ -37,7 +40,6 @@ class HtmlEpubSidebarViewController: UIViewController {
                 return "Outline"
             }
         }
-
     }
 
     /// Page thumbnails exist only for PDFs.
@@ -204,6 +206,7 @@ final class HtmlEpubThumbnailsViewController: UICollectionViewController {
 
     private var dataSource: UICollectionViewDiffableDataSource<Int, Int>!
     private var requestedPages: Set<Int> = []
+    private weak var activityIndicator: UIActivityIndicatorView!
     weak var parentDelegate: HtmlEpubSidebarDelegate?
 
     init(viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
@@ -231,6 +234,16 @@ final class HtmlEpubThumbnailsViewController: UICollectionViewController {
         view.backgroundColor = .systemGray6
         collectionView.backgroundColor = .systemGray6
 
+        let activityIndicator = UIActivityIndicatorView(style: .large)
+        activityIndicator.translatesAutoresizingMaskIntoConstraints = false
+        activityIndicator.hidesWhenStopped = true
+        view.addSubview(activityIndicator)
+        NSLayoutConstraint.activate([
+            activityIndicator.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            activityIndicator.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor)
+        ])
+        self.activityIndicator = activityIndicator
+
         let registration = UICollectionView.CellRegistration<PDFThumbnailsCell, Int> { [weak self] cell, _, pageIndex in
             guard let self else { return }
             let image = cache.object(forKey: NSNumber(value: pageIndex))
@@ -257,8 +270,19 @@ final class HtmlEpubThumbnailsViewController: UICollectionViewController {
         viewModel.stateObservable
             .observe(on: MainScheduler.instance)
             .subscribe(onNext: { [weak self] state in
-                guard let self, state.changes.contains(.pages) else { return }
-                update(pagesCount: state.pagesCount ?? 0, selectedPage: state.currentPage?.index, animated: true)
+                guard let self else { return }
+                if state.changes.contains(.pageModification) {
+                    update(isModifyingPages: state.isModifyingPages)
+                }
+                if state.changes.contains(.pagesModified) {
+                    // The document view reloads the document for this state too, thumbnails are rendered once it has
+                    DispatchQueue.main.async { [weak self] in
+                        self?.reloadThumbnails()
+                    }
+                }
+                if state.changes.contains(.pages) {
+                    update(pagesCount: state.pagesCount ?? 0, selectedPage: state.currentPage?.index, animated: true)
+                }
             })
             .disposed(by: disposeBag)
     }
@@ -266,6 +290,26 @@ final class HtmlEpubThumbnailsViewController: UICollectionViewController {
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
         update(pagesCount: viewModel.state.pagesCount ?? 0, selectedPage: viewModel.state.currentPage?.index, animated: false)
+        update(isModifyingPages: viewModel.state.isModifyingPages)
+    }
+
+    private func update(isModifyingPages: Bool) {
+        collectionView.isUserInteractionEnabled = !isModifyingPages
+        collectionView.alpha = isModifyingPages ? 0.5 : 1
+        if isModifyingPages {
+            activityIndicator.startAnimating()
+        } else {
+            activityIndicator.stopAnimating()
+        }
+    }
+
+    /// Drops thumbnails of pages which were rotated or deleted and renders them again.
+    private func reloadThumbnails() {
+        cache.removeAllObjects()
+        requestedPages = []
+        var snapshot = dataSource.snapshot()
+        snapshot.reconfigureItems(snapshot.itemIdentifiers)
+        dataSource.apply(snapshot, animatingDifferences: false)
     }
 
     private func update(pagesCount: Int, selectedPage: Int?, animated: Bool) {
@@ -294,5 +338,38 @@ final class HtmlEpubThumbnailsViewController: UICollectionViewController {
 
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         parentDelegate?.tableOfContentsSelected(location: ["pageIndex": indexPath.item])
+    }
+
+    override func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
+        guard indexPaths.count == 1, let pageIndex = indexPaths.first?.item, parentDelegate?.canModifyPages == true, !viewModel.state.isModifyingPages else { return nil }
+        // At least one page has to remain
+        let canDelete = (viewModel.state.pagesCount ?? 0) > 1
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            let rotateLeft = UIAction(title: L10n.Pdf.Pages.rotateLeft, image: UIImage(systemName: "rotate.left")) { _ in
+                self?.parentDelegate?.modifyPages(.rotate(pageIndexes: [pageIndex], degrees: 270))
+            }
+            let rotateRight = UIAction(title: L10n.Pdf.Pages.rotateRight, image: UIImage(systemName: "rotate.right")) { _ in
+                self?.parentDelegate?.modifyPages(.rotate(pageIndexes: [pageIndex], degrees: 90))
+            }
+            var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: [rotateLeft, rotateRight])]
+            if canDelete {
+                let delete = UIAction(title: L10n.delete, image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                    self?.confirmDeletion(of: pageIndex)
+                }
+                children.append(UIMenu(options: .displayInline, children: [delete]))
+            }
+            return UIMenu(children: children)
+        })
+    }
+
+    private func confirmDeletion(of pageIndex: Int) {
+        let hasAnnotations = viewModel.state.annotations.values.contains(where: { ($0.position["pageIndex"] as? NSNumber)?.intValue == pageIndex })
+        let message = hasAnnotations ? L10n.Pdf.Pages.deleteMessageWithAnnotations : L10n.Pdf.Pages.deleteMessage
+        let controller = UIAlertController(title: L10n.Pdf.Pages.deleteTitle, message: message, preferredStyle: .alert)
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
+        controller.addAction(UIAlertAction(title: L10n.delete, style: .destructive) { [weak self] _ in
+            self?.parentDelegate?.modifyPages(.delete(pageIndexes: [pageIndex]))
+        })
+        present(controller, animated: true)
     }
 }

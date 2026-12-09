@@ -243,6 +243,12 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         }
         guard didLoadDocument else { return }
 
+        if state.changes.contains(.pagesModified), let modification = state.lastPageModification {
+            // Reloading renders annotations and the selection again
+            reloadDocument(after: modification, state: state)
+            return
+        }
+
         if state.changes.contains(.annotations) || state.documentUpdate != nil {
             renderAnnotations(state: state)
         }
@@ -322,6 +328,69 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             }
             reportViewStats()
             parentDelegate?.documentContentInitialized(didSucceed: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.ignoresHistoryChanges = false
+            }
+        }
+    }
+
+    override var canModifyPages: Bool {
+        return document != nil
+    }
+
+    /// Opens the file again after its pages were rotated or deleted, keeping the position and zoom.
+    private func reloadDocument(after modification: PdfPageModification, state: HtmlEpubReaderState) {
+        guard let oldDocument = document else { return }
+        guard let newDocument = PDFDocument(url: state.originalFile.createUrl()) else {
+            DDLogError("PDFKitDocumentViewController: can't open document with modified pages")
+            return
+        }
+        if newDocument.isLocked, let enteredPassword {
+            newDocument.unlock(withPassword: enteredPassword)
+        }
+
+        let currentIndex = pdfView.currentPage.map({ oldDocument.index(for: $0) }) ?? 0
+        let deletedPageIndexes = modification.deletedPageIndexes
+        // A deleted current page is replaced by the page after it, which gets its index
+        let pageIndex = max(0, min(currentIndex - deletedPageIndexes.filter({ $0 < currentIndex }).count, newDocument.pageCount - 1))
+        let autoScales = pdfView.autoScales
+        let scale = pdfView.scaleFactor
+
+        clearSearch()
+        // The annotations moved, so the changes made before can't be undone anymore
+        undoSteps = []
+        redoSteps = []
+        shown = [:]
+        annotationPreviews = [:]
+        selectionIndicator = nil
+        readAloudHighlight = nil
+        readAloudAnnotationPreview = nil
+        dragPreview = nil
+        ignoresHistoryChanges = true
+        hasUserHistory = false
+
+        document = newDocument
+        newDocument.delegate = self
+        pageLabels = (0..<newDocument.pageCount).map({ newDocument.page(at: $0)?.label ?? "\($0 + 1)" })
+        pdfView.document = newDocument
+        makeScrollingWaitForTools()
+        applyTopInset()
+        if autoScales {
+            pdfView.autoScales = true
+        } else {
+            pdfView.scaleFactor = scale
+        }
+        renderAnnotations(state: state)
+        updateSelectionIndicator(state: state)
+
+        // The view model is told about the changes after it finished reporting this state
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            reportUndoState()
+            reportOutline()
+            guard let page = newDocument.page(at: pageIndex) else { return }
+            pdfView.go(to: page)
+            reportViewStats()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.ignoresHistoryChanges = false
             }
@@ -997,6 +1066,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             dragStart = (page, pdfView.convert(start, to: page))
             erasedPaths = [:]
             erasedOriginals = [:]
+            // swiftlint:disable:next fallthrough
             fallthrough
 
         case .changed:

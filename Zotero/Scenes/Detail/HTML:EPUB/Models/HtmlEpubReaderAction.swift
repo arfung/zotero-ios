@@ -8,6 +8,30 @@
 
 import UIKit
 
+/// A change of the pages of a PDF file, made by the document worker as in the desktop app.
+enum PdfPageModification {
+    /// Rotates pages clockwise by `degrees`, a multiple of 90.
+    case rotate(pageIndexes: [Int], degrees: Int)
+    case delete(pageIndexes: [Int])
+
+    var pageIndexes: [Int] {
+        switch self {
+        case .rotate(let pageIndexes, _), .delete(let pageIndexes):
+            return pageIndexes
+        }
+    }
+
+    var deletedPageIndexes: [Int] {
+        switch self {
+        case .rotate:
+            return []
+
+        case .delete(let pageIndexes):
+            return pageIndexes
+        }
+    }
+}
+
 enum HtmlEpubReaderAction {
     /// UIKit dismissed the annotation popover. The annotation stays selected, so that it can still be resized in the document.
     case annotationPopoverDismissed
@@ -51,6 +75,8 @@ enum HtmlEpubReaderAction {
     case showAnnotationPopover(key: String, rect: CGRect)
     case hideAnnotationPopover
     case export(includeAnnotations: Bool, password: String?)
+    /// Rotates or deletes pages of the PDF file, like the desktop app does it from its page thumbnails.
+    case modifyPages(PdfPageModification, password: String?)
     /// Starts a read aloud highlight session. Saves of the annotation created by the reader for the session are ignored until the session ends.
     case startReadAloudAnnotationSession
     case toggleTool(AnnotationTool)

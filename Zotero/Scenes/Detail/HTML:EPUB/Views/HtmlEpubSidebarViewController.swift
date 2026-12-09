@@ -168,6 +168,8 @@ class HtmlEpubSidebarViewController: UIViewController {
     private func setupViews() {
         let picker = UISegmentedControl(items: sortedTabs.map({ $0.title }))
         picker.translatesAutoresizingMaskIntoConstraints = false
+        // Fits the longer titles in a narrow sidebar, like beside the document on iPhone in portrait, instead of truncating them.
+        picker.apportionsSegmentWidthsByContent = true
 
         picker.rx.controlEvent(.valueChanged).subscribe(onNext: { [weak self] _ in
             guard let self else { return }

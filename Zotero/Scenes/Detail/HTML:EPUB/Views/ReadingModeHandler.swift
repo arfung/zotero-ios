@@ -368,6 +368,7 @@ struct ReadingModeBarButton {
         let item = UIBarButtonItem(customView: container)
         item.title = L10n.AccessibilityPopup.showReader
         item.accessibilityLabel = L10n.Accessibility.Speech.showReader
+        item.setCheckboxMenuRepresentation(title: L10n.AccessibilityPopup.showReader, image: Asset.Images.pdfRawReader.image.withRenderingMode(.alwaysTemplate))
 
         self.item = item
         self.button = button

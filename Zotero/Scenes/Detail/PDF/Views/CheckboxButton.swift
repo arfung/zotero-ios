@@ -82,4 +82,42 @@ extension UIBarButtonItem {
         if let checkbox = customView as? CheckboxButton { return checkbox }
         return customView?.subviews.compactMap({ $0 as? CheckboxButton }).first
     }
+
+    /// The item as an element of a menu: its `menuRepresentation`, its menu as a submenu, or an action which performs its action.
+    var menuElement: UIMenuElement? {
+        if let menuRepresentation {
+            return menuRepresentation
+        }
+        if let menu {
+            return UIMenu(title: title ?? accessibilityLabel ?? "", image: image, children: menu.children)
+        }
+        if let primaryAction {
+            return primaryAction
+        }
+        guard let action else { return nil }
+        return UIAction(title: title ?? accessibilityLabel ?? "", image: image, attributes: isEnabled ? [] : .disabled) { [weak self] _ in
+            guard let self else { return }
+            UIApplication.shared.sendAction(action, to: target, from: self, for: nil)
+        }
+    }
+
+    /// Lets a checkbox bar button collapse into the navigation bar's "•••" menu, which can't show a custom view. The menu shows an action that
+    /// mirrors the checkbox's state when the menu opens and taps the checkbox.
+    func setCheckboxMenuRepresentation(title: String, image: UIImage?) {
+        menuRepresentation = UIDeferredMenuElement.uncached { [weak self] completion in
+            guard let checkbox = self?.checkboxButton else {
+                completion([])
+                return
+            }
+            let action = UIAction(
+                title: title,
+                image: image,
+                attributes: checkbox.isEnabled ? [] : .disabled,
+                state: checkbox.isSelected ? .on : .off
+            ) { [weak checkbox] _ in
+                checkbox?.sendActions(for: .touchUpInside)
+            }
+            completion([action])
+        }
+    }
 }

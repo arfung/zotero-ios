@@ -29,6 +29,11 @@ struct GeneralSettingsActionHandler: ViewModelActionHandler {
                 state.openLinksInExternalBrowser = value
             }
 
+        case .setAutoRecognizeFiles(let value):
+            update(viewModel: viewModel) { state in
+                state.autoRecognizeFiles = value
+            }
+
         case .setAutoEmptyTrashThreshold(let value):
             update(viewModel: viewModel) { state in
                 state.autoEmptyTrashThreshold = value

@@ -65,6 +65,9 @@ final class Defaults {
     @UserDefault(key: "ShowCollectionItemCounts", defaultValue: true, defaults: .standard)
     var showCollectionItemCounts: Bool
 
+    @UserDefault(key: "AutoRecognizeFiles", defaultValue: true, defaults: .standard)
+    var autoRecognizeFiles: Bool
+
     @UserDefault(key: "OpenLinksInExternalBrowser", defaultValue: false, defaults: .standard)
     var openLinksInExternalBrowser: Bool
 

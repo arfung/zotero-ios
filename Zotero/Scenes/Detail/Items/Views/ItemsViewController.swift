@@ -312,7 +312,7 @@ final class ItemsViewController: BaseItemsViewController {
                   case .attachment(let attachment, let parentKey) = viewModel.state.itemAccessories[key],
                   parentKey == nil,
                   let file = attachment.file as? FileData,
-                  file.mimeType == "application/pdf",
+                  RecognizerController.canRecognize(contentType: file.mimeType),
                   attachment.location != nil,
                   let downloader = controllers.userControllers?.fileDownloader,
                   let recognizerController = controllers.userControllers?.recognizerController

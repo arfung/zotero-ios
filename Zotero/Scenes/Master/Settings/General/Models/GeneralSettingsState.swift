@@ -39,6 +39,16 @@ struct GeneralSettingsState: ViewModelState {
         }
     }
 
+    var autoRecognizeFiles: Bool {
+        get {
+            return Defaults.shared.autoRecognizeFiles
+        }
+
+        set {
+            Defaults.shared.autoRecognizeFiles = newValue
+        }
+    }
+
     var autoEmptyTrashThreshold: Int {
         get {
             return Defaults.shared.trashAutoEmptyThreshold

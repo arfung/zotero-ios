@@ -342,6 +342,7 @@
 "settings.general.show_subcollections_title" = "Show Items from Subcollections";
 "settings.general.show_collection_item_counts" = "Show Collection Sizes";
 "settings.general.open_links_in_external_browser" = "Open Links in External Browser";
+"settings.general.auto_recognize_files" = "Automatically Retrieve Metadata for PDFs and Ebooks";
 "settings.general.autoempty_title" = "Delete Items in Trash";
 "settings.general.never" = "Never";
 "settings.item_count" = "Item count";

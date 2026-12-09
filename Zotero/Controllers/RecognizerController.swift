@@ -20,6 +20,8 @@ final class RecognizerController {
         case doi(String)
         case isbn(String)
         case title(String)
+        /// Item data, in the form translators return, which the file itself gave. Used when no identifier found an item.
+        case itemData([String: Any])
 
         var identifierWithPrefix: String {
             switch self {
@@ -34,6 +36,9 @@ final class RecognizerController {
 
             case .title(let identifier):
                 return identifier
+
+            case .itemData:
+                return ""
             }
         }
 
@@ -42,7 +47,7 @@ final class RecognizerController {
             case .isbn:
                 return true
 
-            case .arXiv, .doi, .title:
+            case .arXiv, .doi, .title, .itemData:
                 return false
             }
         }
@@ -65,6 +70,7 @@ final class RecognizerController {
         case noRemainingIdentifiersForLookup
         case unexpectedState
         case cantCreateParentForItem
+        case epubMetadataNotFound
     }
 
     struct Update {
@@ -89,6 +95,23 @@ final class RecognizerController {
     }
 
     // MARK: Properties
+    static let pdfContentType = "application/pdf"
+    static let epubContentType = "application/epub+zip"
+
+    /// Whether a file of this type can be recognized. PDFs are read by the document worker, EPUBs directly.
+    static func canRecognize(contentType: String?) -> Bool {
+        switch contentType {
+        case pdfContentType:
+            return FeatureGates.enabled.contains(.documentWorker)
+
+        case epubContentType:
+            return true
+
+        default:
+            return false
+        }
+    }
+
     private unowned let documentWorkerController: DocumentWorkerController
     private unowned let apiClient: ApiClient
     private unowned let translatorsController: TranslatorsAndStylesController
@@ -185,6 +208,11 @@ final class RecognizerController {
             statesByTask[task] = .recognitionInProgress
             emmitUpdate(for: task, subject: subject, kind: .inProgress)
 
+            if task.file.mimeType == Self.epubContentType {
+                startEPUBRecognition(for: task)
+                return
+            }
+
             let worker = DocumentWorkerController.Worker(file: task.file, kind: .oneOff, priority: .default)
             documentWorkerController.queue(work: .recognizer, in: worker)
                 .subscribe(onNext: { [weak self] update in
@@ -213,6 +241,60 @@ final class RecognizerController {
                     }
                 })
                 .disposed(by: disposeBag)
+        }
+    }
+
+    /// Recognizes an EPUB as the desktop app does: by an ISBN or DOI found in the book, and otherwise from the book's own metadata.
+    private func startEPUBRecognition(for task: Task) {
+        backgroundQueue.async { [weak self] in
+            guard let self else { return }
+            let metadata: EPUBMetadataReader.Metadata
+            do {
+                metadata = try EPUBMetadataReader.read(from: task.file.createUrl())
+            } catch let error {
+                DDLogError("RecognizerController: \(task) - can't read epub metadata - \(error)")
+                cleanupTask(for: task) { $0?.on(.next(Update(task: task, kind: .failed(Error.epubMetadataNotFound)))) }
+                return
+            }
+
+            var identifiers: [RecognizerIdentifier] = []
+            if let isbn = metadata.isbn {
+                identifiers.append(.isbn(isbn))
+            }
+            if let doi = metadata.doi {
+                identifiers.append(.doi(doi))
+            }
+            if let itemData = metadata.itemData {
+                identifiers.append(.itemData(itemData))
+            }
+            DDLogInfo("RecognizerController: \(task) - read epub metadata; isbn=\(metadata.isbn ?? "-"); doi=\(metadata.doi ?? "-"); hasItemData=\(metadata.itemData != nil)")
+            guard !identifiers.isEmpty else {
+                cleanupTask(for: task) { $0?.on(.next(Update(task: task, kind: .failed(Error.epubMetadataNotFound)))) }
+                return
+            }
+            // The book's own abstract and language fill in what a lookup doesn't return, as the recognizer's do for PDFs.
+            let response = RemoteRecognizerResponse(
+                arxiv: nil,
+                doi: metadata.doi,
+                isbn: metadata.isbn,
+                abstract: metadata.itemData?[FieldKeys.Item.abstract] as? String,
+                language: metadata.itemData?[FieldKeys.Item.language] as? String,
+                title: nil,
+                type: nil,
+                year: nil,
+                pages: nil,
+                volume: nil,
+                url: nil,
+                issue: nil,
+                issn: nil,
+                container: nil,
+                publisher: nil,
+                authors: []
+            )
+            enqueueNextIdentifierLookup(for: task) { state in
+                guard case .recognitionInProgress = state else { return nil }
+                return (response, identifiers)
+            }
         }
     }
 
@@ -311,6 +393,18 @@ final class RecognizerController {
 
         case .title(let title):
             use(title: title, with: response)
+
+        case .itemData(let data):
+            use(itemData: data)
+        }
+
+        func use(itemData: [String: Any]) {
+            guard let itemResponse = try? ItemResponse(translatorResponse: itemData, schemaController: schemaController) else {
+                DDLogWarn("RecognizerController: \(task) - can't parse item data from file")
+                enqueueNextIdentifierLookup(for: task)
+                return
+            }
+            createParentIfNeeded(for: task, with: itemResponse, schemaController: schemaController, dateParser: dateParser, fileStorage: fileStorage)
         }
 
         func lookup(identifier: String, copyTagsAsAutomatic: Bool) {
@@ -403,6 +497,7 @@ final class RecognizerController {
             fields[KeyBaseKeyPair(key: FieldKeys.Item.volume, baseKey: nil)] = response.volume
             fields[KeyBaseKeyPair(key: FieldKeys.Item.url, baseKey: nil)] = response.url
             fields[KeyBaseKeyPair(key: FieldKeys.Item.language, baseKey: nil)] = response.language
+            fields[KeyBaseKeyPair(key: "libraryCatalog", baseKey: nil)] = "Zotero"
             let rawType: String
             if response.type == "book-chapter" {
                 rawType = "bookSection"
@@ -449,7 +544,9 @@ final class RecognizerController {
             case .createParentForItem(let libraryId, let key):
                 backgroundQueue.async { [weak self] in
                     guard let self else { return }
-                    let response = itemResponse.copy(libraryId: libraryId, collectionKeys: [], tags: [])
+                    // The desktop app keeps the tags of the item it found, as automatic tags.
+                    let response = itemResponse.copy(libraryId: libraryId, collectionKeys: [], tags: itemResponse.tags.map({ $0.automaticCopy }))
+                    let isEPUB = task.file.mimeType == Self.epubContentType
                     var update: Update?
                     do {
                         try dbStorage.perform(on: backgroundQueue) { coordinator in
@@ -461,12 +558,12 @@ final class RecognizerController {
                             try coordinator.perform(request: MoveItemsToParentDbRequest(itemKeys: [key], parentKey: parent.key, libraryId: libraryId))
                             if let titleKey = schemaController.titleKey(for: ItemTypes.attachment) {
                                 let keyPair = KeyBaseKeyPair(key: titleKey, baseKey: (titleKey != FieldKeys.Item.title ? FieldKeys.Item.title : nil))
-                                try coordinator.perform(request: EditItemFieldsDbRequest(key: key, libraryId: libraryId, fieldValues: [keyPair: "PDF"], dateParser: dateParser))
+                                try coordinator.perform(request: EditItemFieldsDbRequest(key: key, libraryId: libraryId, fieldValues: [keyPair: isEPUB ? "EPUB" : "PDF"], dateParser: dateParser))
                             }
 
-                            let newFilename = FilenameFormatter.filename(from: response, defaultTitle: parent.baseTitle, ext: "pdf", dateParser: dateParser)
+                            let newFilename = FilenameFormatter.filename(from: response, defaultTitle: parent.baseTitle, ext: isEPUB ? "epub" : "pdf", dateParser: dateParser)
                             if let change = try coordinator.perform(
-                                request: RenameAttachmentFilenameDbRequest(key: key, libraryId: libraryId, filename: newFilename, contentType: "application/pdf", schemaController: schemaController)
+                                request: RenameAttachmentFilenameDbRequest(key: key, libraryId: libraryId, filename: newFilename, contentType: task.file.mimeType, schemaController: schemaController)
                             ) {
                                 let oldFile = Files.attachmentFile(in: libraryId, key: change.key, filename: change.oldName, contentType: change.contentType)
                                 if fileStorage.has(oldFile) {

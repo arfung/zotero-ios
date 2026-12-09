@@ -2,18 +2,20 @@
 
 ## Why this fork?
 
-This fork is my sandbox for adding improvements to Zotero for iOS quickly, with LLM-assisted coding. It is not an official Zotero build.
+This fork is my sandbox for adding improvements to Zotero for iOS quickly, with LLM-assisted coding. My goals are to (i) add features from desktop Zotero that aren't in iOS yet, (ii) update interface to be consistent with iOS26/27 Liquid Glass, (iii) update some of the underlying dependences (e.g. use PDFKit, PencilKit). It is not an official Zotero build. Zotero developers, please please please incorporate anything useful and attractive here into Zotero!
 
 Improvements so far:
 
 1. **Web snapshots from the share sheet.** Saving a web page from the share sheet also saves a snapshot of the page as an attachment, as the desktop version of Zotero does.
-1. **Better zoom in the snapshot viewer.** Snapshots zoom in a more consistent and functional way, with pinch, trackpad pinch and keyboard shortcuts. The same change works in the desktop version of Zotero.
-1. **PDFKit instead of Nutrient.** PDFs open in the PDFkit (iOS Apple tools) instead of the Nutrient (PSPDFKit) commercial SDK. This source code has a switch for which underlying PDF engine-PDF.js (used by desktop Zotero); Nutrient (current Zotero iOS); PDFKit - which is Apple’s PDF framework.
-1. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons.
+2. **Better zoom in the snapshot viewer.** Snapshots zoom in a more consistent and functional way, with pinch, trackpad pinch and keyboard shortcuts. The same change works in the desktop version of Zotero.
+3. **PDFKit instead of Nutrient.** PDFs open in the PDFkit (iOS Apple tools) instead of the Nutrient (PSPDFKit) commercial SDK. This source code has a switch for which underlying PDF engine-PDF.js (used by desktop Zotero); Nutrient (current Zotero iOS); PDFKit - which is Apple’s PDF framework.
+4. Added a full set of menus and menu items according to iPadOS standards.
+5. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons.
 
 Smaller changes:
 
 - A "Draw with Finger" setting for the PDF.js reader, and scrolling with a finger while an annotation tool is active.
+- PDF reader pages thumbnails allow Rotate Left / Rotate Right / Delete.
 - Fixes for a crash in the share extension and for the app being stopped while it writes to its database.
 - Fixes for the tag filter drawer and the item counts in the collections sidebar.
 

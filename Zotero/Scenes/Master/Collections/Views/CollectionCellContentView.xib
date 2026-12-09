@@ -73,10 +73,10 @@
                 <constraint firstAttribute="bottom" secondItem="nRM-lX-IgP" secondAttribute="bottom" id="0df-B1-L32"/>
                 <constraint firstItem="nRM-lX-IgP" firstAttribute="top" secondItem="TOf-tl-J3O" secondAttribute="top" id="0uB-BP-3Xl"/>
                 <constraint firstItem="wvP-6W-2wi" firstAttribute="bottom" secondItem="IeU-Uw-X8S" secondAttribute="bottom" constant="8" id="2Lx-Yj-s1b"/>
-                <constraint firstAttribute="trailingMargin" secondItem="r1z-3b-OY9" secondAttribute="trailing" id="9Dd-7J-Laf"/>
+                <constraint firstAttribute="trailing" secondItem="r1z-3b-OY9" secondAttribute="trailing" constant="8" id="9Dd-7J-Laf"/>
                 <constraint firstItem="r1z-3b-OY9" firstAttribute="centerY" secondItem="TOf-tl-J3O" secondAttribute="centerY" id="HcB-MI-JQg"/>
                 <constraint firstAttribute="bottom" secondItem="TzH-A8-qCJ" secondAttribute="bottom" id="IOS-CI-rUV"/>
-                <constraint firstItem="IeU-Uw-X8S" firstAttribute="leading" secondItem="TOf-tl-J3O" secondAttribute="leadingMargin" constant="32" id="TK3-ha-lRD"/>
+                <constraint firstItem="IeU-Uw-X8S" firstAttribute="leading" secondItem="TOf-tl-J3O" secondAttribute="leading" constant="40" id="TK3-ha-lRD"/>
                 <constraint firstItem="wvP-6W-2wi" firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="IeU-Uw-X8S" secondAttribute="trailing" constant="16" id="ZHh-wh-rgp"/>
                 <constraint firstItem="TzH-A8-qCJ" firstAttribute="leading" secondItem="BLO-St-lag" secondAttribute="leading" id="aKM-YT-Esx"/>
                 <constraint firstItem="r1z-3b-OY9" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="IeU-Uw-X8S" secondAttribute="trailing" constant="16" id="bOP-za-RGZ"/>

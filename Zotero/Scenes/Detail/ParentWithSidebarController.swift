@@ -101,7 +101,7 @@ extension ParentWithSidebarController {
 
     func createToolbarButton() -> UIBarButtonItem {
         let image = UIImage(systemName: "pencil.and.outline")?.applyingSymbolConfiguration(.init(scale: .large))
-        let checkbox = CheckboxButton(image: image!, contentInsets: NSDirectionalEdgeInsets(top: 11, leading: 6, bottom: 9, trailing: 6))
+        let checkbox = CheckboxButton(image: image!, contentInsets: NSDirectionalEdgeInsets(top: 11, leading: 6, bottom: 9, trailing: 6), cornerStyle: .capsule)
         checkbox.scalesLargeContentImage = true
         checkbox.deselectedBackgroundColor = .clear
         checkbox.deselectedTintColor = isDocumentLocked ? .gray : Asset.Colors.zoteroBlueWithDarkMode.color
@@ -134,7 +134,7 @@ extension ParentWithSidebarController {
         return barButton
     }
 
-    private func setAnnotationToolbar(hidden: Bool) {
+    func setAnnotationToolbar(hidden: Bool) {
         toolbarButton.checkboxButton?.isSelected = !hidden
         annotationToolbarHandler?.set(hidden: hidden, animated: true)
         if hidden {

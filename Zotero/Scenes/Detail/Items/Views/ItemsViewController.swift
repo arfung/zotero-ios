@@ -244,6 +244,30 @@ final class ItemsViewController: BaseItemsViewController {
 
     // MARK: - Actions
 
+    // MARK: - Menu bar
+
+    override func contextMenuActions(at row: Int) -> [ItemAction] {
+        return dataSource.createContextMenuActions(at: row)
+    }
+
+    override func perform(itemAction: ItemAction.Kind) {
+        process(action: itemAction, for: viewModel.state.selectedItems, button: nil, contextualActionCompletion: nil)
+    }
+
+    override func selectAllItems() {
+        if !viewModel.state.isEditing {
+            viewModel.process(action: .startEditing)
+        }
+        if viewModel.state.selectedItems.count != (viewModel.state.results?.count ?? 0) {
+            viewModel.process(action: .toggleSelectionState)
+        }
+    }
+
+    /// Whether items can be added here, like with the add button.
+    private var canAddItems: Bool {
+        return viewModel.state.library.metadataEditable && viewModel.state.collection.identifier != .custom(.publications)
+    }
+
     override func search(for term: String) {
         self.viewModel.process(action: .search(term))
     }
@@ -288,7 +312,7 @@ final class ItemsViewController: BaseItemsViewController {
                   case .attachment(let attachment, let parentKey) = viewModel.state.itemAccessories[key],
                   parentKey == nil,
                   let file = attachment.file as? FileData,
-                  file.mimeType == "application/pdf",
+                  RecognizerController.canRecognize(contentType: file.mimeType),
                   attachment.location != nil,
                   let downloader = controllers.userControllers?.fileDownloader,
                   let recognizerController = controllers.userControllers?.recognizerController
@@ -582,6 +606,25 @@ extension ItemsViewController: ItemsToolbarControllerDelegate {
             viewModel.process(action: .disableFilter(.downloadedFiles))
         }
     }
+
+    func showAdvancedSearch() {
+        let current = viewModel.state.filters.lazy.compactMap({ $0.advancedSearch }).first
+        coordinatorDelegate?.showAdvancedSearch(search: current, library: viewModel.state.library, collection: viewModel.state.collection) { [weak self] search in
+            self?.apply(advancedSearch: search)
+        }
+    }
+
+    func clearAdvancedSearch() {
+        apply(advancedSearch: nil)
+    }
+
+    private func apply(advancedSearch search: AdvancedSearch?) {
+        if let search {
+            viewModel.process(action: .enableFilter(.advancedSearch(search)))
+        } else if let current = viewModel.state.filters.first(where: { $0.isAdvancedSearch }) {
+            viewModel.process(action: .disableFilter(current))
+        }
+    }
 }
 
 extension ItemsViewController: DetailCoordinatorAttachmentProvider {
@@ -589,5 +632,49 @@ extension ItemsViewController: DetailCoordinatorAttachmentProvider {
         guard let accessory = viewModel.state.itemAccessories[parentKey ?? key], let attachment = accessory.attachment, let handler else { return nil }
         let sourceItem = handler.sourceItemForCell(for: (parentKey ?? key))
         return (attachment, sourceItem)
+    }
+}
+
+// MARK: - Menu bar
+
+extension ItemsViewController {
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action {
+        case #selector(zoteroNewItem(_:)), #selector(zoteroAddByIdentifier(_:)), #selector(zoteroScanBarcode(_:)), #selector(zoteroNewNote(_:)):
+            return canAddItems
+
+        case #selector(zoteroAddFile(_:)):
+            return canAddItems && viewModel.state.library.filesEditable
+
+        case #selector(zoteroAdvancedSearch(_:)):
+            return !viewModel.state.collection.identifier.isTrash
+
+        default:
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    @objc func zoteroNewItem(_ sender: Any?) {
+        coordinatorDelegate?.perform(addAction: .manual, viewModel: viewModel)
+    }
+
+    @objc func zoteroAddByIdentifier(_ sender: Any?) {
+        coordinatorDelegate?.perform(addAction: .lookup, viewModel: viewModel)
+    }
+
+    @objc func zoteroScanBarcode(_ sender: Any?) {
+        coordinatorDelegate?.perform(addAction: .barcode, viewModel: viewModel)
+    }
+
+    @objc func zoteroNewNote(_ sender: Any?) {
+        coordinatorDelegate?.perform(addAction: .note, viewModel: viewModel)
+    }
+
+    @objc func zoteroAddFile(_ sender: Any?) {
+        coordinatorDelegate?.perform(addAction: .file, viewModel: viewModel)
+    }
+
+    @objc func zoteroAdvancedSearch(_ sender: Any?) {
+        showAdvancedSearch()
     }
 }

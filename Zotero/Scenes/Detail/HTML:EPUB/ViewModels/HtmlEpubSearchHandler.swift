@@ -12,11 +12,11 @@ import RxSwift
 
 final class HtmlEpubSearchHandler {
     private unowned let viewModel: ViewModel<HtmlEpubReaderActionHandler>
-    private unowned let documentController: HtmlEpubDocumentViewController
+    private unowned let documentController: ReaderDocumentViewController
     private let disposeBag: DisposeBag
     weak var delegate: DocumentSearchDataSourceDelegate?
 
-    init(viewModel: ViewModel<HtmlEpubReaderActionHandler>, documentController: HtmlEpubDocumentViewController) {
+    init(viewModel: ViewModel<HtmlEpubReaderActionHandler>, documentController: ReaderDocumentViewController) {
         self.viewModel = viewModel
         self.documentController = documentController
         disposeBag = DisposeBag()

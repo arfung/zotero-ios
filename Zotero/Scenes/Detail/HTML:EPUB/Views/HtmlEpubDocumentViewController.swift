@@ -6,6 +6,7 @@
 //  Copyright © 2023 Corporation for Digital Scholarship. All rights reserved.
 //
 
+import PencilKit
 import UIKit
 import WebKit
 
@@ -30,7 +31,7 @@ private struct ReaderSDTPack {
     let schemaMajorVersion: Int
 }
 
-class HtmlEpubDocumentViewController: UIViewController {
+class HtmlEpubDocumentViewController: ReaderDocumentViewController {
     enum JSHandlers: String, CaseIterable {
         case text = "textHandler"
         case log = "logHandler"
@@ -59,10 +60,24 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     private let viewModel: ViewModel<HtmlEpubReaderActionHandler>
     private let disposeBag: DisposeBag
+    /// Layout of PDF pages last applied. A change of it changes how wide the content is, so the pages are fitted again.
+    private var lastPdfLayout: String?
+    /// Images of ink and image annotations rendered by the reader, by annotation key.
+    private var annotationPreviews: [String: UIImage] = [:]
+    private var requestedAnnotationPreviews: Set<String> = []
 
     private weak var webView: WKWebView!
+    /// Draws pen strokes of the ink tool in PDFs natively, for lower latency than the web view offers. A finished stroke is handed to the
+    /// reader, which stores it as an ink annotation and renders it, and is then removed from the canvas.
+    private weak var inkCanvasView: PKCanvasView?
+    /// Whether the reader was told to leave pen strokes of the ink tool to `inkCanvasView`.
+    private var isNativeInkEnabled = false
+    /// Number of points of the web view a PDF point takes up, `nil` until reported by the reader.
+    private var pdfPointSize: CGFloat?
+    /// Number of strokes at the start of the canvas' drawing which were already handed to the reader.
+    private var handedOverStrokeCount = 0
     private var webViewHandler: WebViewHandler!
-    var containerInsets: NSDirectionalEdgeInsets? {
+    override var containerInsets: NSDirectionalEdgeInsets? {
         didSet {
             applyContainerInsetsIfInitialized()
         }
@@ -85,9 +100,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     private var viewGeneration: Int = 0
     /// Indicates whether `createView` was already called, so that calls which need the view aren't made before it.
     private var didCreateView: Bool = false
-    weak var parentDelegate: HtmlEpubReaderContainerDelegate?
-    /// Renders regions of the source document for standalone reading mode, `nil` for other documents.
-    weak var pageRegionRenderer: PDFPageRegionRenderer?
+    private var didAskForPassword = false
 
     init(viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
         self.viewModel = viewModel
@@ -161,6 +174,37 @@ class HtmlEpubDocumentViewController: UIViewController {
                 view.safeAreaLayoutGuide.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
                 view.safeAreaLayoutGuide.trailingAnchor.constraint(equalTo: webView.trailingAnchor)
             ])
+            // A pinch on a trackpad doesn't reach the web content as touch events, so the reader can't see it. Pinches on the screen are handled
+            // by the reader itself.
+            let trackpadPinchRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(handleTrackpadPinch(_:)))
+            trackpadPinchRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+            trackpadPinchRecognizer.delegate = self
+            webView.addGestureRecognizer(trackpadPinchRecognizer)
+
+            if #available(iOS 17.0, *) {
+                // The canvas only shows the strokes. Its recognizer is attached to the container, so that fingers still reach the web view
+                // and the web view's handling of touches doesn't get in the way of drawing.
+                let canvasView = PKCanvasView()
+                canvasView.translatesAutoresizingMaskIntoConstraints = false
+                canvasView.backgroundColor = .clear
+                canvasView.isOpaque = false
+                canvasView.isUserInteractionEnabled = false
+                canvasView.drawingPolicy = .pencilOnly
+                // PencilKit adjusts ink colors in dark mode, but the stroke has to match what the reader renders afterwards
+                canvasView.overrideUserInterfaceStyle = .light
+                canvasView.delegate = self
+                canvasView.drawingGestureRecognizer.isEnabled = false
+                view.addSubview(canvasView)
+                view.addGestureRecognizer(canvasView.drawingGestureRecognizer)
+                NSLayoutConstraint.activate([
+                    canvasView.topAnchor.constraint(equalTo: webView.topAnchor),
+                    canvasView.bottomAnchor.constraint(equalTo: webView.bottomAnchor),
+                    canvasView.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
+                    canvasView.trailingAnchor.constraint(equalTo: webView.trailingAnchor)
+                ])
+                inkCanvasView = canvasView
+            }
+
             self.webView = webView
             webViewHandler = WebViewHandler(webView: webView, javascriptHandlers: JSHandlers.allCases.map({ $0.rawValue }))
             webViewHandler.receivedMessageHandler = { [weak self] handler, message in
@@ -171,15 +215,46 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     // MARK: - Actions
 
-    func show(location: [String: Any]) {
+    override func zoomIn() {
+        webViewHandler.call(javascript: "window._view.zoomIn();").subscribe().disposed(by: disposeBag)
+    }
+
+    override func zoomOut() {
+        webViewHandler.call(javascript: "window._view.zoomOut();").subscribe().disposed(by: disposeBag)
+    }
+
+    override func zoomReset() {
+        webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
+    }
+
+    @objc private func handleTrackpadPinch(_ recognizer: UIPinchGestureRecognizer) {
+        let javascript: String
+        switch recognizer.state {
+        case .began:
+            let location = recognizer.location(in: webView)
+            javascript = "window._view.startPinchZoom(\(location.x), \(location.y)); window._view.updatePinchZoom(\(recognizer.scale));"
+
+        case .changed:
+            javascript = "window._view.updatePinchZoom(\(recognizer.scale));"
+
+        case .ended, .cancelled, .failed:
+            javascript = "window._view.endPinchZoom();"
+
+        default:
+            return
+        }
+        webViewHandler.call(javascript: javascript).subscribe().disposed(by: disposeBag)
+    }
+
+    override func show(location: [String: Any]) {
         webViewHandler.call(javascript: "navigate({ location: \(WebViewEncoder.encodeAsJSONForJavascript(location)) });").subscribe().disposed(by: disposeBag)
     }
 
-    func selectSearchResult(index: Int) {
+    override func selectSearchResult(index: Int) {
         webViewHandler.call(javascript: "window._view.find({ index: \(index) });").subscribe().disposed(by: disposeBag)
     }
 
-    func clearSearch() {
+    override func clearSearch() {
         webViewHandler.call(javascript: "window._view.find();").subscribe().disposed(by: disposeBag)
     }
 
@@ -192,7 +267,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// Waits for the structured-document-text pack which was already handed over, or is being handed over, to the reader.
     /// - parameter completion: Called with whether the reader has the pack. Not called if this returns `false`.
     /// - returns: `false` if the pack wasn't handed over, so the caller has to provide it with `setSDTPack`.
-    func waitForSDTPack(completion: @escaping (Bool) -> Void) -> Bool {
+    override func waitForSDTPack(completion: @escaping (Bool) -> Void) -> Bool {
         switch sdtPackState {
         case .none:
             return false
@@ -212,7 +287,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// The pack is handed over only for the first consumer which asks for it, the rest wait for the same handover.
     /// `completion` reports whether the reader has the pack, so a consumer can wait for it before making a call which
     /// needs it.
-    func setSDTPack(bytes: Data, packVersion: Int, schemaMajorVersion: Int, completion: ((Bool) -> Void)? = nil) {
+    override func setSDTPack(bytes: Data, packVersion: Int, schemaMajorVersion: Int, completion: ((Bool) -> Void)? = nil) {
         switch sdtPackState {
         case .set:
             completion?(true)
@@ -329,7 +404,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// Resolved asynchronously via the `onReadingModeEnabled` event, keyed by `requestID`. The reader reports whether
     /// reading mode is enabled *after* the attempt, so `completion` can report `false` for an enable request which
     /// failed, for example when the structured text is unavailable.
-    func setReadingModeEnabled(_ enabled: Bool, completion: @escaping (Bool) -> Void) {
+    override func setReadingModeEnabled(_ enabled: Bool, completion: @escaping (Bool) -> Void) {
         let requestID = nextReaderRequestID
         nextReaderRequestID += 1
         readingModeRequests[requestID] = completion
@@ -344,7 +419,7 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     /// Fetches the structured-document-text block index currently in view (read fresh, so read-aloud can start where the
     /// reader is). Resolved asynchronously via the `onReadAloudStartBlockIndex` event, keyed by `requestID`.
-    func getReadAloudStartBlockIndex(completion: @escaping (Int?) -> Void) {
+    override func getReadAloudStartBlockIndex(completion: @escaping (Int?) -> Void) {
         let requestID = nextReaderRequestID
         nextReaderRequestID += 1
         readAloudStartBlockIndexRequests[requestID] = completion
@@ -364,7 +439,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// The first call of a session starts it. Only one request can be in flight at a time, because the reader assigns the
     /// annotation key and it has to be known before the annotation can be resized instead of created again. While a
     /// request is in flight only the latest requested range is remembered and sent when the reader responds.
-    func setReadAloudAnnotation(type: AnnotationTool, color: String, sdtStart: [Int], sdtEnd: [Int]) {
+    override func setReadAloudAnnotation(type: AnnotationTool, color: String, sdtStart: [Int], sdtEnd: [Int]) {
         let readerType: String
         switch type {
         case .highlight:
@@ -425,7 +500,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     /// write of a session), `store: false` discards it and removes it from the document.
     ///
     /// Called for both a confirmed and a discarded session, in this order, so the first call decides the outcome.
-    func endReadAloudAnnotationSession(store: Bool) {
+    override func endReadAloudAnnotationSession(store: Bool) {
         guard var session = readAloudAnnotationSession, session.pendingEnd == nil else { return }
 
         if session.requestID != nil {
@@ -477,7 +552,7 @@ class HtmlEpubDocumentViewController: UIViewController {
 
     /// Spotlights the currently-read segment (`sdtStart`…`sdtEnd`) in the reader. The reader maps the SDT position to a
     /// selector, draws the spotlight, and scrolls it into view if needed. Fire-and-forget.
-    func setReadAloudSpotlight(sdtStart: [Int], sdtEnd: [Int]) {
+    override func setReadAloudSpotlight(sdtStart: [Int], sdtEnd: [Int]) {
         let anchor: [String: Any] = ["start": sdtStart, "end": sdtEnd]
         webViewHandler.call(javascript: "setReadAloudSpotlight({ anchor: \(WebViewEncoder.encodeAsJSONForJavascript(anchor)) });")
             .observe(on: MainScheduler.instance)
@@ -488,7 +563,7 @@ class HtmlEpubDocumentViewController: UIViewController {
     }
 
     /// Clears the read-aloud spotlight in the reader.
-    func clearReadAloudSpotlight() {
+    override func clearReadAloudSpotlight() {
         webViewHandler.call(javascript: "setReadAloudSpotlight({});")
             .subscribe(onFailure: { error in
                 DDLogError("HtmlEpubDocumentViewController: clearing read aloud spotlight failed - \(error)")
@@ -512,6 +587,12 @@ class HtmlEpubDocumentViewController: UIViewController {
             updateView(modifications: update.modifications, insertions: update.insertions, deletions: update.deletions)
         }
 
+        if state.changes.contains(.annotations), let keys = state.updatedAnnotationKeys {
+            // A changed annotation looks different, so render the previews which were shown again.
+            let outdated = keys.filter({ annotationPreviews[$0] != nil })
+            requestAnnotationPreviews(for: outdated)
+        }
+
         if let term = state.documentSearchTerm {
             search(term: term)
         }
@@ -521,14 +602,11 @@ class HtmlEpubDocumentViewController: UIViewController {
         }
 
         if state.changes.contains(.activeTool) || state.changes.contains(.toolColor) {
-            let tool = state.activeTool
-            let color = tool.flatMap({ state.toolColors[$0] })
+            set(tool: state.activeTool, color: state.activeTool.flatMap({ state.toolColors[$0] }), size: state.activeTool.flatMap({ state.toolSizes[$0] }))
+        }
 
-            if let tool, let color {
-                set(tool: (tool, color))
-            } else {
-                set(tool: nil)
-            }
+        if state.changes.contains(.activeTool) || state.changes.contains(.toolColor) {
+            updateNativeInk(state: state)
         }
 
         if state.changes.contains(.appearance) {
@@ -536,7 +614,18 @@ class HtmlEpubDocumentViewController: UIViewController {
         }
 
         if state.changes.contains(.zoomReset) {
-            webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
+            if state.isPdfDocument {
+                setPdfLayout(settings: state.settings, applyFitting: true)
+            } else {
+                webViewHandler.call(javascript: "window._view.zoomReset();").subscribe().disposed(by: disposeBag)
+            }
+        }
+
+        if state.changes.contains(.settings) && state.isPdfDocument {
+            let layout = pdfLayoutId(of: state.settings)
+            setPdfLayout(settings: state.settings, applyFitting: layout != lastPdfLayout)
+            lastPdfLayout = layout
+            webViewHandler.call(javascript: "setPenExclusive({ penExclusive: \(!state.settings.drawWithFinger) });").subscribe().disposed(by: disposeBag)
         }
 
         func search(term: String) {
@@ -585,9 +674,26 @@ class HtmlEpubDocumentViewController: UIViewController {
                 javascript += ", url: '\(url.absoluteString.replacingOccurrences(of: "'", with: #"\'"#))'"
             }
             javascript += ", annotations: \(data.annotationsJson), colorScheme: '\(appearance.htmlEpubValue)', \(appearance.htmlEpubThemeOption)"
-            var viewState = "scale: \(data.scale)"
+            // A PDF is scaled by PDF.js, which starts with the page fitted to the width of the view.
+            var viewState: String
+            if data.type == "pdf" {
+                // With "Draw with Finger" off only a pencil draws, and a finger scrolls instead.
+                javascript += ", penExclusive: \(!state.settings.drawWithFinger)"
+                lastPdfLayout = pdfLayoutId(of: state.settings)
+                let fitting = "'\(state.settings.pdfPageFitting.readerValue)'"
+                viewState = "scale: \(data.scale > 0 ? "\(data.scale)" : fitting), scrollMode: \(state.settings.pdfScrollMode), spreadMode: \(state.settings.pdfSpreadMode)"
+            } else {
+                viewState = "scale: \(data.scale)"
+            }
             if let page = data.page {
                 switch page {
+                case .pdf(let pageIndex):
+                    viewState += ", pageIndex: \(pageIndex)"
+                    // The page is synced, the place within it is remembered by this device. It applies only while the page is still the same.
+                    if let position = PdfScrollPositionStore.position(key: state.key, libraryId: state.library.identifier), position.pageIndex == pageIndex {
+                        viewState += ", top: \(position.top), left: \(position.left)"
+                    }
+
                 case .html(let scrollYPercent):
                     viewState += ", scrollYPercent: \(scrollYPercent)"
 
@@ -598,6 +704,10 @@ class HtmlEpubDocumentViewController: UIViewController {
             javascript += ", viewState: {\(viewState)}"
             if let key = data.selectedAnnotationKey {
                 javascript += ", location: {annotationID: '\(key)'}"
+            } else if let pageIndex = data.initialPageIndex, let rects = data.initialPreviewRects, !rects.isEmpty {
+                // The reader scrolls to the position and highlights it briefly.
+                let rectsJson = rects.map({ "[\($0.minX),\($0.minY),\($0.maxX),\($0.maxY)]" }).joined(separator: ",")
+                javascript += ", location: {position: {pageIndex: \(pageIndex), rects: [\(rectsJson)]}}"
             } else if let pageIndex = data.initialPageIndex {
                 // Standalone reading mode opens at the page the reader of the source document was showing, so the text
                 // starts roughly where the user was.
@@ -647,8 +757,94 @@ class HtmlEpubDocumentViewController: UIViewController {
         }
     }
 
-    private func set(tool data: (AnnotationTool, UIColor)?) {
-        guard let (tool, color) = data else {
+    /// Asks the reader to render thumbnails of PDF pages. They arrive in `thumbnailRendered`, also again when annotations on a rendered page change.
+    override func renderThumbnails(pageIndexes: [Int], maxHeight: CGFloat) {
+        guard !pageIndexes.isEmpty else { return }
+        let indexes = pageIndexes.map({ "\($0)" }).joined(separator: ",")
+        webViewHandler.call(javascript: "renderThumbnails([\(indexes)], { maxHeight: \(Int(maxHeight)) });").subscribe().disposed(by: disposeBag)
+    }
+
+    /// Returns the image of an ink or image annotation, and asks the reader for it when it wasn't rendered yet.
+    override func annotationPreview(for key: String) -> UIImage? {
+        if let image = annotationPreviews[key] {
+            return image
+        }
+        requestAnnotationPreviews(for: [key])
+        return nil
+    }
+
+    private func requestAnnotationPreviews(for keys: [String]) {
+        guard viewModel.state.isPdfDocument, didCreateView else { return }
+        let keys = keys.filter({ key in
+            guard !requestedAnnotationPreviews.contains(key), let type = viewModel.state.annotations[key]?.type else { return false }
+            return type == .ink || type == .image
+        })
+        guard !keys.isEmpty else { return }
+        requestedAnnotationPreviews.formUnion(keys)
+        let ids = keys.map({ "'\($0)'" }).joined(separator: ",")
+        webViewHandler.call(javascript: "renderAnnotationImages([\(ids)]);").subscribe().disposed(by: disposeBag)
+    }
+
+    override func setTextAnnotationFontSize(key: String, size: CGFloat) {
+        webViewHandler.call(javascript: "setTextAnnotationFontSize({id: '\(key)', fontSize: \(size)});").subscribe().disposed(by: disposeBag)
+    }
+
+    override func mergeAnnotations(keys: [String]) {
+        let ids = keys.map({ "'\($0)'" }).joined(separator: ", ")
+        webViewHandler.call(javascript: "mergeAnnotations([\(ids)]);").subscribe().disposed(by: disposeBag)
+    }
+
+    /// Password last entered for a locked PDF. The reader asks again when it was wrong, so once the document is shown this is the one which unlocked it.
+
+    private func pdfLayoutId(of settings: HtmlEpubSettings) -> String {
+        return "\(settings.pdfPageFitting.readerValue)-\(settings.pdfScrollMode)-\(settings.pdfSpreadMode)"
+    }
+
+    override func navigateBack() {
+        webViewHandler.call(javascript: "navigateBack();").subscribe().disposed(by: disposeBag)
+    }
+
+    override func navigateForward() {
+        webViewHandler.call(javascript: "navigateForward();").subscribe().disposed(by: disposeBag)
+    }
+
+    /// Applies the layout of PDF pages. The fitting replaces the current zoom, so it's applied only when it was changed.
+    private func setPdfLayout(settings: HtmlEpubSettings, applyFitting: Bool) {
+        var options = "scrollMode: \(settings.pdfScrollMode), spreadMode: \(settings.pdfSpreadMode)"
+        if applyFitting {
+            options += ", fitting: '\(settings.pdfPageFitting.readerValue)'"
+        }
+        webViewHandler.call(javascript: "setLayout({ \(options) });").subscribe().disposed(by: disposeBag)
+    }
+
+    override func undo() {
+        webViewHandler.call(javascript: "undo();").subscribe().disposed(by: disposeBag)
+    }
+
+    /// Asks for the password of a locked PDF. The reader asks again when the password was wrong.
+    private func showPasswordPrompt() {
+        let message = didAskForPassword ? L10n.Pdf.Locked.failed : L10n.Pdf.Locked.enterPassword
+        didAskForPassword = true
+        let controller = UIAlertController(title: L10n.Pdf.Locked.locked, message: message, preferredStyle: .alert)
+        controller.addTextField { textField in
+            textField.isSecureTextEntry = true
+        }
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
+        controller.addAction(UIAlertAction(title: L10n.ok, style: .default, handler: { [weak self, weak controller] _ in
+            guard let self, let password = controller?.textFields?.first?.text else { return }
+            enteredPassword = password
+            let encoded = WebViewEncoder.encodeForJavascript(password.data(using: .utf8))
+            webViewHandler.call(javascript: "enterPassword({ password: \(encoded) });").subscribe().disposed(by: disposeBag)
+        }))
+        present(controller, animated: true)
+    }
+
+    override func redo() {
+        webViewHandler.call(javascript: "redo();").subscribe().disposed(by: disposeBag)
+    }
+
+    private func set(tool: AnnotationTool?, color: UIColor?, size: CGFloat?) {
+        guard let tool else {
             webViewHandler.call(javascript: "clearTool();").subscribe().disposed(by: disposeBag)
             return
         }
@@ -664,15 +860,103 @@ class HtmlEpubDocumentViewController: UIViewController {
         case .underline:
             toolName = "underline"
 
-        case .eraser, .image, .ink, .freeText:
-            return
+        case .eraser:
+            toolName = "eraser"
+
+        case .image:
+            toolName = "image"
+
+        case .ink:
+            toolName = "ink"
+
+        case .freeText:
+            toolName = "text"
         }
-        webViewHandler.call(javascript: "setTool({ type: '\(toolName)', color: '\(color.hexString)' });").subscribe().disposed(by: disposeBag)
+        var options = "type: '\(toolName)'"
+        if let color {
+            options += ", color: '\(color.hexString)'"
+        }
+        if let size {
+            options += ", size: \(size)"
+        }
+        webViewHandler.call(javascript: "setTool({ \(options) });").subscribe().disposed(by: disposeBag)
+    }
+
+    // MARK: - Native ink
+
+    /// Lets the canvas draw pen strokes while the ink tool is active in a PDF.
+    private func updateNativeInk(state: HtmlEpubReaderState) {
+        guard let inkCanvasView else { return }
+        let enabled = state.isPdfDocument && state.activeTool == .ink
+        inkCanvasView.drawingGestureRecognizer.isEnabled = enabled
+        if enabled {
+            updateInkTool()
+        }
+        guard enabled != isNativeInkEnabled else { return }
+        isNativeInkEnabled = enabled
+        webViewHandler.call(javascript: "setNativeInk({ nativeInk: \(enabled) });")
+            .observe(on: MainScheduler.instance)
+            .subscribe(onSuccess: { [weak self] result in
+                guard let self, let pointSize = result as? Double, pointSize > 0 else { return }
+                pdfPointSize = pointSize
+                updateInkTool()
+            })
+            .disposed(by: disposeBag)
+    }
+
+    /// Matches the canvas' tool to how the reader renders ink of the active color and size at the current zoom.
+    private func updateInkTool() {
+        guard #available(iOS 17.0, *), let inkCanvasView else { return }
+        let state = viewModel.state
+        let color = state.toolColors[.ink] ?? .black
+        let size = state.toolSizes[.ink] ?? 2
+        let range = PKInkingTool.InkType.monoline.validWidthRange
+        let width = min(max(size * (pdfPointSize ?? 1), range.lowerBound), range.upperBound)
+        inkCanvasView.tool = PKInkingTool(.monoline, color: color, width: width)
+    }
+
+    private func handOverInkStrokes() {
+        guard let inkCanvasView else { return }
+        let strokes = inkCanvasView.drawing.strokes
+        guard strokes.count > handedOverStrokeCount else { return }
+        let newStrokes = strokes[handedOverStrokeCount...]
+        handedOverStrokeCount = strokes.count
+
+        var calls: [String] = []
+        for stroke in newStrokes {
+            var points: [String] = []
+            for point in stroke.path.interpolatedPoints(by: .distance(2)) {
+                let location = point.location.applying(stroke.transform)
+                points.append(String(format: "%.2f,%.2f", location.x, location.y))
+            }
+            guard !points.isEmpty else { continue }
+            calls.append("addInkStroke({ points: [\(points.joined(separator: ","))] });")
+        }
+        let count = newStrokes.count
+        webViewHandler.call(javascript: calls.joined(separator: " ") + " true;")
+            .observe(on: MainScheduler.instance)
+            // The reader renders the annotation in its next frame, keep the stroke until then to avoid a flicker
+            .delay(.milliseconds(120), scheduler: MainScheduler.instance)
+            .subscribe(onSuccess: { [weak self] _ in
+                self?.removeHandedOverInkStrokes(count: count)
+            }, onFailure: { [weak self] error in
+                DDLogError("HtmlEpubDocumentViewController: can't hand over ink strokes - \(error)")
+                self?.removeHandedOverInkStrokes(count: count)
+            })
+            .disposed(by: disposeBag)
+    }
+
+    private func removeHandedOverInkStrokes(count: Int) {
+        guard let inkCanvasView else { return }
+        let strokes = inkCanvasView.drawing.strokes
+        let removed = min(count, handedOverStrokeCount, strokes.count)
+        handedOverStrokeCount -= removed
+        inkCanvasView.drawing = PKDrawing(strokes: Array(strokes.dropFirst(removed)))
     }
 
     private func applyContainerInsetsIfInitialized() {
         guard let containerInsets, isReaderInitialized else { return }
-        let javascript = "setContainerInsets({ top: \(containerInsets.top), right: \(containerInsets.trailing), bottom: \(containerInsets.bottom), left: \(containerInsets.leading) });"
+        let javascript = "setContainerInsets({ top: \(containerInsets.top), contentTop: \(contentTopInset), right: \(containerInsets.trailing), bottom: \(containerInsets.bottom), left: \(containerInsets.leading) });"
         webViewHandler.call(javascript: javascript)
             .observe(on: MainScheduler.instance)
             .subscribe(onFailure: { error in
@@ -708,6 +992,17 @@ class HtmlEpubDocumentViewController: UIViewController {
                 DDLogInfo("HtmlEpubDocumentViewController: \(params)")
                 viewModel.process(action: .saveAnnotations(params))
 
+            case "onDeleteAnnotations":
+                guard let params = data["params"] as? [String: Any], let ids = params["ids"] as? [String] else {
+                    DDLogWarn("HtmlEpubDocumentViewController: event \(event) missing params - \(message)")
+                    return
+                }
+                viewModel.process(action: .removeAnnotationsFromDocument(ids))
+
+            case "onChangeUndoHistory":
+                guard let params = data["params"] as? [String: Any] else { return }
+                viewModel.process(action: .setUndoState(canUndo: (params["canUndo"] as? Bool) ?? false, canRedo: (params["canRedo"] as? Bool) ?? false))
+
             case "onReadAloudAnnotation":
                 // Reader responded to a `setReadAloudAnnotation` request with the resulting annotation.
                 guard let params = data["params"] as? [String: Any], let requestID = params["requestID"] as? Int else {
@@ -723,6 +1018,11 @@ class HtmlEpubDocumentViewController: UIViewController {
                 }
                 
                 if params.isEmpty {
+                    return
+                }
+
+                if params["hide"] as? Bool == true {
+                    viewModel.process(action: .hideAnnotationPopover)
                     return
                 }
 
@@ -757,6 +1057,11 @@ class HtmlEpubDocumentViewController: UIViewController {
                     DDLogWarn("HtmlEpubDocumentViewController: event \(event) missing params - \(message)")
                     return
                 }
+                if isNativeInkEnabled, let scale = (params["state"] as? [String: Any])?["scale"] as? Double, scale > 0 {
+                    // The reader's scale is in CSS pixels per 1/96 in, a PDF point is 1/72 in
+                    pdfPointSize = scale * 96 / 72
+                    updateInkTool()
+                }
                 viewModel.process(action: .setViewState(params))
 
             case "onChangeViewStats":
@@ -765,6 +1070,41 @@ class HtmlEpubDocumentViewController: UIViewController {
                     return
                 }
                 viewModel.process(action: .setViewStats(stats))
+
+            case "onRequestPassword":
+                showPasswordPrompt()
+
+            case "onInitThumbnails":
+                break
+
+            case "onSetPageLabels":
+                guard let params = data["params"] as? [String: Any], let labels = params["pageLabels"] as? [String] else { return }
+                pageLabels = labels
+
+            case "onRenderAnnotationImage":
+                guard let params = data["params"] as? [String: Any], let key = params["id"] as? String else { return }
+                requestedAnnotationPreviews.remove(key)
+                guard let dataUrl = params["image"] as? String,
+                      let base64 = dataUrl.split(separator: ",", maxSplits: 1).last,
+                      let imageData = Data(base64Encoded: String(base64)),
+                      let image = UIImage(data: imageData, scale: UIScreen.main.scale)
+                else { return }
+                annotationPreviews[key] = image
+                annotationPreviewRendered.on(.next((key, image)))
+
+            case "onRenderThumbnail":
+                guard let params = data["params"] as? [String: Any],
+                      let thumbnail = params["thumbnail"] as? [String: Any],
+                      let pageIndex = thumbnail["pageIndex"] as? Int,
+                      let dataUrl = thumbnail["image"] as? String,
+                      let base64 = dataUrl.split(separator: ",", maxSplits: 1).last,
+                      let imageData = Data(base64Encoded: String(base64)),
+                      let image = UIImage(data: imageData, scale: UIScreen.main.scale)
+                else {
+                    DDLogWarn("HtmlEpubDocumentViewController: event \(event) has invalid thumbnail")
+                    return
+                }
+                thumbnailRendered.on(.next((pageIndex, image)))
 
             case "onOpenLink":
                 guard let params = data["params"] as? [String: Any], let urlString = params["url"] as? String, let url = URL(string: urlString) else {
@@ -831,9 +1171,21 @@ class HtmlEpubDocumentViewController: UIViewController {
     }
 }
 
-extension HtmlEpubDocumentViewController: ParentWithSidebarDocumentController {
-    func disableAnnotationTools() {
+extension HtmlEpubDocumentViewController {
+    override func disableAnnotationTools() {
         guard let tool = viewModel.state.activeTool else { return }
         viewModel.process(action: .toggleTool(tool))
+    }
+}
+
+extension HtmlEpubDocumentViewController: PKCanvasViewDelegate {
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        handOverInkStrokes()
+    }
+}
+
+extension HtmlEpubDocumentViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return true
     }
 }

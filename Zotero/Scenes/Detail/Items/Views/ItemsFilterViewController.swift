@@ -17,6 +17,8 @@ class ItemsFilterViewController: UIViewController {
 
     private static let downloadsHeight: CGFloat = 44
     private static let width: CGFloat = 320
+    /// Height of the tag filter when the filters are shown in a popover, which happens on a phone with a regular width (iPhone Duo).
+    private static let tagFilterPopoverHeight: CGFloat = 480
     private let tagFilterController: TagFilterViewController
     private let disposeBag: DisposeBag
 
@@ -54,6 +56,15 @@ class ItemsFilterViewController: UIViewController {
                 })
                 .disposed(by: disposeBag)
             navigationItem.rightBarButtonItem = done
+
+            if delegate?.supportsAdvancedSearch == true {
+                navigationItem.leftBarButtonItem = UIBarButtonItem(title: L10n.Items.Filters.advancedSearch, primaryAction: UIAction { [weak self] _ in
+                    let delegate = self?.delegate
+                    self?.navigationController?.presentingViewController?.dismiss(animated: true) {
+                        delegate?.advancedSearchRequested()
+                    }
+                })
+            }
         }
 
         func setupViews() {
@@ -114,18 +125,50 @@ class ItemsFilterViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
-        preferredContentSize = CGSize(width: Self.width, height: Self.downloadsHeight)
+        updatePreferredContentSize()
         if !tagFilterController.view.isHidden {
             delegate?.tagOptionsDidChange()
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        dismissIfSidebarShowsTagFilter()
+    }
+
     // MARK: - Actions
-    
+
+    /// The layout can change while this is being presented (e.g. an iPhone Duo is unfolded), when a dismissal by the presenter is ignored.
+    private func dismissIfSidebarShowsTagFilter(retries: Int = 5) {
+        guard UIDevice.current.userInterfaceIdiom == .phone,
+              let main = (presentingViewController ?? view.window?.rootViewController) as? MainViewController,
+              !main.isCollapsed && main.traitCollection.showsTagFilterInSidebar
+        else { return }
+        let container: UIViewController = navigationController ?? self
+        if !container.isBeingPresented && !container.isBeingDismissed && container.transitionCoordinator == nil {
+            container.dismiss(animated: true)
+        }
+        guard retries > 0 else { return }
+        // A dismissal during a transition is ignored, so check again
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.view.window != nil else { return }
+            self.dismissIfSidebarShowsTagFilter(retries: retries - 1)
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        DispatchQueue.main.async { [weak self] in
+            self?.dismissIfSidebarShowsTagFilter()
+        }
+    }
+
     private func showHideTagFilter() {
         let wasHidden = tagFilterController.view.isHidden
-        let isCollapsed = (presentingViewController as? MainViewController)?.isCollapsed
-        if UIDevice.current.userInterfaceIdiom == .phone || isCollapsed == true {
+        // The tag filter is shown here unless the sidebar shows it
+        let sidebarShowsTagFilter = (presentingViewController as? MainViewController)
+            .flatMap({ !$0.isCollapsed && $0.traitCollection.showsTagFilterInSidebar }) ?? (UIDevice.current.userInterfaceIdiom == .pad)
+        if !sidebarShowsTagFilter {
             tagFilterController.view.isHidden = false
             separator.isHidden = false
             containerTop.constant = 4
@@ -134,9 +177,18 @@ class ItemsFilterViewController: UIViewController {
             separator.isHidden = true
             containerTop.constant = 15
         }
+        updatePreferredContentSize()
         if wasHidden && !tagFilterController.view.isHidden {
             delegate?.tagOptionsDidChange()
         }
+    }
+
+    private func updatePreferredContentSize() {
+        // A popover is only as tall as this, so the tag filter needs its own room or it's cut off
+        let tagFilterHeight = tagFilterController.view.isHidden ? 0 : Self.tagFilterPopoverHeight
+        let size = CGSize(width: Self.width, height: Self.downloadsHeight + tagFilterHeight)
+        guard preferredContentSize != size else { return }
+        preferredContentSize = size
     }
 }
 
@@ -146,6 +198,7 @@ extension ItemsFilterViewController: UIAdaptivePresentationControllerDelegate {
         willPresentWithAdaptiveStyle style: UIModalPresentationStyle,
         transitionCoordinator: UIViewControllerTransitionCoordinator?
     ) {
+        dismissIfSidebarShowsTagFilter()
         if let transitionCoordinator {
             transitionCoordinator.animate { _ in
                 self.showHideTagFilter()

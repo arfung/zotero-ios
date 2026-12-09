@@ -56,11 +56,17 @@ final class Defaults {
     @UserDefault(key: "ShareExtensionIncludeAttachment", defaultValue: true)
     var shareExtensionIncludeAttachment: Bool
 
+    @UserDefault(key: "ShareExtensionSaveSnapshot", defaultValue: true)
+    var shareExtensionSaveSnapshot: Bool
+
     @UserDefault(key: "ShowSubcollectionItems", defaultValue: false, defaults: .standard, didChangeNotificationName: .showSubcollectionItemsChanged)
     var showSubcollectionItems: Bool
 
     @UserDefault(key: "ShowCollectionItemCounts", defaultValue: true, defaults: .standard)
     var showCollectionItemCounts: Bool
+
+    @UserDefault(key: "AutoRecognizeFiles", defaultValue: true, defaults: .standard)
+    var autoRecognizeFiles: Bool
 
     @UserDefault(key: "OpenLinksInExternalBrowser", defaultValue: false, defaults: .standard)
     var openLinksInExternalBrowser: Bool
@@ -256,6 +262,7 @@ final class Defaults {
         sessionId = nil
         shareExtensionIncludeTags = true
         shareExtensionIncludeAttachment = true
+        shareExtensionSaveSnapshot = true
         selectedLibraryId = .custom(.myLibrary)
         selectedCollectionId = .custom(.all)
         webDavUrl = nil

@@ -18,6 +18,13 @@ protocol ItemsToolbarControllerDelegate: UITraitEnvironment {
     func showDocumentWorkerRecorder(button: UIBarButtonItem)
     func sortTypeChanged(_ sortType: ItemsSortType)
     func downloadsFilterChanged(enabled: Bool)
+    func showAdvancedSearch()
+    func clearAdvancedSearch()
+}
+
+extension ItemsToolbarControllerDelegate {
+    func showAdvancedSearch() {}
+    func clearAdvancedSearch() {}
 }
 
 final class ItemsToolbarController {
@@ -48,14 +55,17 @@ final class ItemsToolbarController {
     }
 
     private unowned let viewController: UIViewController
-    private let editingActions: [ItemAction]
+    let editingActions: [ItemAction]
     private let disposeBag: DisposeBag
 
     private weak var delegate: ItemsToolbarControllerDelegate?
+    /// The trash has no advanced search.
+    private let supportsAdvancedSearch: Bool
 
     init(viewController: UIViewController, data: Data, collection: Collection, library: Library, delegate: ItemsToolbarControllerDelegate) {
         self.viewController = viewController
         self.delegate = delegate
+        supportsAdvancedSearch = !collection.identifier.isTrash
         editingActions = createEditingActions(collection: collection, library: library)
         disposeBag = DisposeBag()
 
@@ -85,22 +95,64 @@ final class ItemsToolbarController {
     }
 
     private var isCompact: Bool {
-        delegate?.traitCollection.horizontalSizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone
+        guard let traitCollection = delegate?.traitCollection else { return UIDevice.current.userInterfaceIdiom == .phone }
+        return traitCollection.horizontalSizeClass == .compact || (UIDevice.current.userInterfaceIdiom == .phone && !traitCollection.showsTagFilterInSidebar)
     }
 
+    /// With Liquid Glass on an iPad the filter and sort buttons are at the leading side of the navigation bar, where they get its scroll edge
+    /// effect, and the toolbar is only shown while there's something else to show in it.
+    private var usesTopBar: Bool {
+        guard #available(iOS 26.0, *) else { return false }
+        return UIDevice.current.userInterfaceIdiom == .pad && !isCompact
+    }
+    private var itemsInTopBar = false
+    private var isEditing = false
+
     func willAppear() {
-        viewController.navigationController?.setToolbarHidden(false, animated: false)
+        updateToolbarVisibility()
+    }
+
+    private func updateToolbarVisibility() {
+        var isHidden = false
+        if itemsInTopBar && !isEditing {
+            isHidden = viewController.toolbarItems?.first(where: { $0.tag == ToolbarItem.title.tag })?.isHidden ?? true
+        }
+        guard let navigationController = viewController.navigationController, navigationController.isToolbarHidden != isHidden else { return }
+        navigationController.setToolbarHidden(isHidden, animated: false)
+    }
+
+    private func normalItem(_ type: ToolbarItem) -> UIBarButtonItem? {
+        return viewController.toolbarItems?.first(where: { $0.tag == type.tag }) ?? viewController.navigationItem.leftBarButtonItems?.first(where: { $0.tag == type.tag })
     }
 
     // MARK: - Actions
 
     func createToolbarItems(data: Data) {
+        isEditing = data.isEditing
         if data.isEditing {
+            if itemsInTopBar {
+                viewController.navigationItem.leftBarButtonItems = nil
+                itemsInTopBar = false
+            }
             viewController.toolbarItems = createEditingToolbarItems(from: editingActions)
             updateEditingToolbarItems(for: data.selectedItems)
+            updateToolbarVisibility()
         } else {
             let filters = sizeClassSpecificFilters(from: data.filters)
-            viewController.toolbarItems = createNormalToolbarItems(for: filters)
+            let items = createNormalToolbarItems(for: filters)
+            if usesTopBar {
+                let topBarTags = [ToolbarItem.filter.tag, ToolbarItem.documentWorkerRecorder.tag, ToolbarItem.sort.tag]
+                viewController.navigationItem.leftItemsSupplementBackButton = true
+                viewController.navigationItem.leftBarButtonItems = items.filter({ topBarTags.contains($0.tag) })
+                viewController.toolbarItems = [.flexibleSpace()] + items.filter({ $0.tag == ToolbarItem.title.tag }) + [.flexibleSpace()]
+                itemsInTopBar = true
+            } else {
+                if itemsInTopBar {
+                    viewController.navigationItem.leftBarButtonItems = nil
+                    itemsInTopBar = false
+                }
+                viewController.toolbarItems = items
+            }
             updateNormalToolbarItems(
                 for: filters,
                 sortType: data.sortType,
@@ -181,7 +233,7 @@ final class ItemsToolbarController {
                 filterButton.primaryAction = createFilterPrimaryAction(image: filterImage)
             } else {
                 let downloadsFilterEnabled = data.filters.contains(where: { $0.isDownloadedFilesFilter })
-                filterButton.menu = createFilterMenu(downloadsFilterEnabled: downloadsFilterEnabled)
+                filterButton.menu = createFilterMenu(downloadsFilterEnabled: downloadsFilterEnabled, advancedSearchEnabled: data.filters.contains(where: { $0.isAdvancedSearch }))
             }
             filterButton.tag = ToolbarItem.filter.tag
             filterButton.accessibilityLabel = L10n.Accessibility.Items.filterItems
@@ -245,6 +297,11 @@ final class ItemsToolbarController {
     }
 
     func reloadToolbarItems(for data: Data) {
+        if !data.isEditing && usesTopBar != itemsInTopBar {
+            // The layout changed (e.g. an iPad's window became narrow), so the buttons move to the other bar
+            createToolbarItems(data: data)
+            return
+        }
         if data.isEditing {
             updateEditingToolbarItems(for: data.selectedItems)
         } else {
@@ -263,7 +320,7 @@ final class ItemsToolbarController {
         // There is different functionality based on horizontal size class. iPhone and compact iPad show tag filters in filter popup in items screen while iPad shows tag filters in master controller.
         // So filter icon and description should always show up on iPhone and compact iPad, while it should not show up on regular iPad for tag filters.
         // Therefore we ignore `.tag` filter on iPhone and compact iPad, and keep it on regular iPad.
-        if delegate?.traitCollection.horizontalSizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone {
+        if isCompact {
             return filters
         }
         return filters.filter({
@@ -271,17 +328,31 @@ final class ItemsToolbarController {
             case .tags:
                 return false
                 
-            case .downloadedFiles:
+            case .downloadedFiles, .advancedSearch:
                 return true
             }
         })
     }
 
-    private func createFilterMenu(downloadsFilterEnabled: Bool) -> UIMenu {
+    private func createFilterMenu(downloadsFilterEnabled: Bool, advancedSearchEnabled: Bool) -> UIMenu {
         let downloadsAction = UIAction(title: L10n.Items.Filters.downloads, image: UIImage(systemName: "arrow.down.circle"), state: downloadsFilterEnabled ? .on : .off) { [weak self] _ in
             self?.delegate?.downloadsFilterChanged(enabled: !downloadsFilterEnabled)
         }
-        return UIMenu(title: L10n.Items.Filters.title, children: [downloadsAction])
+        var children: [UIMenuElement] = [downloadsAction]
+        if supportsAdvancedSearch {
+            var searchActions: [UIMenuElement] = [
+                UIAction(title: L10n.Items.Filters.advancedSearch, image: UIImage(systemName: "text.magnifyingglass"), state: advancedSearchEnabled ? .on : .off) { [weak self] _ in
+                    self?.delegate?.showAdvancedSearch()
+                }
+            ]
+            if advancedSearchEnabled {
+                searchActions.append(UIAction(title: L10n.Items.Filters.clearAdvancedSearch, image: UIImage(systemName: "xmark.circle")) { [weak self] _ in
+                    self?.delegate?.clearAdvancedSearch()
+                })
+            }
+            children.append(UIMenu(title: "", options: .displayInline, children: searchActions))
+        }
+        return UIMenu(title: L10n.Items.Filters.title, children: children)
     }
 
     private func createFilterPrimaryAction(image: UIImage?) -> UIAction {
@@ -340,11 +411,11 @@ final class ItemsToolbarController {
         identifierLookupBatchData: ItemsState.IdentifierLookupBatchData,
         itemCount: Int
     ) {
-        if let item = viewController.toolbarItems?.first(where: { $0.tag == ToolbarItem.sort.tag }) {
+        if let item = normalItem(.sort) {
             item.menu = createSortMenu(for: sortType)
         }
 
-        if let item = viewController.toolbarItems?.first(where: { $0.tag == ToolbarItem.filter.tag }) {
+        if let item = normalItem(.filter) {
             let filterImageName = filters.isEmpty ? "line.horizontal.3.decrease.circle" : "line.horizontal.3.decrease.circle.fill"
             let filterImage = UIImage(systemName: filterImageName)
             item.image = filterImage
@@ -354,7 +425,7 @@ final class ItemsToolbarController {
             } else {
                 item.primaryAction = nil
                 let downloadsFilterEnabled = filters.contains(where: { $0.isDownloadedFilesFilter })
-                item.menu = createFilterMenu(downloadsFilterEnabled: downloadsFilterEnabled)
+                item.menu = createFilterMenu(downloadsFilterEnabled: downloadsFilterEnabled, advancedSearchEnabled: filters.contains(where: { $0.isAdvancedSearch }))
             }
         }
 
@@ -410,6 +481,9 @@ final class ItemsToolbarController {
             }
 
             stackView.sizeToFit()
+            // Without a filter description or progress there's nothing to show, and the item would be drawn as an empty bar
+            item.isHidden = stackView.arrangedSubviews.allSatisfy({ $0.isHidden })
         }
+        updateToolbarVisibility()
     }
 }

@@ -24,9 +24,11 @@ class TagFilterViewController: UIViewController {
     private weak var optionsButton: UIButton!
     weak var delegate: FiltersDelegate?
     private var searchBarScrollEnabled: Bool
+    /// Height of the search bar, which differs between system versions.
+    private var searchBarHeight: CGFloat = TagFilterViewController.defaultSearchBarHeight
 
     private static let cellId = "TagFilterCell"
-    private static let searchBarHeight: CGFloat = 56
+    private static let defaultSearchBarHeight: CGFloat = 56
     private static let searchBarTopOffset: CGFloat = -10
     private static let searchBarBottomOffset: CGFloat = -8
     private let viewModel: ViewModel<TagFilterActionHandler>
@@ -49,6 +51,8 @@ class TagFilterViewController: UIViewController {
         super.viewDidLoad()
 
         view.backgroundColor = .systemBackground
+        // The search bar slides out above the top edge when tags are scrolled. It must not cover whatever is above this view.
+        view.clipsToBounds = true
         setupViews()
 
         viewModel.stateObservable
@@ -65,6 +69,10 @@ class TagFilterViewController: UIViewController {
             searchBar.backgroundImage = UIImage()
             searchBar.delegate = self
             self.searchBar = searchBar
+            let intrinsicHeight = searchBar.intrinsicContentSize.height
+            if intrinsicHeight > 0 {
+                searchBarHeight = intrinsicHeight
+            }
 
             searchBar.rx.text.observe(on: MainScheduler.instance)
                 .skip(1)
@@ -93,7 +101,7 @@ class TagFilterViewController: UIViewController {
                 maxWidth: view.frame.width,
                 minimumInteritemSpacing: 8,
                 minimumLineSpacing: 8,
-                sectionInset: UIEdgeInsets(top: (Self.searchBarHeight + Self.searchBarTopOffset + Self.searchBarBottomOffset), left: 10, bottom: 8, right: 10)
+                sectionInset: UIEdgeInsets(top: (searchBarHeight + Self.searchBarTopOffset + Self.searchBarBottomOffset), left: 10, bottom: 8, right: 10)
             )
             let collectionView = UICollectionView(frame: CGRect(), collectionViewLayout: layout)
             collectionView.translatesAutoresizingMaskIntoConstraints = false
@@ -129,7 +137,7 @@ class TagFilterViewController: UIViewController {
 
     override func viewIsAppearing(_ animated: Bool) {
         guard context == .masterBottomSheet else { return }
-        let height = Self.searchBarHeight + Self.searchBarTopOffset
+        let height = searchBarHeight + Self.searchBarTopOffset
         collectionView.setContentOffset(CGPoint(x: 0, y: height), animated: false)
     }
 
@@ -195,7 +203,7 @@ class TagFilterViewController: UIViewController {
     }
 
     private func snapSearchBarToAppropriatePosition(scrollView: UIScrollView) {
-        let height = Self.searchBarHeight + Self.searchBarTopOffset
+        let height = searchBarHeight + Self.searchBarTopOffset
         guard scrollView.contentOffset.y > 0 && scrollView.contentOffset.y < height else { return }
         let offset = scrollView.contentOffset.y > (height / 2) ? CGPoint(x: 0, y: height) : CGPoint()
         collectionView.setContentOffset(offset, animated: true)

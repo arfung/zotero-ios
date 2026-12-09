@@ -18,6 +18,9 @@ protocol FiltersDelegate: AnyObject {
     func downloadsFilterDidChange(enabled: Bool)
     func tagSelectionDidChange(selected: Set<String>)
     func tagOptionsDidChange()
+    /// Whether the items can be filtered with an advanced search.
+    var supportsAdvancedSearch: Bool { get }
+    func advancedSearchRequested()
 }
 
 final class ItemsFilterCoordinator: NSObject, Coordinator {
@@ -46,7 +49,12 @@ final class ItemsFilterCoordinator: NSObject, Coordinator {
 
         super.init()
 
-        navigationController.dismissHandler = { [weak self] in
+        // The popup's tag filter takes over from the one in the sidebar while it's shown, the sidebar's gets the items' changes again afterwards
+        let previousTagFilterDelegate = filtersDelegate.tagFilterDelegate
+        navigationController.dismissHandler = { [weak self, weak filtersDelegate, weak previousTagFilterDelegate] in
+            if let previousTagFilterDelegate {
+                filtersDelegate?.tagFilterDelegate = previousTagFilterDelegate
+            }
             guard let self = self else { return }
             self.parentCoordinator?.childDidFinish(self)
         }

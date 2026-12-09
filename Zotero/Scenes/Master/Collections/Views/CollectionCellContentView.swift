@@ -15,6 +15,8 @@ final class CollectionCellContentView: UIView {
     @IBOutlet private weak var badgeLabel: UILabel!
     @IBOutlet private weak var chevronButton: UIButton!
     @IBOutlet private weak var leftConstraint: NSLayoutConstraint!
+    /// Space kept at both ends of the row. Fixed, because the layout margins of the cell differ between system versions.
+    private static let horizontalInset: CGFloat = 8
     @IBOutlet private weak var separatorHeight: NSLayoutConstraint!
     // These 2 need to be strong because they are being activated/deactivated
     @IBOutlet private var contentToRightConstraint: NSLayoutConstraint!
@@ -64,7 +66,7 @@ final class CollectionCellContentView: UIView {
 
     func set(collection: Collection, hasChildren: Bool, isCollapsed: Bool, accessories: CollectionCell.Accessories, toggleCollapsed: (() -> Void)?) {
         toggleCollapsedAction = toggleCollapsed
-        leftConstraint.constant = (accessories.contains(.chevron) || accessories.contains(.chevronSpace)) ? 32 : 8
+        leftConstraint.constant = Self.horizontalInset + ((accessories.contains(.chevron) || accessories.contains(.chevronSpace)) ? 32 : 8)
 
         setup(with: collection)
         updateBadgeView(for: accessories.contains(.badge) ? collection.itemCount : 0)
@@ -74,7 +76,7 @@ final class CollectionCellContentView: UIView {
 
     func set(libraryName: String, isCollapsed: Bool, accessories: CollectionCell.Accessories, toggleCollapsed: (() -> Void)?) {
         toggleCollapsedAction = toggleCollapsed
-        leftConstraint.constant = (accessories.contains(.chevron) || accessories.contains(.chevronSpace)) ? 32 : 8
+        leftConstraint.constant = Self.horizontalInset + ((accessories.contains(.chevron) || accessories.contains(.chevronSpace)) ? 32 : 8)
 
         iconImage.image = Asset.Images.Cells.library.image.withRenderingMode(.alwaysTemplate)
         titleLabel.text = libraryName
@@ -117,7 +119,7 @@ final class CollectionCellContentView: UIView {
 
         imageView.centerYAnchor.constraint(equalTo: badgeContainer.centerYAnchor).isActive = true
         carPlayToBadgeConstraint = badgeContainer.leadingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: 8)
-        carPlayToRightConstraint = layoutMarginsGuide.trailingAnchor.constraint(equalTo: imageView.trailingAnchor)
+        carPlayToRightConstraint = trailingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: Self.horizontalInset)
         if let content = titleLabel.superview {
             contentToCarPlayConstraint = imageView.leadingAnchor.constraint(greaterThanOrEqualTo: content.trailingAnchor, constant: 16)
         } else {

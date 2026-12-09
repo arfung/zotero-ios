@@ -33,12 +33,22 @@ protocol DetailCitationCoordinatorDelegate: DetailMissingStyleErrorDelegate {
 
 protocol DetailCopyBibliographyCoordinatorDelegate: DetailMissingStyleErrorDelegate { }
 
+/// Ways of adding an item to the items list.
+enum ItemsAddAction {
+    case lookup
+    case barcode
+    case manual
+    case note
+    case file
+}
+
 protocol DetailItemsCoordinatorDelegate: AnyObject {
     var displayTitle: String { get }
     func showCollectionsPicker(in library: Library, cancelled: @escaping () -> Void, completed: @escaping (Set<String>) -> Void)
     func showItemDetail(for type: ItemDetailState.DetailType, libraryId: LibraryIdentifier, scrolledToKey childKey: String?, animated: Bool)
     func showAttachmentError(_ error: Error)
     func showAddActions(viewModel: ViewModel<ItemsActionHandler>, button: UIBarButtonItem)
+    func perform(addAction: ItemsAddAction, viewModel: ViewModel<ItemsActionHandler>)
     func show(url: URL)
     func show(doi: String)
     func showDeletionQuestion(count: Int, confirmAction: @escaping () -> Void, cancelAction: @escaping () -> Void)
@@ -51,6 +61,7 @@ protocol DetailItemsCoordinatorDelegate: AnyObject {
     func showFilters(filters: [ItemsFilter], filtersDelegate: BaseItemsViewController, button: UIBarButtonItem)
     func dismissFilters()
     func showLookup()
+    func showAdvancedSearch(search: AdvancedSearch?, library: Library, collection: Collection, apply: @escaping (AdvancedSearch?) -> Void)
 }
 
 protocol DetailItemDetailCoordinatorDelegate: AnyObject {
@@ -340,6 +351,20 @@ final class DetailCoordinator: Coordinator {
         preselectedAnnotationKey: String? = nil,
         previewRects: [CGRect]? = nil
     ) -> NavigationViewController {
+        // The PDFKit reader is shown by the same reader as PDF.js, its gate includes this one
+        if FeatureGates.enabled.contains(.pdfjsReader) {
+            return createHtmlEpubController(
+                key: key,
+                parentKey: parentKey,
+                libraryId: libraryId,
+                url: url,
+                readerURL: nil,
+                preselectedAnnotationKey: preselectedAnnotationKey,
+                initialPageIndex: page,
+                initialPreviewRects: previewRects
+            )
+        }
+
         let navigationController = NavigationViewController()
         navigationController.modalPresentationStyle = .fullScreen
 
@@ -368,6 +393,8 @@ final class DetailCoordinator: Coordinator {
         url: URL,
         readerURL: URL?,
         preselectedAnnotationKey: String? = nil,
+        initialPageIndex: Int? = nil,
+        initialPreviewRects: [CGRect]? = nil,
         kind: HtmlEpubReaderState.Kind = .document,
         pageRegionRenderer: PDFPageRegionRenderer? = nil,
         sourceContext: ReadingModeSourceContext? = nil
@@ -381,6 +408,8 @@ final class DetailCoordinator: Coordinator {
             url: url,
             readerURL: readerURL,
             preselectedAnnotationKey: preselectedAnnotationKey,
+            initialPageIndex: initialPageIndex,
+            initialPreviewRects: initialPreviewRects,
             kind: kind,
             pageRegionRenderer: pageRegionRenderer,
             sourceContext: sourceContext,
@@ -456,16 +485,36 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         let controller = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
         controller.popoverPresentationController?.sourceItem = button
 
-        controller.addAction(UIAlertAction(title: L10n.Items.lookup, style: .default, handler: { [weak self] _ in
-            self?.showLookup(startWith: .manual(restoreLookupState: false))
-        }))
+        var actions: [(String, ItemsAddAction)] = [
+            (L10n.Items.lookup, .lookup),
+            (L10n.Items.barcode, .barcode),
+            (L10n.Items.new, .manual),
+            (L10n.Items.newNote, .note)
+        ]
+        if viewModel.state.library.filesEditable {
+            actions.append((L10n.Items.newFile, .file))
+        }
+        for (title, action) in actions {
+            controller.addAction(UIAlertAction(title: title, style: .default, handler: { [weak self, weak viewModel] _ in
+                guard let self, let viewModel else { return }
+                perform(addAction: action, viewModel: viewModel)
+            }))
+        }
 
-        controller.addAction(UIAlertAction(title: L10n.Items.barcode, style: .default, handler: { [weak self] _ in
-            self?.showLookup(startWith: .scanner)
-        }))
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel, handler: nil))
 
-        controller.addAction(UIAlertAction(title: L10n.Items.new, style: .default, handler: { [weak self, weak viewModel] _ in
-            guard let self, let viewModel else { return }
+        self.navigationController?.present(controller, animated: true, completion: nil)
+    }
+
+    func perform(addAction: ItemsAddAction, viewModel: ViewModel<ItemsActionHandler>) {
+        switch addAction {
+        case .lookup:
+            showLookup(startWith: .manual(restoreLookupState: false))
+
+        case .barcode:
+            showLookup(startWith: .scanner)
+
+        case .manual:
             let collectionsSource: ItemDetailState.DetailType.CollectionsSource?
             switch viewModel.state.collection.identifier {
             case .collection(let key):
@@ -474,27 +523,19 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
             case .search, .custom:
                 collectionsSource = nil
             }
-            showTypePicker(selected: "") { [weak self] type in
-                self?.showItemDetail(for: .creation(type: type, child: nil, collectionsSource: collectionsSource), libraryId: viewModel.state.library.identifier, scrolledToKey: nil, animated: true)
+            showTypePicker(selected: "") { [weak self, weak viewModel] type in
+                guard let self, let viewModel else { return }
+                showItemDetail(for: .creation(type: type, child: nil, collectionsSource: collectionsSource), libraryId: viewModel.state.library.identifier, scrolledToKey: nil, animated: true)
             }
-        }))
 
-        controller.addAction(UIAlertAction(title: L10n.Items.newNote, style: .default, handler: { [weak self, weak viewModel] _ in
-            guard let self, let viewModel else { return }
+        case .note:
             showNote(library: viewModel.state.library, kind: .standaloneCreation(collection: viewModel.state.collection), saveCallback: nil)
-        }))
 
-        if viewModel.state.library.filesEditable {
-            controller.addAction(UIAlertAction(title: L10n.Items.newFile, style: .default, handler: { [weak self, weak viewModel] _ in
-                self?.showAttachmentPicker(save: { urls in
-                    viewModel?.process(action: .addAttachments(urls))
-                })
-            }))
+        case .file:
+            showAttachmentPicker(save: { [weak viewModel] urls in
+                viewModel?.process(action: .addAttachments(urls))
+            })
         }
-
-        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel, handler: nil))
-
-        self.navigationController?.present(controller, animated: true, completion: nil)
     }
 
     func createNoteController(
@@ -704,8 +745,14 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         DDLogInfo("DetailCoordinator: show item filters")
 
         let navigationController = NavigationViewController()
-        navigationController.modalPresentationStyle = .popover
-        navigationController.popoverPresentationController?.sourceItem = button
+        if self.navigationController?.traitCollection.horizontalSizeClass == .compact {
+            // A popover would be shown as a sheet too, but changing it to a popover while it's being presented (e.g. when an iPhone Duo is unfolded)
+            // leaves it on screen without a presenter
+            navigationController.modalPresentationStyle = .pageSheet
+        } else {
+            navigationController.modalPresentationStyle = .popover
+            navigationController.popoverPresentationController?.sourceItem = button
+        }
 
         let coordinator = ItemsFilterCoordinator(
             filters: filters,
@@ -722,8 +769,12 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
     }
 
     func dismissFilters() {
-        guard let coordinator = childCoordinators.first(where: { $0 is ItemsFilterCoordinator }) as? ItemsFilterCoordinator else { return }
-        coordinator.navigationController?.dismiss(animated: true)
+        guard let coordinator = childCoordinators.first(where: { $0 is ItemsFilterCoordinator }) as? ItemsFilterCoordinator,
+              let navigationController = coordinator.navigationController
+        else { return }
+        // A dismissal while it's still being presented leaves it on screen, it dismisses itself when it has appeared
+        guard !navigationController.isBeingPresented && navigationController.transitionCoordinator == nil else { return }
+        navigationController.dismiss(animated: true)
     }
 
     func show(error: ItemsError) {
@@ -780,6 +831,77 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
     
     func showLookup() {
         showLookup(startWith: .manual(restoreLookupState: true))
+    }
+
+    func showAdvancedSearch(search: AdvancedSearch?, library: Library, collection: Collection, apply: @escaping (AdvancedSearch?) -> Void) {
+        guard let dbStorage = controllers.userControllers?.dbStorage, let navigationController else { return }
+        DDLogInfo("DetailCoordinator: show advanced search")
+
+        let options: ReadAdvancedSearchOptionsDbRequest.Response
+        do {
+            options = try dbStorage.perform(request: ReadAdvancedSearchOptionsDbRequest(libraryId: library.identifier), on: .main)
+        } catch let error {
+            DDLogError("DetailCoordinator: can't read advanced search options - \(error)")
+            return
+        }
+
+        // As on desktop, a search can be saved in the library or in a collection or saved search, which then limits it
+        let canSave: Bool
+        switch collection.identifier {
+        case .collection, .search, .custom(.all):
+            canSave = library.metadataEditable
+
+        case .custom:
+            canSave = false
+        }
+        let untitled = L10n.AdvancedSearch.untitled
+        var defaultSaveName = untitled
+        var number = 2
+        while options.savedSearchNames.contains(defaultSaveName) {
+            defaultSaveName = "\(untitled) \(number)"
+            number += 1
+        }
+
+        let model = AdvancedSearchModel(
+            search: search,
+            canSave: canSave,
+            defaultSaveName: defaultSaveName,
+            schemaController: controllers.schemaController,
+            collections: options.collections,
+            savedSearches: options.savedSearches,
+            users: options.users
+        )
+        let controller = UINavigationController(rootViewController: UIHostingController(rootView: AdvancedSearchView(model: model)))
+        controller.modalPresentationStyle = .formSheet
+        controller.isModalInPresentation = true
+
+        model.onCancel = { [weak controller] in
+            controller?.dismiss(animated: true)
+        }
+        model.onClear = {
+            apply(nil)
+        }
+        model.onSearch = { [weak controller] search in
+            apply(search)
+            controller?.dismiss(animated: true)
+        }
+        model.onSave = { [weak controller] name, search in
+            let saved = search.scoped(to: collection.identifier, includeSubcollections: Defaults.shared.showSubcollectionItems)
+            let request = CreateSearchDbRequest(key: KeyGenerator.newKey, name: name, conditions: saved.conditions, libraryId: library.identifier)
+            do {
+                try dbStorage.perform(request: request, on: .main)
+            } catch let error {
+                DDLogError("DetailCoordinator: can't save search - \(error)")
+                let alert = UIAlertController(title: L10n.error, message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: L10n.ok, style: .cancel))
+                controller?.present(alert, animated: true)
+                return
+            }
+            apply(search)
+            controller?.dismiss(animated: true)
+        }
+
+        navigationController.present(controller, animated: true)
     }
 }
 

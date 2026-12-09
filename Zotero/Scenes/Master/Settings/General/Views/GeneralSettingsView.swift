@@ -31,6 +31,12 @@ struct GeneralSettingsView: View {
                 value: viewModel.binding(keyPath: \.openLinksInExternalBrowser, action: { .setOpenLinksInExternalBrowser($0) })
             )
 
+            SettingsToggleRow(
+                title: L10n.Settings.General.autoRecognizeFiles,
+                subtitle: nil,
+                value: viewModel.binding(keyPath: \.autoRecognizeFiles, action: { .setAutoRecognizeFiles($0) })
+            )
+
             Picker(L10n.Settings.General.autoemptyTitle, selection: viewModel.binding(get: \.autoEmptyTrashThreshold, action: { .setAutoEmptyTrashThreshold($0) })) {
                 Text(L10n.Settings.General.afterXDays(1)).tag(1)
                 Text(L10n.Settings.General.afterXDays(7)).tag(7)

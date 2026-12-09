@@ -194,6 +194,25 @@ final class TrashViewController: BaseItemsViewController {
         }
     }
 
+    // MARK: - Menu bar
+
+    override func contextMenuActions(at row: Int) -> [ItemAction] {
+        return dataSource.createContextMenuActions(at: row)
+    }
+
+    override func perform(itemAction: ItemAction.Kind) {
+        process(action: itemAction, for: viewModel.state.selectedItems, button: nil, contextualActionCompletion: nil)
+    }
+
+    override func selectAllItems() {
+        if !viewModel.state.isEditing {
+            viewModel.process(action: .startEditing)
+        }
+        if viewModel.state.selectedItems.count != dataSource.count {
+            viewModel.process(action: .toggleSelectionState)
+        }
+    }
+
     override func process(barButtonItemAction: BaseItemsViewController.RightBarButtonItem, sender: UIBarButtonItem) {
         switch barButtonItemAction {
         case .add:
@@ -372,5 +391,29 @@ extension TrashViewController: DetailCoordinatorAttachmentProvider {
         guard let accessory = viewModel.state.itemDataCache[TrashKey(type: .item, key: parentKey ?? key)]?.accessory, let attachment = accessory.attachment, let handler else { return nil }
         let sourceItem = handler.sourceItemForCell(for: (parentKey ?? key))
         return (attachment, sourceItem)
+    }
+}
+
+// MARK: - Menu bar
+
+extension TrashViewController {
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action {
+        case #selector(zoteroEmptyTrash(_:)):
+            return viewModel.state.library.metadataEditable && toolbarData.itemCount != 0
+
+        default:
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    @objc func zoteroEmptyTrash(_ sender: Any?) {
+        coordinatorDelegate?.showDeletionQuestion(
+            count: dataSource.count,
+            confirmAction: { [weak self] in
+                self?.viewModel.process(action: .emptyTrash)
+            },
+            cancelAction: {}
+        )
     }
 }

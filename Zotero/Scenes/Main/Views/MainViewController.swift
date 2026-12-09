@@ -115,6 +115,26 @@ final class MainViewController: UISplitViewController {
         set(userActivity: .mainActivity().set(title: detailCoordinator.displayTitle))
     }
 
+    /// Where the system offers a vertical bar at the side (iPhone Duo), it's used on the narrow outer screen, where it leaves more rows for the
+    /// items. On the wide inner screen the bar items and the status bar stay at the top, so that the two columns look the same in every
+    /// orientation.
+    @available(iOS 27.1, *)
+    override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
+        return traitCollection.horizontalSizeClass == .compact ? .automatic : .disabled
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard #available(iOS 27.1, *), traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass else { return }
+        setNeedsUpdateOfVerticalBarConfiguration()
+    }
+
+    /// The split view decides for all its columns, so that the bars don't move as the user navigates.
+    @available(iOS 27.1, *)
+    override var childForPreferredVerticalBarBehavior: UIViewController? {
+        return nil
+    }
+
     func getDetailCoordinator(for libraryId: LibraryIdentifier?, and collectionId: CollectionIdentifier?, completion: @escaping (DetailCoordinator) -> Void) {
         if let detailCoordinator, libraryId == nil || libraryId == detailCoordinator.libraryId, collectionId == nil || collectionId == detailCoordinator.collection.identifier {
             completion(detailCoordinator)
@@ -196,5 +216,95 @@ extension MainViewController: AppOnboardingCoordinatorDelegate {
 
     func presentAlert(_ controller: UIAlertController) {
         (presentedViewController ?? self).present(controller, animated: true)
+    }
+}
+
+// MARK: - Menu bar
+
+extension MainViewController: MainMenuActions {
+    private var frontController: UIViewController {
+        var controller: UIViewController = self
+        while let presented = controller.presentedViewController, !presented.isBeingDismissed {
+            controller = presented
+        }
+        return controller
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action {
+        case #selector(zoteroShowSettings(_:)):
+            // Settings are open already.
+            return !(frontController is ContainerViewController)
+
+        case #selector(zoteroSync(_:)), #selector(zoteroShowLibrary(_:)):
+            return controllers.userControllers != nil
+
+        case #selector(zoteroCancelDebugLogging(_:)):
+            return controllers.debugLogging.isEnabled
+
+        case #selector(toggleSidebar(_:)):
+            // Not behind a presented screen, e.g. the reader, which has its own sidebar.
+            return !isCollapsed && presentedViewController == nil
+
+        default:
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        switch command.action {
+        case #selector(zoteroToggleDebugLogging(_:)):
+            command.title = controllers.debugLogging.isEnabled ? L10n.Settings.stopLogging : L10n.Settings.startLogging
+
+        case #selector(zoteroShowLibrary(_:)):
+            command.state = MainMenu.libraryIdentifier(from: command) == masterCoordinator?.visibleLibraryId ? .on : .off
+
+        case #selector(toggleSidebar(_:)):
+            command.title = displayMode == .secondaryOnly ? L10n.Menu.View.showSidebar : L10n.Menu.View.hideSidebar
+
+        default:
+            break
+        }
+    }
+
+    @objc func zoteroShowSettings(_ sender: Any?) {
+        masterCoordinator?.showSettings()
+    }
+
+    /// Shows or hides the collections. This split view controller isn't column-style, so it doesn't do it itself.
+    override func toggleSidebar(_ sender: Any?) {
+        let mode: UISplitViewController.DisplayMode = displayMode == .secondaryOnly ? .oneBesideSecondary : .secondaryOnly
+        UIView.animate(withDuration: 0.25) {
+            self.preferredDisplayMode = mode
+        }
+    }
+
+    @objc func zoteroShowAbout(_ sender: Any?) {
+        frontController.present(SFSafariViewController(url: URL(string: "https://www.zotero.org/?app=1")!), animated: true)
+    }
+
+    @objc func zoteroSync(_ sender: Any?) {
+        controllers.userControllers?.syncScheduler.request(sync: .ignoreIndividualDelays, libraries: .all)
+    }
+
+    @objc func zoteroToggleDebugLogging(_ sender: Any?) {
+        if controllers.debugLogging.isEnabled {
+            controllers.debugLogging.stop()
+        } else {
+            controllers.debugLogging.start(type: .immediate)
+        }
+    }
+
+    @objc func zoteroCancelDebugLogging(_ sender: Any?) {
+        controllers.debugLogging.cancel()
+    }
+
+    @objc func zoteroShowLibrary(_ sender: Any?) {
+        guard let libraryId = MainMenu.libraryIdentifier(from: sender) else { return }
+        if presentedViewController != nil {
+            dismiss(animated: true)
+        }
+        masterCoordinator?.showCollections(for: libraryId, preselectedCollection: .custom(.all), animated: true)
     }
 }

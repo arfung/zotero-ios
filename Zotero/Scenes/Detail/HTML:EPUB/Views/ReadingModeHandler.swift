@@ -40,7 +40,7 @@ final class ReadingModeHandler {
     /// Password of an encrypted source document, needed to extract its text.
     private let password: String?
     private unowned let documentWorkerController: DocumentWorkerController
-    private weak var documentController: HtmlEpubDocumentViewController?
+    private weak var documentController: ReaderDocumentViewController?
 
     private weak var buttonRef: CheckboxButton?
     private weak var progressViewRef: CircularProgressView?
@@ -66,7 +66,7 @@ final class ReadingModeHandler {
     /// is replaced by the switch, so anything drawn on top of the document has to be drawn again.
     var onDidSwitchView: (() -> Void)?
 
-    init(mode: Mode, file: FileData, password: String?, documentController: HtmlEpubDocumentViewController, documentWorkerController: DocumentWorkerController) {
+    init(mode: Mode, file: FileData, password: String?, documentController: ReaderDocumentViewController, documentWorkerController: DocumentWorkerController) {
         self.mode = mode
         self.file = file
         self.password = password

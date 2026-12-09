@@ -20,6 +20,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
     private weak var toolbarContainer: UIView!
     private weak var toolbar: UIToolbar!
     private weak var deleteBarButton: UIBarButtonItem?
+    private weak var mergeBarButton: UIBarButtonItem?
     private var dataSource: TableViewDiffableDataSource<Int, String>!
     private var searchController: UISearchController!
     weak var coordinatorDelegate: ReaderSidebarCoordinatorDelegate?
@@ -56,6 +57,16 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         }
 
         func setupObserving() {
+            parentDelegate?.annotationPreviewRendered?
+                .observe(on: MainScheduler.instance)
+                .subscribe(onNext: { [weak self] key, image in
+                    guard let self else { return }
+                    for case let cell as AnnotationCell in tableView.visibleCells where cell.key == key {
+                        cell.updatePreview(image: image)
+                    }
+                })
+                .disposed(by: disposeBag)
+
             viewModel.stateObservable
                 .observe(on: MainScheduler.instance)
                 .subscribe(onNext: { [weak self] state in
@@ -157,6 +168,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 with: annotation,
                 text: text,
                 comment: comment,
+                preview: parentDelegate?.annotationPreview(for: annotation.key),
                 selected: selected,
                 availableWidth: PDFReaderLayout.sidebarWidth,
                 library: state.library,
@@ -207,6 +219,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
 
             if state.changes.contains(.sidebarEditingSelection) {
                 deleteBarButton?.isEnabled = state.deletionEnabled
+                mergeBarButton?.isEnabled = mergeableSelection(in: state) != nil
             }
         }
 
@@ -291,6 +304,8 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         case .options(let sender):
             guard let sender else { return }
             let key = annotation.key
+            let type = annotation.type
+            let fontSize = annotation.fontSize
             coordinatorDelegate?.showCellOptions(
                 for: annotation,
                 userId: viewModel.state.userId,
@@ -300,6 +315,9 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 sender: sender,
                 userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
                 saveAction: { [weak self] data in
+                    if type == .freeText, let newSize = data.fontSize, newSize > 0, newSize != fontSize {
+                        self?.parentDelegate?.setTextAnnotationFontSize(key: key, size: newSize)
+                    }
                     self?.viewModel.process(
                         action: .updateAnnotationProperties(
                             key: key,
@@ -360,6 +378,26 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         }
     }
 
+    /// Keys of the selected annotations if they can be merged: at least two editable ink annotations of the same page and color.
+    private func mergeableSelection(in state: HtmlEpubReaderState) -> [String]? {
+        let keys = state.selectedAnnotationsDuringEditing
+        guard keys.count > 1 else { return nil }
+        var page: Int?
+        var color: String?
+        for key in keys {
+            guard let annotation = state.annotations[key],
+                  annotation.type == .ink,
+                  annotation.editability(currentUserId: state.userId, library: state.library) == .editable,
+                  let annotationPage = annotation.position["pageIndex"] as? Int
+            else { return nil }
+            if let page, page != annotationPage { return nil }
+            if let color, color != annotation.color { return nil }
+            page = annotationPage
+            color = annotation.color
+        }
+        return Array(keys)
+    }
+
     private func setupToolbar(filterEnabled: Bool, filterOn: Bool, editingEnabled: Bool, deletionEnabled: Bool) {
         guard !toolbarContainer.isHidden else { return }
 
@@ -374,10 +412,26 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                     viewModel.process(action: .removeSelectedAnnotations)
                 })
                 .disposed(by: disposeBag)
+            if viewModel.state.isPdfDocument {
+                let merge = UIBarButtonItem(title: L10n.Pdf.AnnotationsSidebar.merge, style: .plain, target: nil, action: nil)
+                merge.isEnabled = mergeableSelection(in: viewModel.state) != nil
+                merge.rx.tap
+                    .subscribe(onNext: { [weak self] _ in
+                        guard let self, viewModel.state.sidebarEditingEnabled, let keys = mergeableSelection(in: viewModel.state) else { return }
+                        parentDelegate?.mergeAnnotations(keys: keys)
+                        viewModel.process(action: .setSidebarEditingEnabled(false))
+                    })
+                    .disposed(by: disposeBag)
+                items.append(merge)
+                mergeBarButton = merge
+            } else {
+                mergeBarButton = nil
+            }
             items.append(delete)
             deleteBarButton = delete
         } else if filterEnabled {
             deleteBarButton = nil
+            mergeBarButton = nil
 
             let filterImageName = filterOn ? "line.horizontal.3.decrease.circle.fill" : "line.horizontal.3.decrease.circle"
             let filter = UIBarButtonItem(image: UIImage(systemName: filterImageName), style: .plain, target: nil, action: nil)

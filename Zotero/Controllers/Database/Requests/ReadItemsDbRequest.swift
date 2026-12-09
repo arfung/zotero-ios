@@ -58,6 +58,10 @@ struct ReadItemsDbRequest: DbResponseRequest {
                     )
                 }
                 results = results.filter(NSCompoundPredicate(andPredicateWithSubpredicates: predicates))
+
+            case .advancedSearch(let search):
+                let keys = AdvancedSearchEvaluator(database: database, libraryId: libraryId).topLevelKeys(for: search)
+                results = results.filter("key IN %@", keys)
             }
         }
         // Sort if needed

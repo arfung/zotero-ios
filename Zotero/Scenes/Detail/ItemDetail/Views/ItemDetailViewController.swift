@@ -487,3 +487,56 @@ extension ItemDetailViewController: DetailCoordinatorAttachmentProvider {
         return (attachment, sourceItem)
     }
 }
+
+// MARK: - Menu bar
+
+extension ItemDetailViewController: MainMenuActions {
+    /// Shown item, which can be cited, if it's saved already.
+    private var citableItemKey: String? {
+        let state = viewModel.state
+        guard !state.isLoadingData, !state.isEditing, !state.isTrash, let key = state.type.previewKey, !CitationController.invalidItemTypes.contains(state.data.type) else { return nil }
+        return key
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        let state = viewModel.state
+        switch action {
+        case #selector(zoteroToggleItemEditing(_:)):
+            return !state.isLoadingData && !state.isSaving && state.library.metadataEditable && !state.isTrash
+
+        case #selector(zoteroCopyCitation(_:)), #selector(zoteroCopyBibliography(_:)):
+            return citableItemKey != nil && coordinatorDelegate is DetailItemsCoordinatorDelegate
+
+        default:
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        guard command.action == #selector(zoteroToggleItemEditing(_:)) else { return }
+        command.title = viewModel.state.isEditing ? L10n.Menu.Item.doneEditing : L10n.Menu.Item.edit
+    }
+
+    @objc func zoteroToggleItemEditing(_ sender: Any?) {
+        guard viewModel.state.isEditing else {
+            viewModel.process(action: .startEditing)
+            return
+        }
+        // Like the Done button, which ends the editing of the focused field first.
+        view.endEditing(true)
+        DispatchQueue.main.async { [weak self] in
+            self?.viewModel.process(action: .endEditing)
+        }
+    }
+
+    @objc func zoteroCopyCitation(_ sender: Any?) {
+        guard let key = citableItemKey, let delegate = coordinatorDelegate as? DetailItemsCoordinatorDelegate else { return }
+        delegate.showCitation(using: nil, for: [key], libraryId: viewModel.state.library.identifier, delegate: nil)
+    }
+
+    @objc func zoteroCopyBibliography(_ sender: Any?) {
+        guard let key = citableItemKey, let delegate = coordinatorDelegate as? DetailItemsCoordinatorDelegate else { return }
+        delegate.copyBibliography(using: self, for: [key], libraryId: viewModel.state.library.identifier, delegate: nil)
+    }
+}

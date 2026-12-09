@@ -237,7 +237,12 @@ extension MasterCoordinator: MasterLibrariesCoordinatorDelegate {
         childCoordinators.append(coordinator)
         coordinator.start(animated: false)
 
-        navigationController.present(containerController, animated: true, completion: nil)
+        // Settings can also be opened from the menu bar while another screen is presented.
+        var presenter: UIViewController = navigationController
+        while let presented = presenter.presentedViewController, !presented.isBeingDismissed {
+            presenter = presented
+        }
+        presenter.present(containerController, animated: true, completion: nil)
     }
 }
 
@@ -302,7 +307,8 @@ extension MasterCoordinator: MasterCollectionsCoordinatorDelegate {
 
 extension MasterCoordinator: MasterContainerCoordinatorDelegate {
     func createBottomController() -> DraggableViewController? {
-        guard UIDevice.current.userInterfaceIdiom == .pad, let viewModel = mainCoordinatorDelegate.sharedTagFilterViewModel else { return nil }
+        // Created on phones too, a phone as large as an iPad (unfolded iPhone Duo) shows it. The container keeps it hidden elsewhere.
+        guard let viewModel = mainCoordinatorDelegate.sharedTagFilterViewModel else { return nil }
         return TagFilterViewController(viewModel: viewModel, context: .masterBottomSheet)
     }
 }

@@ -135,7 +135,7 @@ class AnnotationsFilterViewController: UIViewController {
         }
 
         func setupNavigationBar() {
-            let closeBarButtonItem = UIBarButtonItem(title: L10n.close, style: .plain, target: nil, action: nil)
+            let closeBarButtonItem = UIBarButtonItem.close()
             closeBarButtonItem.rx.tap
                 .subscribe(onNext: { _ in
                     close()

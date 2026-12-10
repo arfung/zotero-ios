@@ -107,7 +107,7 @@ final class DocumentSearchViewController: UIViewController {
             let label = UILabel(frame: CGRect(x: 0, y: 0, width: tableView.frame.width, height: 44))
             label.translatesAutoresizingMaskIntoConstraints = false
             label.font = UIFont.preferredFont(forTextStyle: .footnote)
-            label.textColor = .darkGray
+            label.textColor = .secondaryLabel
             label.textAlignment = .center
             label.backgroundColor = .systemBackground
             view.addSubview(label)

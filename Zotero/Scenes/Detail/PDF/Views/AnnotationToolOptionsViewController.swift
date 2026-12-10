@@ -149,11 +149,14 @@ class AnnotationToolOptionsViewController: UIViewController {
         func setupNavigationBar() {
             guard UIDevice.current.userInterfaceIdiom == .phone else { return }
 
-            let appearance = UINavigationBarAppearance()
-            appearance.configureWithOpaqueBackground()
-            appearance.backgroundColor = Asset.Colors.navbarBackground.color
-            navigationController?.navigationBar.standardAppearance = appearance
-            navigationController?.navigationBar.scrollEdgeAppearance = appearance
+            if #unavailable(iOS 26.0.0) {
+                // With Liquid Glass the bar has no background of its own, its items float above the content
+                let appearance = UINavigationBarAppearance()
+                appearance.configureWithOpaqueBackground()
+                appearance.backgroundColor = Asset.Colors.navbarBackground.color
+                navigationController?.navigationBar.standardAppearance = appearance
+                navigationController?.navigationBar.scrollEdgeAppearance = appearance
+            }
 
             let doneButton = UIBarButtonItem(barButtonSystemItem: .done, target: nil, action: nil)
             doneButton.rx.tap

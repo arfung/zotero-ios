@@ -22,7 +22,7 @@ struct ManageAccountView: View {
                     })
                 } label: {
                     Text(L10n.Settings.Sync.accountSettings)
-                        .foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
+                        .foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
                 }
 
                 Button {
@@ -31,10 +31,10 @@ struct ManageAccountView: View {
                     })
                 } label: {
                     Text(L10n.Settings.Sync.deleteAccount)
-                        .foregroundColor(.red)
+                        .foregroundStyle(.red)
                 }
             }
         }
-        .navigationBarTitle(L10n.Settings.Sync.manageAccount)
+        .navigationTitle(L10n.Settings.Sync.manageAccount)
     }
 }

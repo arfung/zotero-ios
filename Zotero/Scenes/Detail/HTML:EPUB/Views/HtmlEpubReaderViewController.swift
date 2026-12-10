@@ -422,9 +422,14 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
             let pageIndicator = UIView()
             pageIndicator.translatesAutoresizingMaskIntoConstraints = false
-            pageIndicator.backgroundColor = .systemGray6
-            pageIndicator.layer.cornerRadius = 6
-            pageIndicator.layer.masksToBounds = true
+            if #available(iOS 26.0.0, *) {
+                // The page label floats over the document, on a glass capsule like other floating controls
+                pageIndicator.addGlassBackground(cornerConfiguration: .capsule())
+            } else {
+                pageIndicator.backgroundColor = .systemGray6
+                pageIndicator.layer.cornerRadius = 6
+                pageIndicator.layer.masksToBounds = true
+            }
             pageIndicator.alpha = 0
             let pageIndicatorLabel = UILabel()
             pageIndicatorLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -723,7 +728,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         if state.changes.contains(.library) {
             let hidden = !state.library.metadataEditable || !toolbarState.visible
             annotationToolbarHandler?.set(hidden: hidden, animated: true)
-            toolbarButton.checkboxButton?.isSelected = toolbarState.visible
+            toolbarButton.isToggleOn = toolbarState.visible
             updateNavigationBarTrailingItems()
             applyNavigationBarButtons(windowSize: windowSize)
         }
@@ -892,9 +897,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
         switch exportState {
         case .preparing:
-            let indicator = UIActivityIndicatorView(style: .medium)
-            indicator.startAnimating()
-            let button = UIBarButtonItem(customView: indicator)
+            let button = UIBarButtonItem.activityIndicator()
             button.tag = NavigationBarButton.share.rawValue
             items[shareId] = button
 

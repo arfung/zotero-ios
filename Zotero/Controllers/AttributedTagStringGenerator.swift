@@ -69,9 +69,7 @@ struct AttributedTagStringGenerator {
             switch tagInfo.style {
             case .border:
                 // Overwrite default gray color
-                color = UIColor(dynamicProvider: { traitCollection -> UIColor in
-                    return traitCollection.userInterfaceStyle == .dark ? .white : .darkText
-                })
+                color = UIColor.label
 
             case .filled:
                 color = tagInfo.color

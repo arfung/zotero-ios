@@ -120,4 +120,81 @@ extension UIBarButtonItem {
             completion([action])
         }
     }
+
+    /// Whether a toggle bar button is on: the selection of its `CheckboxButton`, or for a standard toggle item its own selection.
+    var isToggleOn: Bool {
+        get {
+            return checkboxButton?.isSelected ?? isSelected
+        }
+        set {
+            if let checkboxButton {
+                checkboxButton.isSelected = newValue
+            } else {
+                isSelected = newValue
+            }
+        }
+    }
+
+    /// A button which closes a screen without discarding anything: with Liquid Glass the system's close button (an ✕), before that "Close".
+    static func close() -> UIBarButtonItem {
+        if #available(iOS 26.0.0, *) {
+            let item = UIBarButtonItem(barButtonSystemItem: .close, target: nil, action: nil)
+            item.accessibilityLabel = L10n.close
+            return item
+        }
+        return UIBarButtonItem(title: L10n.close, style: .plain, target: nil, action: nil)
+    }
+
+    private static let activityIndicatorIdentifier = "org.zotero.activityIndicator"
+
+    /// A bar button showing that something is in progress, in place of a button which can't be used until it's done.
+    ///
+    /// With Liquid Glass it's a standard item with an animated symbol, so it takes part in the bar's glass groups and overflow menu like the button
+    /// it replaces. Before that it's a spinner in a custom view.
+    static func activityIndicator(color: UIColor? = nil) -> UIBarButtonItem {
+        guard #available(iOS 26.0.0, *) else {
+            let indicator = UIActivityIndicatorView(style: .medium)
+            if let color {
+                indicator.color = color
+            }
+            indicator.startAnimating()
+            return UIBarButtonItem(customView: indicator)
+        }
+        let item = UIBarButtonItem(image: UIImage(systemName: "progress.indicator"), style: .plain, target: nil, action: nil)
+        item.accessibilityLabel = L10n.loading
+        item.accessibilityIdentifier = activityIndicatorIdentifier
+        item.addSymbolEffect(.variableColor.iterative, options: .repeating)
+        return item
+    }
+
+    /// Whether the item was created by `activityIndicator(color:)`.
+    var isActivityIndicator: Bool {
+        return customView is UIActivityIndicatorView || accessibilityIdentifier == Self.activityIndicatorIdentifier
+    }
+
+    /// A standard bar button which is turned on and off, shown selected while it's on. `action` is called with the item when it's tapped and should
+    /// update `isSelected`. In the navigation bar's "•••" menu it's an action with a checkmark while it's on.
+    @available(iOS 26.0.0, *)
+    static func toggle(title: String, image: UIImage?, isOn: Bool, action: @escaping (UIBarButtonItem) -> Void) -> UIBarButtonItem {
+        let item = UIBarButtonItem(image: image, style: .plain, target: nil, action: nil)
+        item.primaryAction = UIAction(title: title, image: image) { [weak item] _ in
+            guard let item else { return }
+            action(item)
+        }
+        item.title = title
+        item.accessibilityLabel = title
+        item.isSelected = isOn
+        item.menuRepresentation = UIDeferredMenuElement.uncached { [weak item] completion in
+            guard let item else {
+                completion([])
+                return
+            }
+            let menuAction = UIAction(title: title, image: image, attributes: item.isEnabled ? [] : .disabled, state: item.isSelected ? .on : .off) { [weak item] _ in
+                guard let item else { return }
+                action(item)
+            }
+            completion([menuAction])
+        }
+        return item
+    }
 }

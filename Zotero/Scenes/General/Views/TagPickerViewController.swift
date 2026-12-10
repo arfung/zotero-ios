@@ -143,7 +143,7 @@ final class TagPickerViewController: UIViewController {
                 .disposed(by: disposeBag)
             navigationItem.leftBarButtonItem = left
 
-            let right = UIBarButtonItem(title: L10n.save)
+            let right = UIBarButtonItem(title: L10n.save, style: .done, target: nil, action: nil)
             right.rx.tap
                  .subscribe(onNext: { [weak self] in
                      guard let self else { return }

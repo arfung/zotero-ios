@@ -341,9 +341,7 @@ final class ItemDetailViewController: UIViewController {
 
                 let saveButton: UIBarButtonItem
                 if isSaving {
-                    let indicator = UIActivityIndicatorView(style: .medium)
-                    indicator.color = .gray
-                    saveButton = UIBarButtonItem(customView: indicator)
+                    saveButton = .activityIndicator(color: .gray)
                 } else {
                     saveButton = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in
                         self?.view.endEditing(true)

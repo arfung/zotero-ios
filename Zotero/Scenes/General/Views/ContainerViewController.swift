@@ -51,7 +51,7 @@ class ContainerViewController: UIViewController {
         func setupForPad() {
             setupTappableBackground()
 
-            rootViewController.view.layer.cornerRadius = 8
+            rootViewController.view.setConcentricCorners(minimum: 8)
             rootViewController.view.layer.masksToBounds = true
 
             let height = rootViewController.view.heightAnchor.constraint(equalToConstant: 100)

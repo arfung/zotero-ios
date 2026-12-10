@@ -22,7 +22,7 @@ struct SettingsToggleRow: View {
                 self.subtitle.flatMap {
                     Text($0)
                         .font(.callout)
-                        .foregroundColor(.gray)
+                        .foregroundStyle(.gray)
                 }
             }
         }

@@ -103,10 +103,7 @@ final class NoteEditorViewController: UIViewController {
 
     private func setupNavbarItems(isClosing: Bool) {
         if isClosing {
-            let activityIndicator = UIActivityIndicatorView(style: .medium)
-            activityIndicator.color = .gray
-            activityIndicator.startAnimating()
-            navigationItem.rightBarButtonItem = UIBarButtonItem(customView: activityIndicator)
+            navigationItem.rightBarButtonItem = .activityIndicator(color: .gray)
             return
         }
 
@@ -285,7 +282,7 @@ final class NoteEditorViewController: UIViewController {
 
         for (idx, tag) in tags.enumerated() {
             let (color, type) = TagColorGenerator.uiColor(for: tag.color)
-            let textColor = UIColor { $0.userInterfaceStyle == .light ? .darkText : .white }
+            let textColor = UIColor.label
 
             switch type {
             case .border:

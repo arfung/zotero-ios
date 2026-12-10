@@ -45,6 +45,6 @@ struct GeneralSettingsView: View {
                 Text(L10n.Settings.General.never).tag(0)
             }
         }
-        .navigationBarTitle(L10n.Settings.General.title)
+        .navigationTitle(L10n.Settings.General.title)
     }
 }

@@ -74,7 +74,7 @@ struct ReadAloudTypeSection: View {
                     Text(option.title)
                     Spacer()
                     if option == type {
-                        Image(systemName: "checkmark").foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
+                        Image(systemName: "checkmark").foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
                     }
                 }
                 .contentShape(Rectangle())
@@ -144,14 +144,14 @@ struct ReadAloudLanguageSection: View {
                 Spacer()
                 switch language {
                 case .auto:
-                    Text("\(L10n.Speech.automatic) - \(detectedLanguageName)").foregroundColor(.gray)
+                    Text("\(L10n.Speech.automatic) - \(detectedLanguageName)").foregroundStyle(.gray)
 
                 case .language(let code):
-                    Text(Locale.current.localizedString(forLanguageCode: code) ?? L10n.unknown).foregroundColor(.gray)
+                    Text(Locale.current.localizedString(forLanguageCode: code) ?? L10n.unknown).foregroundStyle(.gray)
                 }
                 Image(systemName: "chevron.right")
-                    .foregroundColor(.gray)
-                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.gray)
+                    .font(.footnote.weight(.semibold))
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -174,7 +174,7 @@ struct ReadAloudRegionSection: View {
                     Text(region.displayName)
                     Spacer()
                     if selectedLocale == region.locale {
-                        Image(systemName: "checkmark").foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
+                        Image(systemName: "checkmark").foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
                     }
                 }
                 .contentShape(Rectangle())
@@ -205,7 +205,7 @@ struct ReadAloudLocalVoicesSection: View {
                         Text(voice.name)
                         Spacer()
                         if case .local(let localVoice) = selectedVoice, localVoice.identifier == voice.identifier {
-                            Image(systemName: "checkmark").foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
+                            Image(systemName: "checkmark").foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
                         }
                     }
                     .contentShape(Rectangle())
@@ -249,12 +249,12 @@ struct ReadAloudRemoteVoicesSection: View {
                         if loadingVoiceId == voice.id {
                             ProgressView()
                         } else {
-                            Image(systemName: "checkmark").foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
+                            Image(systemName: "checkmark").foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
                         }
                     }
                     if let remainingTime = remainingTime(for: voice) {
                         Text(RemainingTimeFormatter.formatted(remainingTime))
-                            .foregroundColor(RemainingTimeFormatter.isWarning(remainingTime) ? .red : .secondary)
+                            .foregroundStyle(RemainingTimeFormatter.isWarning(remainingTime) ? Color.red : Color.secondary)
                             .font(.subheadline)
                     }
                 }
@@ -310,7 +310,7 @@ struct ReadAloudLoadErrorSection: View {
         Section {
             VStack(spacing: 16) {
                 Text(L10n.Errors.Shareext.cantLoadData)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
 
                 Button(action: retryAction) {
@@ -334,7 +334,7 @@ struct ReadAloudNoVoicesSection: View {
     var body: some View {
         Section {
             Text(L10n.Speech.noVoicesForTier(languageName))
-                .foregroundColor(.secondary)
+                .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)

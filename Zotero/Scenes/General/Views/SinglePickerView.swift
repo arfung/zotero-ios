@@ -27,33 +27,18 @@ struct SinglePickerView: View {
                 } label: {
                     SinglePickerRow(text: object.name, isSelected: self.viewModel.state.selectedRow == object.id)
                 }
-                .foregroundColor(Color(UIColor.label))
+                .foregroundStyle(.primary)
             }
         }
-        .navigationBarItems(leading: self.leadingItems, trailing: self.trailingItems)
-    }
-
-    private var leadingItems: some View {
-        Group {
+        .toolbar {
             if self.requiresCancelButton {
-                Button(action: self.close) {
-                    Text(L10n.cancel)
-                        .padding(.vertical, 10)
-                        .padding(.trailing, 10)
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.cancel, action: self.close)
                 }
             }
-        }
-    }
-
-    private var trailingItems: some View {
-        Group {
             if self.requiresSaveButton {
-                Button {
-                    self.save()
-                } label: {
-                    Text(L10n.save)
-                        .padding(.vertical, 10)
-                        .padding(.leading, 10)
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.save, action: self.save)
                 }
             }
         }

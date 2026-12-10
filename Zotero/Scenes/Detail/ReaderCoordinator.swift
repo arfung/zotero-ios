@@ -180,6 +180,7 @@ extension ReaderCoordinator {
         default:
             let navigationController = UINavigationController(rootViewController: controller)
             navigationController.modalPresentationStyle = .formSheet
+            navigationController.useHalfHeightSheet()
             navigationController.overrideUserInterfaceStyle = userInterfaceStyle
             self.navigationController?.present(navigationController, animated: true, completion: nil)
         }

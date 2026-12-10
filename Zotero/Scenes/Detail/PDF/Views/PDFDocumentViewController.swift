@@ -761,11 +761,14 @@ final class PDFDocumentViewController: UIViewController {
             }
 
             func setup(scrubberBar: ScrubberBar) {
-                let appearance = UIToolbarAppearance()
-                appearance.backgroundColor = Asset.Colors.pdfScrubberBarBackground.color
+                if #unavailable(iOS 26.0.0) {
+                    // With Liquid Glass the scrubber bar keeps the system's glass background
+                    let appearance = UIToolbarAppearance()
+                    appearance.backgroundColor = Asset.Colors.pdfScrubberBarBackground.color
 
-                scrubberBar.standardAppearance = appearance
-                scrubberBar.compactAppearance = appearance
+                    scrubberBar.standardAppearance = appearance
+                    scrubberBar.compactAppearance = appearance
+                }
                 scrubberBar.delegate = self
             }
 

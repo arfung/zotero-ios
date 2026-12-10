@@ -749,6 +749,7 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
             // A popover would be shown as a sheet too, but changing it to a popover while it's being presented (e.g. when an iPhone Duo is unfolded)
             // leaves it on screen without a presenter
             navigationController.modalPresentationStyle = .pageSheet
+            navigationController.useHalfHeightSheet()
         } else {
             navigationController.modalPresentationStyle = .popover
             navigationController.popoverPresentationController?.sourceItem = button

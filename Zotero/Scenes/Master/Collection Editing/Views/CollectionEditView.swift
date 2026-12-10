@@ -29,14 +29,14 @@ struct CollectionEditView: View {
                 } label: {
                     HStack {
                         Image(uiImage: self.viewModel.state.parent == nil ?
-                                        Asset.Images.Cells.library.image :
-                                        Asset.Images.Cells.collection.image)
+                                        .libraryIcon() :
+                                        (Collection.folderIcon ?? Asset.Images.Cells.collection.image))
                             .renderingMode(.template)
-                            .foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                            .foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
                         Text(self.viewModel.state.parent?.name ?? self.viewModel.state.library.name)
-                            .foregroundColor(.primary)
+                            .foregroundStyle(.primary)
                         Spacer()
-                        Image(systemName: "chevron.right").foregroundColor(.gray)
+                        Image(systemName: "chevron.right").foregroundStyle(.gray)
                     }
                 }
             }
@@ -47,13 +47,13 @@ struct CollectionEditView: View {
                         self.viewModel.process(action: .delete)
                     } label: {
                         Text(L10n.Collections.delete)
-                            .foregroundColor(Color.red)
+                            .foregroundStyle(Color.red)
                     }
                     Button {
                         self.viewModel.process(action: .deleteWithItems)
                     } label: {
                         Text(L10n.Collections.deleteWithItems)
-                            .foregroundColor(Color.red)
+                            .foregroundStyle(Color.red)
                     }
                 }
             }
@@ -64,8 +64,16 @@ struct CollectionEditView: View {
                 }
             }
         }
-        .navigationBarItems(leading: self.leadingItems, trailing: self.trailingItems)
-        .navigationBarTitle(self.title, displayMode: .inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                leadingItems
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                trailingItems
+            }
+        }
+        .navigationTitle(self.title)
+        .navigationBarTitleDisplayMode(.inline)
         .alert(item: self.viewModel.binding(keyPath: \.error, action: { .setError($0) })) { error -> Alert in
             return Alert(title: Text(L10n.error), message: Text(error.localizedDescription))
         }
@@ -77,8 +85,6 @@ struct CollectionEditView: View {
             self.coordinatorDelegate?.dismiss()
         }, label: {
             Text(L10n.cancel)
-                .padding(.vertical, 10)
-                .padding(.trailing, 10)
         })
     }
 
@@ -91,8 +97,6 @@ struct CollectionEditView: View {
                     self.viewModel.process(action: .save)
                 } label: {
                     Text(L10n.save)
-                        .padding(.vertical, 10)
-                        .padding(.leading, 10)
                 }
             }
         }

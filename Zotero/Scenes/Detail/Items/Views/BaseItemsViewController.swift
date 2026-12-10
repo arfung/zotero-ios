@@ -62,9 +62,7 @@ class BaseItemsViewController: UIViewController {
             // The items continue below the toolbar, whose items float above them (Liquid Glass), but end above the keyboard
             view.keyboardLayoutGuide.usesBottomSafeArea = false
         } else {
-            navigationController?.toolbar.barTintColor = UIColor(dynamicProvider: { traitCollection in
-                return traitCollection.userInterfaceStyle == .dark ? .black : .white
-            })
+            navigationController?.toolbar.barTintColor = UIColor.systemBackground
         }
         setupTitle()
         setupSearchBar()
@@ -146,10 +144,7 @@ class BaseItemsViewController: UIViewController {
             )
         )
         controller.modalPresentationStyle = .pageSheet
-        if let sheetPresentationController = controller.sheetPresentationController {
-            sheetPresentationController.detents = [.medium(), .large()]
-            sheetPresentationController.prefersGrabberVisible = true
-        }
+        controller.useHalfHeightSheet()
         present(controller, animated: true)
     }
 
@@ -369,12 +364,14 @@ class BaseItemsViewController: UIViewController {
         updateSearchBarPlacement()
     }
 
-    /// On a narrow phone screen the search field would take a row of its own above the items, so it's shown as a button until it's used.
+    /// On a narrow phone screen the search field would take a row of its own above the items, so it's shown as a button until it's used. With
+    /// Liquid Glass that button sits in the bottom toolbar, within reach of the thumb, as in the system's apps.
     private func updateSearchBarPlacement() {
         guard #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone else { return }
-        let placement: UINavigationItem.SearchBarPlacement = traitCollection.horizontalSizeClass == .compact ? .integratedButton : .automatic
+        let isCompact = traitCollection.horizontalSizeClass == .compact
+        let placement: UINavigationItem.SearchBarPlacement = isCompact ? .integratedButton : .automatic
+        navigationItem.searchBarPlacementAllowsToolbarIntegration = isCompact
         guard navigationItem.preferredSearchBarPlacement != placement else { return }
-        navigationItem.searchBarPlacementAllowsToolbarIntegration = false
         navigationItem.preferredSearchBarPlacement = placement
     }
 

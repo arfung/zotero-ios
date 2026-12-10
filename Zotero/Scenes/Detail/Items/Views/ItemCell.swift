@@ -26,7 +26,7 @@ final class ItemCell: UITableViewCell {
 
     var key: String = ""
     private var tagBorderColor: CGColor {
-        return self.traitCollection.userInterfaceStyle == .dark ? UIColor.black.cgColor : UIColor.white.cgColor
+        return UIColor.systemBackground.resolvedColor(with: self.traitCollection).cgColor
     }
     private var highlightColor: UIColor? {
         return self.isEditing ? self.multipleSelectionBackgroundView?.backgroundColor :

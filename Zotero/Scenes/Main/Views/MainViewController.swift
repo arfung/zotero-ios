@@ -59,7 +59,15 @@ final class MainViewController: UISplitViewController {
     init(controllers: Controllers) {
         self.controllers = controllers
         disposeBag = DisposeBag()
-        super.init(nibName: nil, bundle: nil)
+        if #available(iOS 26.0.0, *) {
+            // Column-style, so that the collections get the floating Liquid Glass sidebar and the system's button to show and hide it.
+            super.init(style: .doubleColumn)
+            // The items move aside for the collections in every orientation, as before, instead of being covered by them.
+            preferredSplitBehavior = .tile
+            primaryBackgroundStyle = .sidebar
+        } else {
+            super.init(nibName: nil, bundle: nil)
+        }
         setupControllers()
         preferredDisplayMode = .oneBesideSecondary
 
@@ -68,8 +76,12 @@ final class MainViewController: UISplitViewController {
             let masterCoordinator = MasterCoordinator(navigationController: masterController, mainCoordinatorDelegate: self, controllers: controllers)
             masterController.coordinatorDelegate = masterCoordinator
             masterCoordinator.start(animated: false)
-            // In iOS 26 setting the viewControllers here (or in viewDidLoad for that matter), doesn't set the view controller's children initially.
-            viewControllers = [masterController]
+            if style == .unspecified {
+                // In iOS 26 setting the viewControllers here (or in viewDidLoad for that matter), doesn't set the view controller's children initially.
+                viewControllers = [masterController]
+            } else {
+                setViewController(masterController, for: .primary)
+            }
             self.masterCoordinator = masterCoordinator
         }
     }
@@ -80,6 +92,11 @@ final class MainViewController: UISplitViewController {
 
     deinit {
         DDLogInfo("MainViewController: deinitialized")
+    }
+
+    /// The collections' navigation controller.
+    var primaryController: UIViewController? {
+        return style == .unspecified ? viewControllers.first : viewController(for: .primary)
     }
 
     override func viewDidLoad() {
@@ -98,7 +115,7 @@ final class MainViewController: UISplitViewController {
 
         if syncToolbarController == nil,
            let userControllers = controllers.userControllers,
-           let masterController = viewControllers.first {
+           let masterController = primaryController {
             syncToolbarController = SyncToolbarController(
                 parent: masterController,
                 progressObservable: userControllers.syncScheduler.syncController.progressObservable,
@@ -145,7 +162,7 @@ final class MainViewController: UISplitViewController {
 
     private func showItems(for collection: Collection, in libraryId: LibraryIdentifier, searchItemKeys: [String]?) {
         let navigationController = UINavigationController()
-        let tagFilterController = (viewControllers.first as? MasterContainerViewController)?.bottomController as? ItemsTagFilterDelegate
+        let tagFilterController = (primaryController as? MasterContainerViewController)?.bottomController as? ItemsTagFilterDelegate
 
         let newDetailCoordinator = DetailCoordinator(
             libraryId: libraryId,
@@ -272,8 +289,17 @@ extension MainViewController: MainMenuActions {
         masterCoordinator?.showSettings()
     }
 
-    /// Shows or hides the collections. This split view controller isn't column-style, so it doesn't do it itself.
+    /// Shows or hides the collections. A classic split view controller doesn't do it itself.
     override func toggleSidebar(_ sender: Any?) {
+        if style != .unspecified {
+            // Like the system's sidebar button, so that the two don't fight over `preferredDisplayMode`.
+            if displayMode == .secondaryOnly {
+                show(.primary)
+            } else {
+                hide(.primary)
+            }
+            return
+        }
         let mode: UISplitViewController.DisplayMode = displayMode == .secondaryOnly ? .oneBesideSecondary : .secondaryOnly
         UIView.animate(withDuration: 0.25) {
             self.preferredDisplayMode = mode

@@ -16,11 +16,11 @@ struct CollectionRow: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Image(self.data.iconName)
+            Image(uiImage: self.data.iconImage ?? UIImage())
                 .renderingMode(.template)
-                .foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                .foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
             Text(self.data.name)
-                .foregroundColor(.primary)
+                .foregroundStyle(.primary)
                 .lineLimit(1)
         }
         .padding(.vertical, 10)

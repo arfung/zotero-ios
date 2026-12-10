@@ -140,6 +140,19 @@ extension ParentWithSidebarController {
     }
 
     func createToolbarButton() -> UIBarButtonItem {
+        if #available(iOS 26.0.0, *) {
+            // A standard toggle, which takes part in the bar's glass groups and overflow menu
+            let item = UIBarButtonItem.toggle(
+                title: L10n.Accessibility.Pdf.toggleAnnotationToolbar,
+                image: UIImage(systemName: "pencil.and.outline"),
+                isOn: !isDocumentLocked && isToolbarVisible
+            ) { [weak self] item in
+                self?.setAnnotationToolbar(hidden: item.isToggleOn)
+            }
+            item.isEnabled = !isDocumentLocked
+            item.largeContentSizeImage = UIImage(systemName: "pencil.and.outline", withConfiguration: UIImage.SymbolConfiguration(scale: .large))
+            return item
+        }
         let image = UIImage(systemName: "pencil.and.outline")?.applyingSymbolConfiguration(.init(scale: .large))
         let checkbox = CheckboxButton(image: image!, contentInsets: NSDirectionalEdgeInsets(top: 11, leading: 6, bottom: 9, trailing: 6), cornerStyle: .capsule)
         checkbox.scalesLargeContentImage = true
@@ -176,7 +189,7 @@ extension ParentWithSidebarController {
     }
 
     func setAnnotationToolbar(hidden: Bool) {
-        toolbarButton.checkboxButton?.isSelected = !hidden
+        toolbarButton.isToggleOn = !hidden
         annotationToolbarHandler?.set(hidden: hidden, animated: true)
         if hidden {
             documentController?.disableAnnotationTools()

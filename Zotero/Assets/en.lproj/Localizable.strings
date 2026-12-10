@@ -28,6 +28,7 @@
 "no" = "No";
 "cancel" = "Cancel";
 "done" = "Done";
+"loading" = "Loading…";
 "ok" = "OK";
 "add" = "Add";
 "unknown" = "Unknown";

@@ -69,7 +69,7 @@ final class FontSizeView: UIView {
         let ptString = "pt"
         let attributedString = NSMutableAttributedString(string: valueString + ptString)
         attributedString.addAttributes([.font: UIFont.preferredFont(forTextStyle: .body), .foregroundColor: UIColor.label], range: NSRange(location: 0, length: valueString.count))
-        attributedString.addAttributes([.font: UIFont.preferredFont(forTextStyle: .callout), .foregroundColor: UIColor.darkGray], range: NSRange(location: valueString.count, length: ptString.count))
+        attributedString.addAttributes([.font: UIFont.preferredFont(forTextStyle: .callout), .foregroundColor: UIColor.secondaryLabel], range: NSRange(location: valueString.count, length: ptString.count))
         button.setAttributedTitle(attributedString, for: .normal)
     }
 

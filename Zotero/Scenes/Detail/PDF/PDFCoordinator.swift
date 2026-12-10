@@ -268,6 +268,7 @@ extension PDFCoordinator: PdfReaderCoordinatorDelegate {
         default:
             let navigationController = UINavigationController(rootViewController: controller)
             navigationController.modalPresentationStyle = .formSheet
+            navigationController.useHalfHeightSheet()
             presentedController = navigationController
         }
 

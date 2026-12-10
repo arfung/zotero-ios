@@ -62,7 +62,7 @@ struct ReadAloudLanguagePickerView: View {
                             Text(language.name)
                             Spacer()
                             if selectedBaseLanguage == language.id {
-                                Image(systemName: "checkmark").foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
+                                Image(systemName: "checkmark").foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
                             }
                         }
                         .contentShape(Rectangle())

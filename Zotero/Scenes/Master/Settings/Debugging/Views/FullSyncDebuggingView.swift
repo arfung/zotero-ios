@@ -17,7 +17,7 @@ struct FullSyncDebuggingView: View {
                 Button {
                     viewModel.process(action: .start)
                 } label: {
-                    Text(L10n.Settings.FullSync.start).foregroundColor(viewModel.state.syncTypeInProgress == nil ? Asset.Colors.zoteroBlue.swiftUiColor : Color(.systemGray))
+                    Text(L10n.Settings.FullSync.start).foregroundStyle(viewModel.state.syncTypeInProgress == nil ? Asset.Colors.zoteroBlue.swiftUiColor : Color(.systemGray))
                 }
                 .disabled(viewModel.state.syncTypeInProgress != nil)
 
@@ -30,7 +30,7 @@ struct FullSyncDebuggingView: View {
                 }
             }
         }
-        .navigationBarTitle(L10n.Settings.fullSyncDebug)
+        .navigationTitle(L10n.Settings.fullSyncDebug)
     }
 }
 

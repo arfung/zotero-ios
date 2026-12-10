@@ -78,7 +78,7 @@ final class CollectionCellContentView: UIView {
         toggleCollapsedAction = toggleCollapsed
         leftConstraint.constant = Self.horizontalInset + ((accessories.contains(.chevron) || accessories.contains(.chevronSpace)) ? 32 : 8)
 
-        iconImage.image = Asset.Images.Cells.library.image.withRenderingMode(.alwaysTemplate)
+        iconImage.image = UIImage.libraryIcon().withRenderingMode(.alwaysTemplate)
         titleLabel.text = libraryName
 
         updateBadgeView(for: 0)
@@ -135,7 +135,7 @@ final class CollectionCellContentView: UIView {
     }
 
     private func setup(with collection: Collection) {
-        iconImage.image = UIImage(named: collection.iconName)?.withRenderingMode(.alwaysTemplate)
+        iconImage.image = collection.iconImage?.withRenderingMode(.alwaysTemplate)
         iconImage.alpha = collection.isAvailable ? 1 : 0.6
         titleLabel.text = collection.name
         titleLabel.accessibilityLabel = collection.name

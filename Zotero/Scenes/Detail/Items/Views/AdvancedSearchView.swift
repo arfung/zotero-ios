@@ -279,7 +279,7 @@ struct AdvancedSearchView: View {
                 if containsFulltextCondition(model.search.root) {
                     Text(L10n.AdvancedSearch.fulltextUnavailable)
                         .font(.footnote)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 buttons
             }
@@ -409,7 +409,7 @@ private struct MenuLabel: View {
             Image(systemName: "chevron.up.chevron.down")
                 .font(.caption2)
         }
-        .foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
+        .foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUIColor)
     }
 }
 

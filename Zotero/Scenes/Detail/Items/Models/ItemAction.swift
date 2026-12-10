@@ -67,7 +67,11 @@ struct ItemAction {
 
         case .delete:
             self.title = L10n.delete
-            self._image = .asset(Asset.Images.emptyTrash.name)
+            if #available(iOS 26.0.0, *) {
+                self._image = .system("xmark.bin")
+            } else {
+                self._image = .asset(Asset.Images.emptyTrash.name)
+            }
 
         case .duplicate:
             self.title = L10n.Items.Action.duplicate
@@ -79,7 +83,11 @@ struct ItemAction {
 
         case .restore:
             self.title = L10n.restore
-            self._image = .asset(Asset.Images.restoreTrash.name)
+            if #available(iOS 26.0.0, *) {
+                self._image = .system("arrow.uturn.backward")
+            } else {
+                self._image = .asset(Asset.Images.restoreTrash.name)
+            }
 
         case .trash:
             self.title = L10n.moveToTrash

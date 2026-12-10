@@ -43,6 +43,8 @@ final class ReadingModeHandler {
     private weak var documentController: ReaderDocumentViewController?
 
     private weak var buttonRef: CheckboxButton?
+    /// The standard toggle item used with Liquid Glass, which has no checkbox.
+    private weak var itemRef: UIBarButtonItem?
     private weak var progressViewRef: CircularProgressView?
     /// Latest extraction progress reported by the document worker, `nil` while it is unknown.
     private var currentProgress: Double?
@@ -266,22 +268,56 @@ final class ReadingModeHandler {
             self?.toggle()
         }
         buttonRef = barButton.button
+        if barButton.button == nil {
+            itemRef = barButton.item
+        }
         // Standalone mode starts loading before the button exists, so the button is brought up to the current state.
         updateButton()
         return barButton.item
     }
 
     private func updateButton() {
+        if #available(iOS 26.0.0, *), let item = itemRef {
+            update(item: item)
+            return
+        }
         guard let button = buttonRef else { return }
         let isLoading = state == .loading
         button.isSelected = state == .enabled
         button.isEnabled = !isLoading
         // The progress ring takes the place of the icon while loading, as in the read aloud controls.
-        button.configuration?.image = isLoading ? nil : Asset.Images.pdfRawReader.image.withRenderingMode(.alwaysTemplate)
+        button.configuration?.image = isLoading ? nil : UIImage.readingModeIcon
         if isLoading {
             showProgressView()
         } else {
             hideProgressView()
+        }
+    }
+
+    /// Brings the standard toggle item to the current state. While reading mode loads, its symbol becomes an animated progress indicator and its badge
+    /// shows the extraction progress once it's known.
+    @available(iOS 26.0.0, *)
+    private func update(item: UIBarButtonItem) {
+        let isLoading = state == .loading
+        item.isSelected = state == .enabled
+        item.isEnabled = !isLoading
+        item.removeAllSymbolEffects(animated: false)
+        if isLoading {
+            item.image = UIImage(systemName: "progress.indicator")
+            item.addSymbolEffect(.variableColor.iterative, options: .repeating)
+        } else {
+            item.image = UIImage.readingModeIcon
+            currentProgress = nil
+        }
+        updateBadge(of: item)
+    }
+
+    @available(iOS 26.0.0, *)
+    private func updateBadge(of item: UIBarButtonItem) {
+        let text = state == .loading ? currentProgress.map({ $0.formatted(.percent.precision(.fractionLength(0))) }) : nil
+        // The handler is only used on the main thread, which the badge API requires
+        MainActor.assumeIsolated {
+            item.badge = text.map({ .string($0) })
         }
     }
 
@@ -304,6 +340,10 @@ final class ReadingModeHandler {
     /// spinner otherwise. No-op while the progress view is hidden.
     private func updateProgress(_ progress: Double?) {
         currentProgress = progress
+        if #available(iOS 26.0.0, *), let item = itemRef {
+            updateBadge(of: item)
+            return
+        }
         guard let progressView = progressViewRef, !progressView.isHidden else { return }
         if let progress {
             progressView.stopIndeterminateAnimation()
@@ -314,21 +354,37 @@ final class ReadingModeHandler {
     }
 }
 
-/// Reading mode toggle in the navigation bar, shared by the readers which offer reading mode. It's a capsule checkbox, selected while reading mode
-/// is shown.
+/// Reading mode toggle in the navigation bar, shared by the readers which offer reading mode. It's selected while reading mode is shown. With Liquid
+/// Glass it's a standard toggle item, before that a capsule checkbox.
 struct ReadingModeBarButton {
     /// Size of the checkbox capsule itself.
     private static let buttonSize: CGFloat = 38
 
     let item: UIBarButtonItem
-    let button: CheckboxButton
+    /// The checkbox of the custom view, `nil` for a standard toggle item.
+    let button: CheckboxButton?
 
     /// - parameter isEnabled: Whether the button can be tapped.
-    /// - parameter overlay: View centered over the button (e.g. a progress view shown while reading mode loads).
+    /// - parameter overlay: View centered over the checkbox (e.g. a progress view shown while reading mode loads). Not used by a standard toggle item,
+    ///   which shows progress with its own symbol and badge.
     /// - parameter action: Called when the button is tapped.
     init(isEnabled: Bool = true, overlay: UIView? = nil, action: @escaping () -> Void) {
+        if #available(iOS 26.0.0, *) {
+            let item = UIBarButtonItem.toggle(
+                title: L10n.AccessibilityPopup.showReader,
+                image: UIImage.readingModeIcon,
+                isOn: false
+            ) { _ in
+                action()
+            }
+            item.accessibilityLabel = L10n.Accessibility.Speech.showReader
+            item.isEnabled = isEnabled
+            self.item = item
+            button = nil
+            return
+        }
         let button = CheckboxButton(
-            image: Asset.Images.pdfRawReader.image.withRenderingMode(.alwaysTemplate),
+            image: UIImage.readingModeIcon,
             contentInsets: NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8),
             cornerStyle: .capsule
         )
@@ -368,9 +424,19 @@ struct ReadingModeBarButton {
         let item = UIBarButtonItem(customView: container)
         item.title = L10n.AccessibilityPopup.showReader
         item.accessibilityLabel = L10n.Accessibility.Speech.showReader
-        item.setCheckboxMenuRepresentation(title: L10n.AccessibilityPopup.showReader, image: Asset.Images.pdfRawReader.image.withRenderingMode(.alwaysTemplate))
+        item.setCheckboxMenuRepresentation(title: L10n.AccessibilityPopup.showReader, image: UIImage.readingModeIcon)
 
         self.item = item
         self.button = button
+    }
+}
+
+extension UIImage {
+    /// The reading mode button's icon: the SF Symbol that Safari's reader uses with Liquid Glass, Zotero's own before.
+    static var readingModeIcon: UIImage {
+        if #available(iOS 26.0.0, *), let image = UIImage(systemName: "doc.plaintext") {
+            return image
+        }
+        return Asset.Images.pdfRawReader.image.withRenderingMode(.alwaysTemplate)
     }
 }

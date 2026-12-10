@@ -34,7 +34,7 @@ class ItemDetailAbstractContentView: UIView {
     }
 
     private var showMoreLessFont: UIFont {
-        return UIFont.systemFont(ofSize: 13)
+        return UIFont.preferredFont(forTextStyle: .footnote)
     }
 
     override func awakeFromNib() {

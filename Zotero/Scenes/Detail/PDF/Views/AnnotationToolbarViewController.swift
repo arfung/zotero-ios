@@ -86,6 +86,8 @@ class AnnotationToolbarViewController: UIViewController {
     // MARK: - Public
 
     let size: CGFloat
+    /// The toolbar's Liquid Glass background, `nil` before iOS 26, where the toolbar has an opaque background.
+    private var glassView: UIVisualEffectView?
     weak var delegate: AnnotationToolbarDelegate?
     private(set) weak var colorPickerButton: UIButton!
     private(set) weak var undoButton: UIButton?
@@ -139,7 +141,12 @@ class AnnotationToolbarViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.backgroundColor = Asset.Colors.navbarBackground.color
+        if #available(iOS 26.0.0, *) {
+            // The toolbar floats over the document on glass, like the bars
+            glassView = view.addGlassBackground(cornerConfiguration: .capsule())
+        } else {
+            view.backgroundColor = Asset.Colors.navbarBackground.color
+        }
         view.addInteraction(UILargeContentViewerInteraction())
         view.translatesAutoresizingMaskIntoConstraints = false
         view.setContentHuggingPriority(.required, for: .horizontal)
@@ -323,7 +330,12 @@ class AnnotationToolbarViewController: UIViewController {
     // MARK: - Layout
 
     private func applyLayout() {
-        view.layer.cornerRadius = rotation == .vertical ? 8 : 0
+        if #available(iOS 26.0.0, *), let glassView {
+            // Floating beside the document it's a capsule, like other glass controls. Docked across the top it spans the view edge to edge.
+            glassView.cornerConfiguration = rotation == .vertical ? .capsule() : .corners(radius: .fixed(0))
+        } else {
+            view.layer.cornerRadius = rotation == .vertical ? 8 : 0
+        }
         view.layer.masksToBounds = false
         hairlineView.isHidden = rotation == .vertical
 

@@ -168,10 +168,16 @@ final class IntraDocumentNavigationButtonsHandler {
     }
 
     private func createButton(title: String, imageSystemName: String, action: UIAction) -> UIButton {
-        var configuration = UIButton.Configuration.plain()
+        var configuration: UIButton.Configuration
+        if #available(iOS 26.0.0, *) {
+            // The button floats over the document, on glass like other floating controls
+            configuration = .glass()
+        } else {
+            configuration = .plain()
+            configuration.background.backgroundColor = Asset.Colors.navbarBackground.color
+        }
         configuration.image = UIImage(systemName: imageSystemName, withConfiguration: UIImage.SymbolConfiguration(scale: .small))
         configuration.baseForegroundColor = Asset.Colors.zoteroBlueWithDarkMode.color
-        configuration.background.backgroundColor = Asset.Colors.navbarBackground.color
         configuration.imagePadding = 8
         let button = UIButton(configuration: configuration)
         button.configurationUpdateHandler = { [weak self] button in

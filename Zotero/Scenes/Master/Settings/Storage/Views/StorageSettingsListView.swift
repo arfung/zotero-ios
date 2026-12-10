@@ -30,7 +30,7 @@ struct StorageSettingsListView: View {
                     Button {
                         self.coordinatorDelegate?.showDeleteAllStorageAlert(viewModel: self.viewModel)
                     } label: {
-                        Text(L10n.Settings.Storage.deleteAll).foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                        Text(L10n.Settings.Storage.deleteAll).foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
                     }
                 }
             }

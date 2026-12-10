@@ -58,14 +58,14 @@ final class AnnotationCell: UITableViewCell {
 
         let selectionView = UIView()
         selectionView.backgroundColor = .systemGray6
-        selectionView.layer.cornerRadius = 10
+        selectionView.setConcentricCorners(minimum: 10)
         selectionView.layer.borderColor = Asset.Colors.annotationSelectedCellBorder.color.cgColor
         selectionView.layer.masksToBounds = true
         selectionView.translatesAutoresizingMaskIntoConstraints = false
         self.selectionView = selectionView
 
         let annotationView = AnnotationView(layout: PDFReaderLayout.annotationLayout, commentPlaceholder: L10n.Pdf.AnnotationsSidebar.addComment)
-        annotationView.layer.cornerRadius = 10
+        annotationView.setConcentricCorners(minimum: 10)
         annotationView.layer.masksToBounds = true
         self.annotationView = annotationView
 

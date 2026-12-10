@@ -36,12 +36,12 @@ struct CiteSettingsView: View {
                         Image(systemName: "chevron.right")
                             .imageScale(.medium)
                     }
-                    .foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
+                    .foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
                 }
             }
         }
         .listStyle(GroupedListStyle())
-        .navigationBarTitle(L10n.Settings.Cite.title)
+        .navigationTitle(L10n.Settings.Cite.title)
         .onAppear {
             self.viewModel.process(action: .load)
         }

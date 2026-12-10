@@ -17,6 +17,13 @@ extension UIResponder {
 }
 
 extension UIViewController {
+    /// For a short sheet on iPhone: it opens at half height over what it changes, which stays visible, and can be pulled up to full height.
+    func useHalfHeightSheet() {
+        guard let sheetPresentationController else { return }
+        sheetPresentationController.detents = [.medium(), .large()]
+        sheetPresentationController.prefersGrabberVisible = true
+    }
+
     func showAlert(for error: Error, cancelled: @escaping () -> Void) {
         let controller = UIAlertController(title: "Error", message: error.localizedDescription, preferredStyle: .alert)
         controller.addAction(UIAlertAction(title: "Ok", style: .cancel, handler: { _ in

@@ -28,7 +28,7 @@ struct ExportLocalePickerView: View {
                         self.presentationMode.wrappedValue.dismiss()
                     } label: {
                         SinglePickerRow(text: locale.name, isSelected: (self.viewModel.state.selected == locale.id))
-                            .foregroundColor(Color(self.textColor))
+                            .foregroundStyle(Color(self.textColor))
                     }
                 }
             }
@@ -36,9 +36,7 @@ struct ExportLocalePickerView: View {
     }
 
     private var textColor: UIColor {
-        return UIColor(dynamicProvider: { traitCollection -> UIColor in
-            return traitCollection.userInterfaceStyle == .dark ? .white : .black
-        })
+        return UIColor.label
     }
 }
 

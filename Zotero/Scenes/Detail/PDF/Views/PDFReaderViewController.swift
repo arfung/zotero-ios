@@ -322,7 +322,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         /// gate it opens PSPDFKit's plain text reader, which is a one-way presentation and so keeps a plain button.
         func createReadingModeButton(isEnabled: Bool) -> UIBarButtonItem {
             guard FeatureGates.enabled.contains(.readingMode) else {
-                let item = UIBarButtonItem(image: Asset.Images.pdfRawReader.image, style: .plain, target: nil, action: nil)
+                let item = UIBarButtonItem(image: .readingModeIcon, style: .plain, target: nil, action: nil)
                 item.isEnabled = isEnabled
                 item.accessibilityLabel = L10n.Accessibility.Speech.showReader
                 item.title = L10n.AccessibilityPopup.showReader
@@ -571,7 +571,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                 documentController?.disableAnnotationTools()
             }
             annotationToolbarHandler?.set(hidden: hidden, animated: true)
-            toolbarButton.checkboxButton?.isSelected = toolbarState.visible
+            toolbarButton.isToggleOn = toolbarState.visible
             updateNavigationBarTrailingItems()
             applyNavigationBarButtons(windowSize: windowSize)
         }
@@ -600,9 +600,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
             switch state {
             case .preparing:
-                let indicator = UIActivityIndicatorView(style: .medium)
-                indicator.startAnimating()
-                let button = UIBarButtonItem(customView: indicator)
+                let button = UIBarButtonItem.activityIndicator()
                 button.tag = NavigationBarButton.share.rawValue
                 items[shareId] = button
 

@@ -148,9 +148,7 @@ final class HtmlAttributedStringConverter {
             wholeStringAttributes[.font] = UIFont.preferredFont(for: .body, weight: .regular)
         }
         if wholeStringAttributes[.foregroundColor] == nil {
-            wholeStringAttributes[.foregroundColor] = UIColor(dynamicProvider: { traitCollection in
-                return traitCollection.userInterfaceStyle == .light ? .black : .white
-            })
+            wholeStringAttributes[.foregroundColor] = UIColor.label
         }
         let attributedString = NSMutableAttributedString(string: strippedText, attributes: wholeStringAttributes)
         let baseFont = wholeStringAttributes[.font] as! UIFont

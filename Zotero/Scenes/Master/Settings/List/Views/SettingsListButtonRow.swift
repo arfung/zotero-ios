@@ -16,17 +16,17 @@ struct SettingsListButtonRow: View {
     var body: some View {
         HStack {
             Text(self.text)
-                .foregroundColor(Color(self.textColor))
+                .foregroundStyle(Color(self.textColor))
 
             Spacer()
 
             if let text = self.detailText {
                 Text(text)
-                    .foregroundColor(Color(UIColor.systemGray))
+                    .foregroundStyle(Color(UIColor.systemGray))
             }
 
             Image(systemName: "chevron.right")
-                .foregroundColor(Color(UIColor.systemGray))
+                .foregroundStyle(Color(UIColor.systemGray))
                 .font(.body.weight(.semibold))
                 .imageScale(.small)
                 .opacity(0.7)
@@ -37,9 +37,7 @@ struct SettingsListButtonRow: View {
         if !self.enabled {
             return .systemGray
         }
-        return UIColor(dynamicProvider: { traitCollection -> UIColor in
-            return traitCollection.userInterfaceStyle == .dark ? .white : .black
-        })
+        return UIColor.label
     }
 }
 

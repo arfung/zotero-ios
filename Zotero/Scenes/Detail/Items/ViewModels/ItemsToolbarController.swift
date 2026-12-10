@@ -240,6 +240,10 @@ final class ItemsToolbarController {
 
             let titleButton = UIBarButtonItem(customView: createTitleView())
             titleButton.tag = ToolbarItem.title.tag
+            if #available(iOS 26.0.0, *) {
+                // Status text, like the filtered item count, reads as part of the bar rather than as a button on glass
+                titleButton.hidesSharedBackground = true
+            }
 
             var items: [UIBarButtonItem] = [.fixedSpace(fixedSpaceWidth), filterButton, .flexibleSpace(), titleButton]
 
@@ -255,15 +259,19 @@ final class ItemsToolbarController {
                 items.insert(documentWorkerButton, at: 1)
             }
 
+            items.append(.flexibleSpace())
+            if #available(iOS 26.0.0, *), UIDevice.current.userInterfaceIdiom == .phone, isCompact {
+                // The items search sits in the bottom toolbar, within reach of the thumb, and opens into a field there
+                items.append(viewController.navigationItem.searchBarPlacementBarButtonItem)
+            }
             if data.allowsManualSort {
                 let action = ItemAction(type: .sort)
                 let sortButton = UIBarButtonItem(image: action.image, menu: createSortMenu(for: data.sortType))
                 sortButton.tag = ToolbarItem.sort.tag
                 sortButton.accessibilityLabel = L10n.Accessibility.Items.sortItems
-                items.append(contentsOf: [.flexibleSpace(), sortButton, .fixedSpace(fixedSpaceWidth)])
-            } else {
-                items.append(contentsOf: [.flexibleSpace(), .fixedSpace(fixedSpaceWidth)])
+                items.append(sortButton)
             }
+            items.append(.fixedSpace(fixedSpaceWidth))
 
             return items
 

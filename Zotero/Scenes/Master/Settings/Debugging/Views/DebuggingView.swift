@@ -18,13 +18,13 @@ struct DebuggingView: View {
                     Button {
                         viewModel.process(action: .cancelLogging)
                     } label: {
-                        Text(L10n.Settings.cancelLogging).foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                        Text(L10n.Settings.cancelLogging).foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
                     }
 
                     Button {
                         viewModel.process(action: .stopLogging)
                     } label: {
-                        Text(L10n.Settings.stopLogging).foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                        Text(L10n.Settings.stopLogging).foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
                     }
 
                     Text(L10n.Settings.loggingDesc1)
@@ -33,13 +33,13 @@ struct DebuggingView: View {
                     Button {
                         viewModel.process(action: .startImmediateLogging)
                     } label: {
-                        Text(L10n.Settings.startLogging).foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                        Text(L10n.Settings.startLogging).foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
                     }
 
                     Button {
                         viewModel.process(action: .startLoggingOnNextLaunch)
                     } label: {
-                        Text(L10n.Settings.startLoggingOnLaunch).foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                        Text(L10n.Settings.startLoggingOnLaunch).foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
                     }
                 }
             }
@@ -49,13 +49,13 @@ struct DebuggingView: View {
                     Button {
                         self.viewModel.process(action: .showLogs)
                     } label: {
-                        Text(L10n.Settings.viewOutput).foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                        Text(L10n.Settings.viewOutput).foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
                     }
 
                     Button {
                         viewModel.process(action: .clearLogs)
                     } label: {
-                        Text(L10n.Settings.clearOutput).foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                        Text(L10n.Settings.clearOutput).foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
                     }
 
                     Text(L10n.Settings.linesLogged(viewModel.state.numberOfLines))
@@ -66,7 +66,7 @@ struct DebuggingView: View {
                 Button {
                     viewModel.process(action: .exportDb)
                 } label: {
-                    Text(L10n.Settings.exportDb).foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                    Text(L10n.Settings.exportDb).foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
                 }
             }
 
@@ -83,7 +83,7 @@ struct DebuggingView: View {
         .onTapGesture(count: 6, perform: {
             self.viewModel.process(action: .setAdvancedVisible(true))
         })
-        .navigationBarTitle(L10n.Settings.debug)
+        .navigationTitle(L10n.Settings.debug)
     }
 }
 

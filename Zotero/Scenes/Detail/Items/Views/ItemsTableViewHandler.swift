@@ -240,7 +240,7 @@ final class ItemsTableViewHandler: NSObject {
         tableView.estimatedRowHeight = 60
         tableView.allowsMultipleSelectionDuringEditing = true
         // keyboardDismissMode is device based, regardless of horizontal size class.
-        tableView.keyboardDismissMode = UIDevice.current.userInterfaceIdiom == .phone ? .interactive : .none
+        tableView.keyboardDismissMode = tableView.traitCollection.userInterfaceIdiom == .phone ? .interactive : .none
         tableView.shouldGroupAccessibilityChildren = true
 
         tableView.register(UINib(nibName: "ItemCell", bundle: nil), forCellReuseIdentifier: Self.cellId)

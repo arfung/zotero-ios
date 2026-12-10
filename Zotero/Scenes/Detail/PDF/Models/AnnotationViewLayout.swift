@@ -28,7 +28,7 @@ struct AnnotationViewLayout {
 
     let showsContent: Bool
     let scrollableBody: Bool
-    let showDoneButton: Bool
+    var showDoneButton: Bool
 
     init(type: AnnotationView.Kind) {
         horizontalInset = 16
@@ -62,7 +62,8 @@ struct AnnotationViewLayout {
             commentMinHeight = lineHeight * 3
             scrollableBody = true
             backgroundColor = Asset.Colors.annotationPopoverBackground.color
-            showDoneButton = UIDevice.current.userInterfaceIdiom == .phone
+            // A popover closes by tapping outside it, so it has no Done button. The popover controller turns it off when it's shown as one.
+            showDoneButton = true
         }
     }
 }

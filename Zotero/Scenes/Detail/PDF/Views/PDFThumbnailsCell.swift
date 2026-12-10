@@ -87,7 +87,7 @@ final class PDFThumbnailsCell: UICollectionViewListCell {
             let selectionBackground = UIView()
             selectionBackground.translatesAutoresizingMaskIntoConstraints = false
             selectionBackground.backgroundColor = .systemGray3
-            selectionBackground.layer.cornerRadius = 8
+            selectionBackground.setConcentricCorners(minimum: 8)
             selectionBackground.layer.masksToBounds = true
             selectionBackground.isHidden = true
             addSubview(selectionBackground)

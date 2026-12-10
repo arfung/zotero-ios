@@ -1087,7 +1087,7 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
                 guard let dataUrl = params["image"] as? String,
                       let base64 = dataUrl.split(separator: ",", maxSplits: 1).last,
                       let imageData = Data(base64Encoded: String(base64)),
-                      let image = UIImage(data: imageData, scale: UIScreen.main.scale)
+                      let image = UIImage(data: imageData, scale: traitCollection.displayScale)
                 else { return }
                 annotationPreviews[key] = image
                 annotationPreviewRendered.on(.next((key, image)))
@@ -1099,7 +1099,7 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
                       let dataUrl = thumbnail["image"] as? String,
                       let base64 = dataUrl.split(separator: ",", maxSplits: 1).last,
                       let imageData = Data(base64Encoded: String(base64)),
-                      let image = UIImage(data: imageData, scale: UIScreen.main.scale)
+                      let image = UIImage(data: imageData, scale: traitCollection.displayScale)
                 else {
                     DDLogWarn("HtmlEpubDocumentViewController: event \(event) has invalid thumbnail")
                     return

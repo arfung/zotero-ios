@@ -88,7 +88,8 @@ final class ReadAloudViewHandler<Delegate: SpeechManagerDelegate> {
         // Detecting horizontalSizeClass == .compact is not reliable, as the controller can still be shown as formSheet even when horizontalSizeClass is .regular. Therefore the safest way to check
         // whether the controller is shown as form sheet or popover is to check view size. However the controller doesn't have to be visible all the time, so when the controller is not visible,
         // we just check the size class. This way there can be discrepancies between popover/formSheet and overlay/toolbar, but realistically most people won't really see this.
-        if UIDevice.current.userInterfaceIdiom == .phone {
+        // A compact width or height, like on an iPhone or the outer screen of iPhone Duo, always presents as a sheet
+        if viewController.traitCollection.horizontalSizeClass == .compact || viewController.traitCollection.verticalSizeClass == .compact {
             return true
         }
         if let presentedViewController = viewController.presentedViewController {

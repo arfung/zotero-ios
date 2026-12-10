@@ -32,7 +32,7 @@ class LogsViewController: UIViewController {
 
     override func loadView() {
         self.view = UIView()
-        self.view.backgroundColor = .white
+        self.view.backgroundColor = .systemBackground
     }
 
     override func viewDidLoad() {

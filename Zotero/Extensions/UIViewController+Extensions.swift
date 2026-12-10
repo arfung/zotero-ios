@@ -17,6 +17,13 @@ extension UIResponder {
 }
 
 extension UIViewController {
+    /// For a short sheet on iPhone: it opens at half height over what it changes, which stays visible, and can be pulled up to full height.
+    func useHalfHeightSheet() {
+        guard let sheetPresentationController else { return }
+        sheetPresentationController.detents = [.medium(), .large()]
+        sheetPresentationController.prefersGrabberVisible = true
+    }
+
     func showAlert(for error: Error, cancelled: @escaping () -> Void) {
         let controller = UIAlertController(title: "Error", message: error.localizedDescription, preferredStyle: .alert)
         controller.addAction(UIAlertAction(title: "Ok", style: .cancel, handler: { _ in
@@ -68,5 +75,13 @@ extension UIViewController {
         }
         // Parent also didn't return a scene. Trying presenting view controller.
         return presentingViewController?.scene
+    }
+}
+
+extension UITraitCollection {
+    /// Whether the window has room in both directions to show small screens, like tool options or search, as popovers beside what they're
+    /// about. Where it doesn't, like on an iPhone, on the outer screen of iPhone Duo or in a narrow iPad window, they show as sheets.
+    var hasRoomForPopovers: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .regular
     }
 }

@@ -75,6 +75,17 @@ final class ColorPickerCircleView: UIView {
         let color = UIColor(hex: hexColor)
         self.setupCircleLayer(color: color)
         self.setupSelectionLayer(color: color)
+
+        onDisplayScaleChange { [weak self] in
+            guard let self else { return }
+            circleLayer.rasterizationScale = traitCollection.displayScale
+            selectionLayer.rasterizationScale = traitCollection.displayScale
+        }
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (self: ColorPickerCircleView, _: UITraitCollection) in
+                self.selectionLayer.strokeColor = self.backgroundColor?.cgColor
+            }
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -83,6 +94,8 @@ final class ColorPickerCircleView: UIView {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        // From iOS 17 the trait change registration in `init` handles this.
+        if #available(iOS 17.0, *) { return }
         self.selectionLayer.strokeColor = self.backgroundColor?.cgColor
     }
 
@@ -122,7 +135,7 @@ final class ColorPickerCircleView: UIView {
     private func setupCircleLayer(color: UIColor) {
         self.circleLayer.fillColor = color.cgColor
         self.circleLayer.shouldRasterize = true
-        self.circleLayer.rasterizationScale = UIScreen.main.scale
+        self.circleLayer.rasterizationScale = traitCollection.displayScale
     }
 
     private func setupSelectionLayer(color: UIColor) {
@@ -130,7 +143,7 @@ final class ColorPickerCircleView: UIView {
         self.selectionLayer.fillColor = color.cgColor
         self.selectionLayer.lineWidth = self.selectionLineWidth
         self.selectionLayer.shouldRasterize = true
-        self.selectionLayer.rasterizationScale = UIScreen.main.scale
+        self.selectionLayer.rasterizationScale = traitCollection.displayScale
         self.selectionLayer.actions = ["hidden": NSNull()]
     }
 }

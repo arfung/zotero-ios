@@ -34,9 +34,9 @@ final class LibraryCell: UITableViewCell {
 
     private func image(for state: LibraryState) -> UIImage {
         switch state {
-        case .normal: return Asset.Images.Cells.library.image
-        case .locked: return Asset.Images.Cells.libraryReadonly.image
-        case .archived: return Asset.Images.Cells.libraryArchived.image
+        case .normal: return .libraryIcon()
+        case .locked: return .libraryIcon(readOnly: true)
+        case .archived: return .libraryIcon(archived: true)
         }
     }
 

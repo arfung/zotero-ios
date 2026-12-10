@@ -64,7 +64,11 @@ final class ReadAloudHighlighterOverlayView: UIView {
         backgroundColor = .systemBackground
         layer.cornerRadius = 13
         layer.masksToBounds = true
-        layer.borderWidth = 1 / UIScreen.main.scale
+        layer.borderWidth = 1 / traitCollection.displayScale
+        onDisplayScaleChange { [weak self] in
+            guard let self else { return }
+            layer.borderWidth = 1 / traitCollection.displayScale
+        }
         layer.borderColor = UIColor.separator.cgColor
 
         let textLabel = createTextLabel()
@@ -85,7 +89,7 @@ final class ReadAloudHighlighterOverlayView: UIView {
                 separator.topAnchor.constraint(equalTo: textContainer.bottomAnchor, constant: 12),
                 separator.leadingAnchor.constraint(equalTo: leadingAnchor),
                 separator.trailingAnchor.constraint(equalTo: trailingAnchor),
-                separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                pixelConstraint(separator.heightAnchor),
                 buttonStack.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 4),
                 buttonStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
                 trailingAnchor.constraint(equalTo: buttonStack.trailingAnchor, constant: 8),
@@ -100,7 +104,7 @@ final class ReadAloudHighlighterOverlayView: UIView {
                 separator.topAnchor.constraint(equalTo: buttonStack.bottomAnchor, constant: 4),
                 separator.leadingAnchor.constraint(equalTo: leadingAnchor),
                 separator.trailingAnchor.constraint(equalTo: trailingAnchor),
-                separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                pixelConstraint(separator.heightAnchor),
                 textContainer.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 12),
                 textContainer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
                 trailingAnchor.constraint(equalTo: textContainer.trailingAnchor, constant: 12),

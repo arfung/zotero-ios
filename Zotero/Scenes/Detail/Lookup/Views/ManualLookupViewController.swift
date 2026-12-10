@@ -139,7 +139,7 @@ class ManualLookupViewController: UIViewController {
     private func setupCloseCancelAllBarButtons() {
         navigationItem.rightBarButtonItem = nil
 
-        let closeItem = UIBarButtonItem(title: L10n.close, style: .plain, target: nil, action: nil)
+        let closeItem = UIBarButtonItem.close()
         closeItem.rx.tap.subscribe(onNext: { [weak self] in
             guard let self else { return }
             coordinatorDelegate?.acknowledgeFailures = true
@@ -170,7 +170,7 @@ class ManualLookupViewController: UIViewController {
     }
 
     private func updatePreferredContentSize() {
-        guard UIDevice.current.userInterfaceIdiom == .pad, traitCollection.horizontalSizeClass != .compact else { return }
+        guard traitCollection.userInterfaceIdiom == .pad, traitCollection.horizontalSizeClass != .compact else { return }
         let size = self.view.systemLayoutSizeFitting(CGSize(width: ManualLookupViewController.width, height: .greatestFiniteMagnitude))
         self.preferredContentSize = CGSize(width: ManualLookupViewController.width, height: size.height - self.view.safeAreaInsets.top)
         self.navigationController?.preferredContentSize = self.preferredContentSize
@@ -181,7 +181,7 @@ class ManualLookupViewController: UIViewController {
     private func setup() {
         self.view.backgroundColor = .systemGroupedBackground
         self.titleLabel.text = L10n.Lookup.title
-        self.roundedContainer.layer.cornerRadius = 10
+        self.roundedContainer.setConcentricCorners(minimum: 10)
         self.roundedContainer.layer.masksToBounds = true
 
         let responder = LiveTextResponder(viewModel: self.viewModel)
@@ -222,7 +222,7 @@ class ManualLookupViewController: UIViewController {
     }
 
     private func updateLayout(currentTraitCollection: UITraitCollection?) {
-        let usesCompactLayout = UIDevice.current.userInterfaceIdiom == .phone || currentTraitCollection?.horizontalSizeClass == .compact
+        let usesCompactLayout = traitCollection.userInterfaceIdiom == .phone || currentTraitCollection?.horizontalSizeClass == .compact
         padBottomConstraint?.isActive = !usesCompactLayout
         compactBottomConstraint?.isActive = usesCompactLayout
         updatePreferredContentSize()

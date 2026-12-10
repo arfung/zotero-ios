@@ -62,7 +62,7 @@ extension ParentWithSidebarController {
     }
 
     var sidebarWidth: CGFloat {
-        return PDFReaderLayout.sidebarWidth
+        return PDFReaderLayout.sidebarWidth(forViewWidth: view.bounds.width, traitCollection: traitCollection)
     }
 
     /// Builds the navigation bar from item groups so that, when the bar runs out of room, the overflow items collapse
@@ -124,7 +124,7 @@ extension ParentWithSidebarController {
     /// iPhone Duo the status bar sits in the top trailing corner, beside the navigation bar, and the window keeps a safe area inset on
     /// that side; no other iPhone window is taller than wide and has a side inset.
     var isNavigationBarSharingRowWithStatusBar: Bool {
-        guard UIDevice.current.userInterfaceIdiom == .phone, let window = view.window else { return false }
+        guard traitCollection.userInterfaceIdiom == .phone, let window = view.window else { return false }
         let insets = window.safeAreaInsets
         return window.bounds.height > window.bounds.width && (insets.left > 0 || insets.right > 0)
     }
@@ -140,11 +140,24 @@ extension ParentWithSidebarController {
     }
 
     func createToolbarButton() -> UIBarButtonItem {
+        if #available(iOS 26.0.0, *) {
+            // A standard toggle, which takes part in the bar's glass groups and overflow menu
+            let item = UIBarButtonItem.toggle(
+                title: L10n.Accessibility.Pdf.toggleAnnotationToolbar,
+                image: UIImage(systemName: "pencil.and.outline"),
+                isOn: !isDocumentLocked && isToolbarVisible
+            ) { [weak self] item in
+                self?.setAnnotationToolbar(hidden: item.isToggleOn)
+            }
+            item.isEnabled = !isDocumentLocked
+            item.largeContentSizeImage = UIImage(systemName: "pencil.and.outline", withConfiguration: UIImage.SymbolConfiguration(scale: .large))
+            return item
+        }
         let image = UIImage(systemName: "pencil.and.outline")?.applyingSymbolConfiguration(.init(scale: .large))
         let checkbox = CheckboxButton(image: image!, contentInsets: NSDirectionalEdgeInsets(top: 11, leading: 6, bottom: 9, trailing: 6), cornerStyle: .capsule)
         checkbox.scalesLargeContentImage = true
         checkbox.deselectedBackgroundColor = .clear
-        checkbox.deselectedTintColor = isDocumentLocked ? .gray : Asset.Colors.zoteroBlueWithDarkMode.color
+        checkbox.deselectedTintColor = isDocumentLocked ? .gray : .readerToolTint
         checkbox.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
         checkbox.selectedTintColor = .white
         checkbox.isSelected = !isDocumentLocked && isToolbarVisible
@@ -176,7 +189,7 @@ extension ParentWithSidebarController {
     }
 
     func setAnnotationToolbar(hidden: Bool) {
-        toolbarButton.checkboxButton?.isSelected = !hidden
+        toolbarButton.isToggleOn = !hidden
         annotationToolbarHandler?.set(hidden: hidden, animated: true)
         if hidden {
             documentController?.disableAnnotationTools()

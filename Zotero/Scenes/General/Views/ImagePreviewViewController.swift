@@ -118,7 +118,7 @@ final class ImagePreviewViewController: UIViewController {
     }
 
     private func setupNavigationBar() {
-        let closeItem = UIBarButtonItem(title: L10n.close, style: .plain, target: nil, action: nil)
+        let closeItem = UIBarButtonItem.close()
         closeItem.rx
                  .tap
                  .observe(on: MainScheduler.instance)

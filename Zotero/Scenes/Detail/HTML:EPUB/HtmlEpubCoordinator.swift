@@ -131,7 +131,7 @@ final class HtmlEpubCoordinator: ReaderCoordinator {
         )
         let controller = HtmlEpubReaderViewController(
             viewModel: ViewModel(initialState: state, handler: handler),
-            compactSize: UIDevice.current.isCompactReaderWidth(size: parentNavigationController.view.frame.size),
+            compactSize: parentNavigationController.traitCollection.isCompactReaderWidth(size: parentNavigationController.view.frame.size),
             dbStorage: dbStorage,
             documentWorkerController: userControllers.documentWorkerController,
             speechPlaybackOwnership: controllers.speechPlaybackOwnership,

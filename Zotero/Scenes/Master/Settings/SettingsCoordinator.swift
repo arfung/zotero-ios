@@ -274,7 +274,8 @@ extension SettingsCoordinator: SettingsCoordinatorDelegate {
             viewModel?.process(action: .add(style))
         }
         controller.coordinatorDelegate = self
-        controller.preferredContentSize = UIScreen.main.bounds.size
+        // As large as the settings window allows
+        controller.preferredContentSize = navigationController?.view.window?.bounds.size ?? SettingsCoordinator.defaultSize
         self.navigationController?.pushViewController(controller, animated: true)
     }
 

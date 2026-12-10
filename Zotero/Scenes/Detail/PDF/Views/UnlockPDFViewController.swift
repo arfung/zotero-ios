@@ -48,7 +48,7 @@ class UnlockPDFViewController: UIViewController {
     private func resetAdditionalLabelIfNeeded() {
         guard self.additionalLabel.textColor == .red else { return }
         self.additionalLabel.text = L10n.Pdf.Locked.enterPassword
-        self.additionalLabel.textColor = .darkGray
+        self.additionalLabel.textColor = .secondaryLabel
     }
     
     // MARK: - Setups
@@ -57,11 +57,11 @@ class UnlockPDFViewController: UIViewController {
         self.view.backgroundColor = .systemGray6
 
         let icon = UIImageView(image: UIImage(systemName: "lock.doc", withConfiguration: UIImage.SymbolConfiguration(weight: .ultraLight)))
-        icon.tintColor = .gray
+        icon.tintColor = .secondaryLabel
 
         let lockedLabel = UILabel()
         lockedLabel.font = .preferredFont(forTextStyle: .headline)
-        lockedLabel.textColor = .gray
+        lockedLabel.textColor = .secondaryLabel
         lockedLabel.text = L10n.Pdf.Locked.locked
 
         let topContainer = UIStackView(arrangedSubviews: [icon, lockedLabel])
@@ -89,14 +89,14 @@ class UnlockPDFViewController: UIViewController {
 
         let inputContainer = UIView()
         inputContainer.backgroundColor = .systemBackground
-        inputContainer.layer.cornerRadius = 8
+        inputContainer.setConcentricCorners(minimum: 8)
         inputContainer.layer.masksToBounds = true
         inputContainer.addSubview(input)
 
         let additionalLabel = UILabel()
         additionalLabel.font = .preferredFont(forTextStyle: .footnote)
         additionalLabel.textAlignment = .center
-        additionalLabel.textColor = .darkGray
+        additionalLabel.textColor = .secondaryLabel
         additionalLabel.text = L10n.Pdf.Locked.enterPassword
         self.additionalLabel = additionalLabel
 

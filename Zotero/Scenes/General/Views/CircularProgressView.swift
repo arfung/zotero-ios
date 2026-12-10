@@ -115,6 +115,12 @@ final class CircularProgressView: UIView {
         let progressLayer = self.createProgressLayer()
         self.layer.addSublayer(progressLayer)
         self.progressLayer = progressLayer
+
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitDisplayScale.self]) { (self: CircularProgressView, _: UITraitCollection) in
+                self.circleLayer.rasterizationScale = self.traitCollection.displayScale
+            }
+        }
     }
 
     private func createCircleLayer() -> CAShapeLayer {
@@ -123,7 +129,7 @@ final class CircularProgressView: UIView {
         layer.lineWidth = self.lineWidth
         layer.strokeColor = UIColor.systemGray5.cgColor
         layer.shouldRasterize = true
-        layer.rasterizationScale = UIScreen.main.scale
+        layer.rasterizationScale = traitCollection.displayScale
         return layer
     }
 

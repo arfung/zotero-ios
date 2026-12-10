@@ -103,10 +103,7 @@ final class NoteEditorViewController: UIViewController {
 
     private func setupNavbarItems(isClosing: Bool) {
         if isClosing {
-            let activityIndicator = UIActivityIndicatorView(style: .medium)
-            activityIndicator.color = .gray
-            activityIndicator.startAnimating()
-            navigationItem.rightBarButtonItem = UIBarButtonItem(customView: activityIndicator)
+            navigationItem.rightBarButtonItem = .activityIndicator(color: .gray)
             return
         }
 
@@ -213,7 +210,7 @@ final class NoteEditorViewController: UIViewController {
             let data = WebViewEncoder.encodeAsJSONForJavascript([
                 "value": viewModel.state.text,
                 "readOnly": viewModel.state.kind.readOnly,
-                "showIndentButtons": UIDevice.current.userInterfaceIdiom == .phone
+                "showIndentButtons": traitCollection.userInterfaceIdiom == .phone
             ])
             webView.call(javascript: "start(\(data));").subscribe().disposed(by: disposeBag)
 
@@ -285,7 +282,7 @@ final class NoteEditorViewController: UIViewController {
 
         for (idx, tag) in tags.enumerated() {
             let (color, type) = TagColorGenerator.uiColor(for: tag.color)
-            let textColor = UIColor { $0.userInterfaceStyle == .light ? .darkText : .white }
+            let textColor = UIColor.label
 
             switch type {
             case .border:

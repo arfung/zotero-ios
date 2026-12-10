@@ -37,7 +37,12 @@ final class CollectionCellContentView: UIView {
         badgeContainer.backgroundColor = badgeBackgroundColor
         contentToRightConstraint.isActive = false
         setupCarPlayImage()
-        separatorHeight.constant = 1 / UIScreen.main.scale
+        separatorHeight.constant = 1 / traitCollection.displayScale
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitDisplayScale.self]) { (self: CollectionCellContentView, _: UITraitCollection) in
+                self.separatorHeight.constant = 1 / self.traitCollection.displayScale
+            }
+        }
         var chevronConfig = UIButton.Configuration.plain()
         chevronConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
         chevronButton.configuration = chevronConfig
@@ -78,7 +83,7 @@ final class CollectionCellContentView: UIView {
         toggleCollapsedAction = toggleCollapsed
         leftConstraint.constant = Self.horizontalInset + ((accessories.contains(.chevron) || accessories.contains(.chevronSpace)) ? 32 : 8)
 
-        iconImage.image = Asset.Images.Cells.library.image.withRenderingMode(.alwaysTemplate)
+        iconImage.image = UIImage.libraryIcon().withRenderingMode(.alwaysTemplate)
         titleLabel.text = libraryName
 
         updateBadgeView(for: 0)
@@ -135,7 +140,7 @@ final class CollectionCellContentView: UIView {
     }
 
     private func setup(with collection: Collection) {
-        iconImage.image = UIImage(named: collection.iconName)?.withRenderingMode(.alwaysTemplate)
+        iconImage.image = collection.iconImage?.withRenderingMode(.alwaysTemplate)
         iconImage.alpha = collection.isAvailable ? 1 : 0.6
         titleLabel.text = collection.name
         titleLabel.accessibilityLabel = collection.name

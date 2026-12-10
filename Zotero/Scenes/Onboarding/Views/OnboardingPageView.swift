@@ -55,12 +55,15 @@ final class OnboardingPageView: UIView {
 }
 
 extension OnboardingLayout {
+    /// Grows with the reader's text size, within what the page's fixed layout can hold.
     var titleFont: UIFont {
+        let size: CGFloat
         switch self {
-        case .big: return .systemFont(ofSize: 27)
-        case .medium: return .systemFont(ofSize: 20)
-        case .small: return .systemFont(ofSize: 17)
+        case .big: size = 27
+        case .medium: size = 20
+        case .small: size = 17
         }
+        return UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: size), maximumPointSize: size * 1.3)
     }
 
     fileprivate var kern: CGFloat {

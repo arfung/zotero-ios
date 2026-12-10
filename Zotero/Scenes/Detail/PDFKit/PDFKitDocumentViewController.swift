@@ -1364,7 +1364,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
                 guard let self, let page = document.page(at: pageIndex) else { return }
                 let bounds = page.bounds(for: .cropBox)
                 guard bounds.height > 0 else { return }
-                let scale = UIScreen.main.scale
+                let scale = traitCollection.displayScale
                 let height = maxHeight * scale
                 let image = page.thumbnail(of: CGSize(width: height * bounds.width / bounds.height, height: height), for: .cropBox)
                 let scaled = image.cgImage.map({ UIImage(cgImage: $0, scale: scale, orientation: .up) }) ?? image
@@ -1407,7 +1407,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             cgContext.translateBy(x: -rect.minX, y: -rect.minY)
             page.draw(with: .cropBox, to: cgContext)
         }
-        let preview = image.cgImage.map({ UIImage(cgImage: $0, scale: UIScreen.main.scale, orientation: .up) }) ?? image
+        let preview = image.cgImage.map({ UIImage(cgImage: $0, scale: traitCollection.displayScale, orientation: .up) }) ?? image
         annotationPreviews[key] = preview
         annotationPreviewRendered.onNext((key, preview))
     }

@@ -108,6 +108,11 @@ final class CitationBibliographyExportCoordinator: NSObject, Coordinator {
 }
 
 extension CitationBibliographyExportCoordinator: CitationBibliographyExportCoordinatorDelegate {
+    /// Pickers are as tall as the window allows.
+    private var maxPickerHeight: CGFloat {
+        navigationController?.view.window?.bounds.height ?? CitationBibliographyExportCoordinator.defaultSize.height
+    }
+
     func showStylePicker(picked: @escaping (Style) -> Void) {
         let handler = StylePickerActionHandler(dbStorage: self.controllers.bundledDataStorage)
         let state = StylePickerState(selected: Defaults.shared.exportStyleId)
@@ -115,7 +120,7 @@ extension CitationBibliographyExportCoordinator: CitationBibliographyExportCoord
 
         let view = StylePickerView(picked: picked)
         let controller = UIHostingController(rootView: view.environmentObject(viewModel))
-        controller.preferredContentSize = CGSize(width: CitationBibliographyExportCoordinator.defaultSize.width, height: UIScreen.main.bounds.size.height)
+        controller.preferredContentSize = CGSize(width: CitationBibliographyExportCoordinator.defaultSize.width, height: maxPickerHeight)
         self.navigationController?.pushViewController(controller, animated: true)
     }
 
@@ -126,7 +131,7 @@ extension CitationBibliographyExportCoordinator: CitationBibliographyExportCoord
 
         let view = ExportLocalePickerView(picked: picked)
         let controller = UIHostingController(rootView: view.environmentObject(viewModel))
-        controller.preferredContentSize = CGSize(width: CitationBibliographyExportCoordinator.defaultSize.width, height: UIScreen.main.bounds.size.height)
+        controller.preferredContentSize = CGSize(width: CitationBibliographyExportCoordinator.defaultSize.width, height: maxPickerHeight)
         self.navigationController?.pushViewController(controller, animated: true)
     }
 

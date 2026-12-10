@@ -92,6 +92,11 @@ final class MasterContainerViewController: UINavigationController {
         view.backgroundColor = .clear
         delegate = self
         setupView()
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: MasterContainerViewController, _: UITraitCollection) in
+                self.updateBottomSheetForSizeClasses()
+            }
+        }
         setBottomSheet(hidden: true)
 
         func setupView() {
@@ -157,7 +162,7 @@ final class MasterContainerViewController: UINavigationController {
                 dragIcon.centerXAnchor.constraint(equalTo: bottomContainer.centerXAnchor),
                 dragIcon.topAnchor.constraint(equalTo: bottomContainer.topAnchor, constant: Self.dragHandleTopOffset),
                 // separator
-                separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                view.pixelConstraint(separator.heightAnchor),
                 separator.topAnchor.constraint(equalTo: bottomContainer.topAnchor),
                 separator.leadingAnchor.constraint(equalTo: bottomContainer.leadingAnchor),
                 separator.trailingAnchor.constraint(equalTo: bottomContainer.trailingAnchor),
@@ -335,9 +340,15 @@ final class MasterContainerViewController: UINavigationController {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        // A phone can change between a layout which shows the tag filter in the sidebar and one which doesn't without the split view
-        // collapsing (e.g. when it's rotated)
-        guard UIDevice.current.userInterfaceIdiom == .phone, let splitViewController, !splitViewController.isCollapsed else { return }
+        // From iOS 17 the trait change registration in `viewDidLoad()` handles this.
+        if #available(iOS 17.0, *) { return }
+        updateBottomSheetForSizeClasses()
+    }
+
+    /// A window can change between a layout which shows the tag filter in the sidebar and one which doesn't without the split view collapsing
+    /// (e.g. when a phone is rotated).
+    private func updateBottomSheetForSizeClasses() {
+        guard let splitViewController, !splitViewController.isCollapsed else { return }
         let hidden = !splitViewController.traitCollection.showsTagFilterInSidebar
         guard hidden != isBottomSheetHidden else { return }
         setBottomSheet(hidden: hidden)
@@ -351,6 +362,14 @@ final class MasterContainerViewController: UINavigationController {
         } completion: { _ in
             self.updateBottomPosition()
         }
+    }
+
+    /// The tag filter at the bottom of the sidebar would cover the items of a collapsed split view, where it's shown with the item filters instead.
+    func updateBottomSheetForSplitView() {
+        guard let splitViewController else { return }
+        let hidden = splitViewController.isCollapsed || !splitViewController.traitCollection.showsTagFilterInSidebar
+        guard hidden != isBottomSheetHidden else { return }
+        setBottomSheet(hidden: hidden)
     }
 
     override func collapseSecondaryViewController(_ secondaryViewController: UIViewController, for splitViewController: UISplitViewController) {
@@ -451,10 +470,9 @@ extension MasterContainerViewController: UINavigationControllerDelegate {
 
 extension UITraitCollection {
     /// Whether the tag filter is shown at the bottom of the sidebar, next to the items, instead of in the popup with item filters. That's so
-    /// on an iPad with a regular width, and on a phone which is as roomy (e.g. an unfolded iPhone Duo). Other phones can have a regular width
-    /// in landscape too, but they are too low for it.
+    /// in a window which is roomy in both directions, like on an iPad with a regular width or an unfolded iPhone Duo. Phones can have a regular
+    /// width in landscape too, but they are too low for it.
     var showsTagFilterInSidebar: Bool {
-        guard horizontalSizeClass == .regular else { return false }
-        return UIDevice.current.userInterfaceIdiom == .pad || verticalSizeClass == .regular
+        return horizontalSizeClass == .regular && verticalSizeClass == .regular
     }
 }

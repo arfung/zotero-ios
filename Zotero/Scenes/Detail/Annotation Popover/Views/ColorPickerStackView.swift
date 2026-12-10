@@ -13,7 +13,9 @@ import RxSwift
 class ColorPickerStackView: UIStackView {
     enum ColumnsDistribution {
         case fixed(numberOfColumns: Int)
-        case fitInWidth(width: CGFloat)
+        /// As many columns as fit in the width given to `arrangeRows(forWidth:)`, so the rows can follow the window, like when iPhone Duo folds
+        /// or unfolds.
+        case fitInWidth
     }
 
     let hexColors: [String]
@@ -29,6 +31,8 @@ class ColorPickerStackView: UIStackView {
     let accessibilityLabelProvider: (_ hexColor: String, _ isSelected: Bool) -> String?
     let hexColorToggled: (_ hexColor: String) -> Void
     private let disposeBag: DisposeBag
+    private var allCircleViews: [ColorPickerCircleView] = []
+    private var arrangedColumns = 0
 
     init(
         hexColors: [String],
@@ -65,58 +69,66 @@ class ColorPickerStackView: UIStackView {
             spacing = circleOffset
             axis = .vertical
 
-            let columns = idealNumberOfColumns()
-            let rows = Int(ceil(Float(hexColors.count) / Float(columns)))
+            var circleViews: [ColorPickerCircleView] = []
+            for hexColor in hexColors {
+                let circleView = ColorPickerCircleView(hexColor: hexColor)
+                circleView.backgroundColor = circleBackgroundColor
+                circleView.circleSize = CGSize(width: circleSize, height: circleSize)
+                circleView.selectionLineWidth = circleSelectionLineWidth
+                circleView.selectionInset = circleSelectionInset
+                circleView.contentInsets = circleContentInsets
+                circleView.isAccessibilityElement = true
+                circleView.accessibilityLabel = accessibilityLabelProvider(hexColor, false)
+                circleView.tap
+                    .observe(on: MainScheduler.instance)
+                    .subscribe(onNext: { [weak self] _ in
+                        self?.hexColorToggled(hexColor)
+                    })
+                    .disposed(by: disposeBag)
+                circleViews.append(circleView)
+            }
+            self.allCircleViews = circleViews
 
-            for idx in 0..<rows {
-                let offset = idx * columns
-                var colorViews: [UIView] = []
+            switch columnsDistribution {
+            case .fixed(let numberOfColumns):
+                arrangeRows(columns: numberOfColumns)
 
-                for idy in 0..<columns {
-                    let id = offset + idy
-                    if id >= hexColors.count {
-                        break
-                    }
+            case .fitInWidth:
+                // Until there's a width to fit, all colors go in one row
+                arrangeRows(columns: hexColors.count)
+            }
+        }
+    }
 
-                    let hexColor = hexColors[id]
-                    let circleView = ColorPickerCircleView(hexColor: hexColor)
-                    circleView.backgroundColor = circleBackgroundColor
-                    circleView.circleSize = CGSize(width: circleSize, height: circleSize)
-                    circleView.selectionLineWidth = circleSelectionLineWidth
-                    circleView.selectionInset = circleSelectionInset
-                    circleView.contentInsets = circleContentInsets
-                    circleView.isAccessibilityElement = true
-                    circleView.accessibilityLabel = accessibilityLabelProvider(hexColor, false)
-                    circleView.tap
-                        .observe(on: MainScheduler.instance)
-                        .subscribe(onNext: { [weak self] _ in
-                            self?.hexColorToggled(hexColor)
-                        })
-                        .disposed(by: disposeBag)
-                    colorViews.append(circleView)
-                }
+    /// Arranges the colors in rows that fit in the given width. The view that holds the picker calls this as its own width changes, because the
+    /// picker's width follows its rows.
+    func arrangeRows(forWidth width: CGFloat) {
+        guard case .fitInWidth = columnsDistribution else { return }
+        arrangeRows(columns: max(1, Int(width / (circleSize + circleOffset + circleContentInsets.left + circleContentInsets.right))))
+    }
 
-                if let trailingSpacerView = trailingSpacerViewProvider(idx) {
-                    colorViews.append(trailingSpacerView)
-                }
+    private func arrangeRows(columns: Int) {
+        let columns = max(1, columns)
+        guard columns != arrangedColumns else { return }
+        arrangedColumns = columns
+        for view in arrangedSubviews {
+            removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
 
-                let colorRow = UIStackView(arrangedSubviews: colorViews)
-                colorRow.distribution = .fill
-                colorRow.spacing = circleOffset
-                colorRow.axis = .horizontal
-                addArrangedSubview(colorRow)
+        let rows = Int(ceil(Float(allCircleViews.count) / Float(columns)))
+        for idx in 0..<rows {
+            var colorViews: [UIView] = Array(allCircleViews[(idx * columns)..<min((idx + 1) * columns, allCircleViews.count)])
+
+            if let trailingSpacerView = trailingSpacerViewProvider(idx) {
+                colorViews.append(trailingSpacerView)
             }
 
-            func idealNumberOfColumns() -> Int {
-                switch columnsDistribution {
-                case .fixed(let numberOfColumns):
-                    return numberOfColumns
-
-                case .fitInWidth(let width):
-                    // Calculate number of circles which fit in whole screen width
-                    return Int(width / (circleSize + circleOffset + circleContentInsets.left + circleContentInsets.right))
-                }
-            }
+            let colorRow = UIStackView(arrangedSubviews: colorViews)
+            colorRow.distribution = .fill
+            colorRow.spacing = circleOffset
+            colorRow.axis = .horizontal
+            addArrangedSubview(colorRow)
         }
     }
 
@@ -160,14 +172,6 @@ class ColorPickerStackView: UIStackView {
     }
 
     private func circleViews() -> [ColorPickerCircleView] {
-        var circleViews: [ColorPickerCircleView] = []
-        for view in arrangedSubviews {
-            guard let colorRow = view as? UIStackView else { continue }
-            for view in colorRow.arrangedSubviews {
-                guard let pickerView = view as? ColorPickerCircleView else { continue }
-                circleViews.append(pickerView)
-            }
-        }
-        return circleViews
+        allCircleViews
     }
 }

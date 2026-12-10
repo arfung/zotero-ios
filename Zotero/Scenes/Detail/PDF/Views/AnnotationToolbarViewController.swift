@@ -59,9 +59,11 @@ class AnnotationToolbarViewController: UIViewController {
     private static let pickerToToolsGap: CGFloat = 8
     private static let pickerToToolsCompactGap: CGFloat = 4
     private static let toolsToAdditionalOffset: CGFloat = 20
-    private static let buttonContentInsets: NSDirectionalEdgeInsets = UIDevice.current.userInterfaceIdiom == .pad
-        ? NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
-        : NSDirectionalEdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)
+    private var buttonContentInsets: NSDirectionalEdgeInsets {
+        traitCollection.userInterfaceIdiom == .pad
+            ? NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+            : NSDirectionalEdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)
+    }
 
     /// Horizontal layout: top/bottom padding of all items inside the toolbar.
     private static let horizontalCrossAxisInset: CGFloat = 8
@@ -86,6 +88,8 @@ class AnnotationToolbarViewController: UIViewController {
     // MARK: - Public
 
     let size: CGFloat
+    /// The toolbar's Liquid Glass background, `nil` before iOS 26, where the toolbar has an opaque background.
+    private var glassView: UIVisualEffectView?
     weak var delegate: AnnotationToolbarDelegate?
     private(set) weak var colorPickerButton: UIButton!
     private(set) weak var undoButton: UIButton?
@@ -139,7 +143,12 @@ class AnnotationToolbarViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.backgroundColor = Asset.Colors.navbarBackground.color
+        if #available(iOS 26.0.0, *) {
+            // The toolbar floats over the document on glass, like the bars
+            glassView = view.addGlassBackground(cornerConfiguration: .capsule())
+        } else {
+            view.backgroundColor = Asset.Colors.navbarBackground.color
+        }
         view.addInteraction(UILargeContentViewerInteraction())
         view.translatesAutoresizingMaskIntoConstraints = false
         view.setContentHuggingPriority(.required, for: .horizontal)
@@ -209,7 +218,7 @@ class AnnotationToolbarViewController: UIViewController {
         colorPickerButton.isHidden = !selected
 
         if selected {
-            colorPickerButton.tintColor = color ?? Asset.Colors.zoteroBlueWithDarkMode.color
+            colorPickerButton.tintColor = color ?? .readerToolTint
 
             let imageName: String
             switch tool {
@@ -323,7 +332,12 @@ class AnnotationToolbarViewController: UIViewController {
     // MARK: - Layout
 
     private func applyLayout() {
-        view.layer.cornerRadius = rotation == .vertical ? 8 : 0
+        if #available(iOS 26.0.0, *), let glassView {
+            // Floating beside the document it's a capsule, like other glass controls. Docked across the top it spans the view edge to edge.
+            glassView.cornerConfiguration = rotation == .vertical ? .capsule() : .corners(radius: .fixed(0))
+        } else {
+            view.layer.cornerRadius = rotation == .vertical ? 8 : 0
+        }
         view.layer.masksToBounds = false
         hairlineView.isHidden = rotation == .vertical
 
@@ -497,7 +511,7 @@ class AnnotationToolbarViewController: UIViewController {
         hairlineView = hairline
 
         NSLayoutConstraint.activate([
-            hairline.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+            view.pixelConstraint(hairline.heightAnchor),
             hairline.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hairline.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             hairline.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -520,13 +534,13 @@ class AnnotationToolbarViewController: UIViewController {
     }
 
     private func makeToolButton(for tool: ToolButton) -> CheckboxButton {
-        let button = CheckboxButton(image: tool.image.withRenderingMode(.alwaysTemplate), contentInsets: Self.buttonContentInsets)
+        let button = CheckboxButton(image: tool.image.withRenderingMode(.alwaysTemplate), contentInsets: buttonContentInsets)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
         button.accessibilityLabel = tool.accessibilityLabel
         button.largeContentTitle = tool.title
         button.deselectedBackgroundColor = .clear
-        button.deselectedTintColor = Asset.Colors.zoteroBlueWithDarkMode.color
+        button.deselectedTintColor = .readerToolTint
         button.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
         button.selectedTintColor = .white
         button.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -550,7 +564,7 @@ class AnnotationToolbarViewController: UIViewController {
 
     private func makeMoreButton() -> UIButton {
         var config = UIButton.Configuration.plain()
-        config.contentInsets = Self.buttonContentInsets
+        config.contentInsets = buttonContentInsets
         config.image = UIImage(systemName: "ellipsis")?.withRenderingMode(.alwaysTemplate)
         let button = UIButton(type: .custom)
         button.configuration = config
@@ -560,7 +574,7 @@ class AnnotationToolbarViewController: UIViewController {
         button.largeContentTitle = L10n.Accessibility.Pdf.showMoreTools
         button.setContentCompressionResistancePriority(.required, for: .vertical)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
-        button.tintColor = Asset.Colors.zoteroBlueWithDarkMode.color
+        button.tintColor = .readerToolTint
         button.showsMenuAsPrimaryAction = true
         button.widthAnchor.constraint(equalTo: button.heightAnchor).isActive = true
         return button
@@ -568,7 +582,7 @@ class AnnotationToolbarViewController: UIViewController {
 
     private func makeColorPickerButton() -> UIButton {
         var config = UIButton.Configuration.plain()
-        config.contentInsets = Self.buttonContentInsets
+        config.contentInsets = buttonContentInsets
         config.image = UIImage(systemName: "circle.fill")?.applyingSymbolConfiguration(.init(scale: .large))
         let button = UIButton()
         button.configuration = config
@@ -608,7 +622,7 @@ class AnnotationToolbarViewController: UIViewController {
 
         if undoRedoEnabled {
             var undoConfig = UIButton.Configuration.plain()
-            undoConfig.contentInsets = Self.buttonContentInsets
+            undoConfig.contentInsets = buttonContentInsets
             undoConfig.image = UIImage(systemName: "arrow.uturn.left")?.applyingSymbolConfiguration(.init(scale: .large))
             let undo = UIButton(type: .custom)
             undo.configuration = undoConfig
@@ -626,7 +640,7 @@ class AnnotationToolbarViewController: UIViewController {
             items.append(undo)
 
             var redoConfig = UIButton.Configuration.plain()
-            redoConfig.contentInsets = Self.buttonContentInsets
+            redoConfig.contentInsets = buttonContentInsets
             redoConfig.image = UIImage(systemName: "arrow.uturn.right")?.applyingSymbolConfiguration(.init(scale: .large))
             let redo = UIButton(type: .custom)
             redo.configuration = redoConfig
@@ -645,7 +659,7 @@ class AnnotationToolbarViewController: UIViewController {
         }
 
         var closeConfig = UIButton.Configuration.plain()
-        closeConfig.contentInsets = Self.buttonContentInsets
+        closeConfig.contentInsets = buttonContentInsets
         closeConfig.image = UIImage(systemName: "xmark.circle")?.applyingSymbolConfiguration(.init(scale: .large))
         let close = UIButton(type: .custom)
         close.configuration = closeConfig
@@ -666,7 +680,7 @@ class AnnotationToolbarViewController: UIViewController {
 
         for view in items {
             view.translatesAutoresizingMaskIntoConstraints = false
-            view.tintColor = Asset.Colors.zoteroBlueWithDarkMode.color
+            view.tintColor = .readerToolTint
             view.setContentCompressionResistancePriority(.required, for: .horizontal)
             view.setContentCompressionResistancePriority(.required, for: .vertical)
             view.widthAnchor.constraint(equalTo: view.heightAnchor).isActive = true

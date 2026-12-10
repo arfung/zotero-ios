@@ -387,7 +387,7 @@ final class PDFAnnotationsViewController: UIViewController {
             comment: comment,
             preview: preview,
             selected: selected,
-            availableWidth: PDFReaderLayout.sidebarWidth,
+            availableWidth: tableView.bounds.width > 0 ? tableView.bounds.width : PDFReaderLayout.sidebarColumnWidth,
             document: state.document,
             attachmentKey: state.key,
             library: state.library,

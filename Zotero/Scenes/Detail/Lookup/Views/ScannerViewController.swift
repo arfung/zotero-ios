@@ -76,6 +76,12 @@ final class ScannerViewController: UIViewController {
         }
     }
 
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        // The preview is set up before the view has a window to read the orientation from
+        updatePreviewOrientation()
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         self.updatePreviewOrientation()
@@ -88,8 +94,13 @@ final class ScannerViewController: UIViewController {
     // MARK: - Actions
 
     private func updatePreviewOrientation() {
-        guard let scene = UIApplication.shared.connectedScenes.first, let windowScene = scene as? UIWindowScene else { return }
-        self.setPreview(orientation: windowScene.interfaceOrientation)
+        // The camera preview turns with the interface, so this needs the interface orientation of this view's own scene rather than its shape.
+        guard let windowScene = view.window?.windowScene else { return }
+        if #available(iOS 26.0, *) {
+            setPreview(orientation: windowScene.effectiveGeometry.interfaceOrientation)
+        } else {
+            setPreview(orientation: windowScene.interfaceOrientation)
+        }
     }
 
     private func setPreview(orientation: UIInterfaceOrientation) {
@@ -126,7 +137,7 @@ final class ScannerViewController: UIViewController {
     }
 
     private func setupNavigationItems() {
-        let cancelItem = UIBarButtonItem(title: L10n.close, style: .plain, target: nil, action: nil)
+        let cancelItem = UIBarButtonItem.close()
         cancelItem.rx.tap.subscribe(onNext: { [weak self] in
             guard let self else { return }
             coordinatorDelegate?.acknowledgeFailures = true

@@ -28,6 +28,11 @@ final class ItemDetailTitleContentView: UIView {
         isAccessibilityElement = false
         setupBottomConstraint()
         setupObservers()
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self, UITraitPreferredContentSizeCategory.self]) { (self: ItemDetailTitleContentView, _: UITraitCollection) in
+                self.setupBottomConstraint()
+            }
+        }
 
         func setup() {
             let font: UIFont = .preferredFont(forTextStyle: .title1)
@@ -49,7 +54,7 @@ final class ItemDetailTitleContentView: UIView {
 
             topConstraint = textView.topAnchor.constraint(equalTo: layoutMarginsGuide.topAnchor, constant: font.capHeight - font.ascender)
             bottomConstraint = layoutMarginsGuide.bottomAnchor.constraint(equalTo: textView.bottomAnchor)
-            separatorHeight = separatorView.heightAnchor.constraint(equalToConstant: ItemDetailLayout.separatorHeight)
+            separatorHeight = pixelConstraint(separatorView.heightAnchor)
 
             NSLayoutConstraint.activate([
                 topConstraint,
@@ -76,6 +81,8 @@ final class ItemDetailTitleContentView: UIView {
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        // From iOS 17 the trait change registration in `init` handles this.
+        if #available(iOS 17.0, *) { return }
         setupBottomConstraint()
     }
 
@@ -96,7 +103,7 @@ final class ItemDetailTitleContentView: UIView {
     }
     
     private func setupBottomConstraint() {
-        if traitCollection.horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad, let font = textView.font {
+        if traitCollection.horizontalSizeClass == .regular && traitCollection.verticalSizeClass == .regular, let font = textView.font {
             bottomConstraint.constant = -font.descender
         } else {
             bottomConstraint.constant = 0

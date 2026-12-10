@@ -207,10 +207,16 @@ final class OnboardingViewController: UIViewController {
     }
 
     private func setupButtons() {
-        self.signInButton.layer.cornerRadius = 12
+        if #available(iOS 26.0.0, *) {
+            // Buttons are capsules with Liquid Glass
+            self.signInButton.cornerConfiguration = .capsule()
+            self.createAccountButton.cornerConfiguration = .capsule()
+        } else {
+            self.signInButton.layer.cornerRadius = 12
+            self.createAccountButton.layer.cornerRadius = 12
+        }
         self.signInButton.layer.masksToBounds = true
         self.signInButton.setTitle(L10n.Onboarding.signIn, for: .normal)
-        self.createAccountButton.layer.cornerRadius = 12
         self.createAccountButton.layer.masksToBounds = true
         self.createAccountButton.setTitle(L10n.Onboarding.createAccount, for: .normal)
         self.learnMoreButton.setTitle(L10n.aboutZotero, for: .normal)

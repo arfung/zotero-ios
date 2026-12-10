@@ -34,7 +34,7 @@ class ItemDetailAbstractContentView: UIView {
     }
 
     private var showMoreLessFont: UIFont {
-        return UIFont.systemFont(ofSize: 13)
+        return UIFont.preferredFont(forTextStyle: .footnote)
     }
 
     override func awakeFromNib() {
@@ -42,7 +42,12 @@ class ItemDetailAbstractContentView: UIView {
 
         let titleFont = self.titleFont
         self.titleLabel.font = titleFont
-        self.titleTop.constant = ItemDetailLayout.separatorHeight - (titleFont.ascender - titleFont.capHeight)
+        let updateTitleTop = { [weak self] in
+            guard let self else { return }
+            titleTop.constant = ItemDetailLayout.separatorHeight(in: traitCollection) - (titleFont.ascender - titleFont.capHeight)
+        }
+        updateTitleTop()
+        onDisplayScaleChange(updateTitleTop)
 
         setupContentTextView()
     }

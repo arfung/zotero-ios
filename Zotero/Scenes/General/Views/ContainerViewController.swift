@@ -31,10 +31,9 @@ class ContainerViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        preferredContentSize = UIScreen.main.bounds.size
         view.backgroundColor = .clear
         setupRootViewController()
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if traitCollection.userInterfaceIdiom == .pad {
             setupForPad()
         } else {
             setupForPhone()
@@ -51,7 +50,7 @@ class ContainerViewController: UIViewController {
         func setupForPad() {
             setupTappableBackground()
 
-            rootViewController.view.layer.cornerRadius = 8
+            rootViewController.view.setConcentricCorners(minimum: 8)
             rootViewController.view.layer.masksToBounds = true
 
             let height = rootViewController.view.heightAnchor.constraint(equalToConstant: 100)
@@ -98,6 +97,14 @@ class ContainerViewController: UIViewController {
                 rootViewController.view.topAnchor.constraint(equalTo: view.topAnchor),
                 rootViewController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
             ])
+        }
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        // Ask for as much room as the window has
+        if let window = view.window {
+            preferredContentSize = window.bounds.size
         }
     }
 

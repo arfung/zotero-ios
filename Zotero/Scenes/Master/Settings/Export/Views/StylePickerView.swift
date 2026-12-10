@@ -24,7 +24,7 @@ struct StylePickerView: View {
                         self.presentationMode.wrappedValue.dismiss()
                     } label: {
                         SinglePickerRow(text: style.title, isSelected: (self.viewModel.state.selected == style.identifier))
-                            .foregroundColor(Color(self.textColor))
+                            .foregroundStyle(Color(self.textColor))
                     }
                 }
             }
@@ -35,9 +35,7 @@ struct StylePickerView: View {
     }
 
     private var textColor: UIColor {
-        return UIColor(dynamicProvider: { traitCollection -> UIColor in
-            return traitCollection.userInterfaceStyle == .dark ? .white : .black
-        })
+        return UIColor.label
     }
 }
 

@@ -66,7 +66,8 @@ class AnnotationsFilterViewController: UIViewController {
             let circleContentInsets = UIEdgeInsets(top: 16, left: 0, bottom: 16, right: 16)
             let colorPicker = ColorPickerStackView(
                 hexColors: viewModel.state.availableColors,
-                columnsDistribution: UIDevice.current.userInterfaceIdiom == .pad ? .fixed(numberOfColumns: 4) : .fitInWidth(width: UIScreen.main.bounds.width - (2 * Self.horizontalInset)),
+                // A popover, where the window has room, keeps its width. A sheet is as wide as the window.
+                columnsDistribution: navigationController?.modalPresentationStyle == .popover ? .fixed(numberOfColumns: 4) : .fitInWidth,
                 allowsMultipleSelection: true,
                 circleBackgroundColor: Asset.Colors.annotationPopoverBackground.color,
                 circleSize: circleSize,
@@ -135,7 +136,7 @@ class AnnotationsFilterViewController: UIViewController {
         }
 
         func setupNavigationBar() {
-            let closeBarButtonItem = UIBarButtonItem(title: L10n.close, style: .plain, target: nil, action: nil)
+            let closeBarButtonItem = UIBarButtonItem.close()
             closeBarButtonItem.rx.tap
                 .subscribe(onNext: { _ in
                     close()
@@ -212,6 +213,11 @@ class AnnotationsFilterViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         updatePreferredContentSize()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        colorPicker?.arrangeRows(forWidth: view.safeAreaLayoutGuide.layoutFrame.width - (2 * Self.horizontalInset))
     }
 
     // MARK: - Helper Methods

@@ -147,7 +147,7 @@ final class AnnotationToolbarHandler: NSObject {
                 // Pinned preview
                 pinnedPreviewHeight,
                 // In between top dash
-                inbetweenTopDash.heightAnchor.constraint(equalToConstant: 2 / UIScreen.main.scale),
+                inbetweenTopDash.pixelConstraint(inbetweenTopDash.heightAnchor, pixels: 2),
                 // Top preview
                 topPreview.heightAnchor.constraint(equalToConstant: controller.size),
                 // Leading preview
@@ -246,7 +246,7 @@ final class AnnotationToolbarHandler: NSObject {
     }
 
     func topOffsets(statusBarVisible: Bool) -> (statusBarHeight: CGFloat, navigationBarHeight: CGFloat, total: CGFloat) {
-        let statusBarOffset = statusBarVisible || UIDevice.current.userInterfaceIdiom != .pad ? delegate.statusBarHeight : 0
+        let statusBarOffset = statusBarVisible || controller.traitCollection.userInterfaceIdiom != .pad ? delegate.statusBarHeight : 0
         let navigationBarOffset = statusBarVisible ? delegate.navigationBarHeight : 0
         return (statusBarOffset, navigationBarOffset, statusBarOffset + navigationBarOffset)
     }

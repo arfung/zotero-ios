@@ -33,7 +33,14 @@ struct CitationBibliographyExportView: View {
                 Overlay(type: .error(message))
             }
         }
-        .navigationBarItems(leading: self.leadingItem, trailing: self.trailingItem)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                leadingItem
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                trailingItem
+            }
+        }
     }
 
     private func message(for error: Error, mode: CitationBibliographyExportState.OutputMode) -> String? {
@@ -99,7 +106,7 @@ private struct Overlay: View {
 
     var body: some View {
         Rectangle()
-            .foregroundColor(Color.black.opacity(0.15))
+            .foregroundStyle(Color.black.opacity(0.15))
 
         switch self.type {
         case .loading:
@@ -109,14 +116,14 @@ private struct Overlay: View {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.circle")
                     .imageScale(.large)
-                    .foregroundColor(.red)
+                    .foregroundStyle(.red)
 
                 Text(message)
                     .font(.system(.body))
-                    .foregroundColor(.white)
+                    .foregroundStyle(.white)
             }
             .padding()
-            .background(RoundedRectangle(cornerRadius: 8).foregroundColor(Color.black.opacity(0.5)))
+            .background(RoundedRectangle(cornerRadius: 8).foregroundStyle(Color.black.opacity(0.5)))
         }
     }
 }
@@ -199,12 +206,12 @@ private struct RowView: View {
     var body: some View {
         HStack {
             Text(self.title)
-                .foregroundColor(Color(self.textColor))
+                .foregroundStyle(Color(self.textColor))
 
             Spacer()
 
             Image(systemName: "chevron.right")
-                .foregroundColor(Color(.systemGray2))
+                .foregroundStyle(Color(.systemGray2))
         }
     }
 
@@ -212,7 +219,7 @@ private struct RowView: View {
         if !self.enabled {
             return .systemGray
         }
-        return UIColor { $0.userInterfaceStyle == .light ? .black : .white }
+        return UIColor.label
     }
 }
 
@@ -228,7 +235,7 @@ private struct OutputMethodRow: View {
 
             if self.isSelected {
                 Image(systemName: "checkmark")
-                    .foregroundColor(Asset.Colors.zoteroBlue.swiftUiColor)
+                    .foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
             }
         }
         .padding(.vertical, 8)

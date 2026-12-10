@@ -130,7 +130,8 @@ extension ReaderCoordinator {
 
         func presentationController(for searchController: DocumentSearchViewController) -> UIViewController {
             let controller: UIViewController
-            if UIDevice.current.userInterfaceIdiom == .pad {
+            // A search controller shown before as a sheet stays in its navigation controller
+            if navigationController?.traitCollection.hasRoomForPopovers == true, searchController.navigationController == nil {
                 controller = searchController
             } else {
                 controller = searchController.navigationController ?? UINavigationController(rootViewController: searchController)
@@ -170,8 +171,8 @@ extension ReaderCoordinator {
         let handler = AnnotationToolOptionsActionHandler()
         let controller = AnnotationToolOptionsViewController(viewModel: ViewModel(initialState: state, handler: handler), valueChanged: valueChanged)
 
-        switch UIDevice.current.userInterfaceIdiom {
-        case .pad:
+        switch navigationController?.traitCollection.hasRoomForPopovers == true {
+        case true:
             controller.overrideUserInterfaceStyle = userInterfaceStyle
             controller.modalPresentationStyle = .popover
             controller.popoverPresentationController?.sourceItem = sourceItem
@@ -180,6 +181,7 @@ extension ReaderCoordinator {
         default:
             let navigationController = UINavigationController(rootViewController: controller)
             navigationController.modalPresentationStyle = .formSheet
+            navigationController.useHalfHeightSheet()
             navigationController.overrideUserInterfaceStyle = userInterfaceStyle
             self.navigationController?.present(navigationController, animated: true, completion: nil)
         }
@@ -229,7 +231,7 @@ extension ReaderCoordinator {
         childCoordinators.append(coordinator)
         coordinator.start(animated: false)
 
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if self.navigationController?.traitCollection.hasRoomForPopovers == true {
             navigationController.modalPresentationStyle = .popover
             navigationController.popoverPresentationController?.sourceItem = sender
             navigationController.popoverPresentationController?.permittedArrowDirections = .left
@@ -280,7 +282,7 @@ extension ReaderCoordinator {
         childCoordinators.append(coordinator)
         coordinator.start(animated: false)
 
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if currentNavigationController.traitCollection.hasRoomForPopovers {
             // Since iOS 18, crashes have been such as
             //   *** Terminating app due to uncaught exception 'CALayerInvalidGeometry', reason:
             //   'CALayer position contains NaN: [219 nan]. Layer: <CALayer:0x152de6320; position = CGPoint (19 -inf); bounds = CGRect (0 0; 400 267.5); delegate = <_UIPopoverView: 0x160d92600;
@@ -329,7 +331,7 @@ extension ReaderCoordinator {
         childCoordinators.append(coordinator)
         coordinator.start(animated: false)
 
-        if UIDevice.current.userInterfaceIdiom == .pad {
+        if self.navigationController?.traitCollection.hasRoomForPopovers == true {
             navigationController.modalPresentationStyle = .popover
             navigationController.popoverPresentationController?.sourceItem = barButton
             navigationController.popoverPresentationController?.permittedArrowDirections = .down

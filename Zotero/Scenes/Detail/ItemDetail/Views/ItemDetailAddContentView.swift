@@ -17,7 +17,7 @@ class ItemDetailAddContentView: UIView {
 
     func setup(with title: String) {
         self.titleLabel.text = title
-        self.titleTop.constant = ItemDetailAddContentView.verticalInset - ItemDetailLayout.separatorHeight
-        self.titleBottom.constant = ItemDetailAddContentView.verticalInset - ItemDetailLayout.separatorHeight
+        self.titleTop.constant = ItemDetailAddContentView.verticalInset - ItemDetailLayout.separatorHeight(in: traitCollection)
+        self.titleBottom.constant = ItemDetailAddContentView.verticalInset - ItemDetailLayout.separatorHeight(in: traitCollection)
     }
 }

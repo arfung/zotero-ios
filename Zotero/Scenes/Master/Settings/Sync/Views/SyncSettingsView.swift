@@ -24,14 +24,14 @@ struct SyncSettingsView: View {
                     self.coordinatorDelegate?.showManageAccount(viewModel: self.viewModel)
                 } label: {
                     Text(L10n.Settings.Sync.manageAccount)
-                        .foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
+                        .foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
                 }
 
                 Button {
                     self.coordinatorDelegate?.showLogoutAlert(viewModel: self.viewModel)
                 } label: {
                     Text(L10n.Settings.logout)
-                        .foregroundColor(.red)
+                        .foregroundStyle(.red)
                 }
             }
 
@@ -39,7 +39,7 @@ struct SyncSettingsView: View {
                 self.fileSyncSection
             }
         }
-        .navigationBarTitle(L10n.Settings.Sync.title)
+        .navigationTitle(L10n.Settings.Sync.title)
         .onDisappear {
             viewModel.process(action: .dismiss)
         }
@@ -87,7 +87,7 @@ struct WebDavSettings: View {
                 self.coordinatorDelegate?.showSchemePicker(viewModel: self.viewModel)
             }
             .buttonStyle(PlainButtonStyle())
-            .foregroundColor(Color(UIColor.label))
+            .foregroundStyle(.primary)
 
             TextField("URL", text: self.viewModel.binding(get: \.url, action: { .setUrl($0) }))
                 .autocapitalization(.none)
@@ -114,14 +114,14 @@ struct WebDavSettings: View {
                     self.viewModel.process(action: .cancelVerification)
                 }
                 .buttonStyle(PlainButtonStyle())
-                .foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
+                .foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
             }
         } else {
             HStack {
                 Button(L10n.Settings.Sync.verify) {
                     self.viewModel.process(action: .verify)
                 }
-                .foregroundColor(self.canVerifyServer ? Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor : .gray)
+                .foregroundStyle(self.canVerifyServer ? Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor : .gray)
                 .disabled(!self.canVerifyServer)
 
                 if let result = self.viewModel.state.webDavVerificationResult, case .success = result {
@@ -131,7 +131,7 @@ struct WebDavSettings: View {
                         Text(L10n.Settings.Sync.verified)
 
                         Image(systemName: "checkmark")
-                            .foregroundColor(.green)
+                            .foregroundStyle(.green)
                     }
                 }
             }
@@ -139,7 +139,7 @@ struct WebDavSettings: View {
 
         if case .failure(let error) = self.viewModel.state.webDavVerificationResult {
             Text(WebDavError.message(for: error))
-                .foregroundColor(.red)
+                .foregroundStyle(.red)
         }
     }
 

@@ -57,14 +57,17 @@ class BaseItemsViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: BaseItemsViewController, previousTraitCollection: UITraitCollection) in
+                self.sizeClassesDidChange(previousTraitCollection: previousTraitCollection)
+            }
+        }
         createTableView()
         if #available(iOS 26.0.0, *) {
             // The items continue below the toolbar, whose items float above them (Liquid Glass), but end above the keyboard
             view.keyboardLayoutGuide.usesBottomSafeArea = false
         } else {
-            navigationController?.toolbar.barTintColor = UIColor(dynamicProvider: { traitCollection in
-                return traitCollection.userInterfaceStyle == .dark ? .black : .white
-            })
+            navigationController?.toolbar.barTintColor = UIColor.systemBackground
         }
         setupTitle()
         setupSearchBar()
@@ -105,8 +108,13 @@ class BaseItemsViewController: UIViewController {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        // From iOS 17 the trait change registration in `viewDidLoad()` handles this.
+        if #available(iOS 17.0, *) { return }
+        sizeClassesDidChange(previousTraitCollection: previousTraitCollection)
+    }
 
-        // willTransition(to:with:) seems to not be not called for all transitions, so instead traitCollectionDidChange(_:) is used w/ a short animation block.
+    private func sizeClassesDidChange(previousTraitCollection: UITraitCollection?) {
+        // willTransition(to:with:) seems to not be not called for all transitions, so instead a trait change is used w/ a short animation block.
         guard traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass ||
               traitCollection.showsTagFilterInSidebar != previousTraitCollection?.showsTagFilterInSidebar
         else { return }
@@ -146,10 +154,7 @@ class BaseItemsViewController: UIViewController {
             )
         )
         controller.modalPresentationStyle = .pageSheet
-        if let sheetPresentationController = controller.sheetPresentationController {
-            sheetPresentationController.detents = [.medium(), .large()]
-            sheetPresentationController.prefersGrabberVisible = true
-        }
+        controller.useHalfHeightSheet()
         present(controller, animated: true)
     }
 
@@ -369,12 +374,14 @@ class BaseItemsViewController: UIViewController {
         updateSearchBarPlacement()
     }
 
-    /// On a narrow phone screen the search field would take a row of its own above the items, so it's shown as a button until it's used.
+    /// On a narrow phone screen the search field would take a row of its own above the items, so it's shown as a button until it's used. With
+    /// Liquid Glass that button sits in the bottom toolbar, within reach of the thumb, as in the system's apps.
     private func updateSearchBarPlacement() {
-        guard #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone else { return }
-        let placement: UINavigationItem.SearchBarPlacement = traitCollection.horizontalSizeClass == .compact ? .integratedButton : .automatic
+        guard #available(iOS 26, *) else { return }
+        let isCompact = traitCollection.horizontalSizeClass == .compact
+        let placement: UINavigationItem.SearchBarPlacement = isCompact ? .integratedButton : .automatic
+        navigationItem.searchBarPlacementAllowsToolbarIntegration = isCompact
         guard navigationItem.preferredSearchBarPlacement != placement else { return }
-        navigationItem.searchBarPlacementAllowsToolbarIntegration = false
         navigationItem.preferredSearchBarPlacement = placement
     }
 

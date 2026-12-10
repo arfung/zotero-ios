@@ -257,11 +257,9 @@ final class SingleCitationViewController: UIViewController {
 
     // MARK: - Helpers
     private func setupRightButtonItem(isLoading: Bool) {
-        guard navigationItem.rightBarButtonItem == nil || isLoading == (navigationItem.rightBarButtonItem?.customView == nil) else { return }
+        guard navigationItem.rightBarButtonItem == nil || isLoading != navigationItem.rightBarButtonItem?.isActivityIndicator else { return }
         if isLoading {
-            let indicator = UIActivityIndicatorView(style: .medium)
-            indicator.startAnimating()
-            navigationItem.rightBarButtonItem = UIBarButtonItem(customView: indicator)
+            navigationItem.rightBarButtonItem = .activityIndicator()
         } else {
             let copy = UIBarButtonItem(title: L10n.copy, style: .done, target: nil, action: nil)
             copy.rx.tap.subscribe(onNext: { [weak self] in

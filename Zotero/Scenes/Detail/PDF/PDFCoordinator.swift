@@ -258,8 +258,8 @@ extension PDFCoordinator: PdfReaderCoordinatorDelegate {
     func showFontSizePicker(sender: UIView, picked: @escaping (CGFloat) -> Void) {
         let controller = FontSizePickerViewController(pickAction: picked)
         let presentedController: UIViewController
-        switch UIDevice.current.userInterfaceIdiom {
-        case .pad:
+        switch navigationController?.traitCollection.hasRoomForPopovers == true {
+        case true:
             controller.modalPresentationStyle = .popover
             controller.popoverPresentationController?.sourceItem = sender
             controller.preferredContentSize = CGSize(width: 200, height: 400)
@@ -268,6 +268,7 @@ extension PDFCoordinator: PdfReaderCoordinatorDelegate {
         default:
             let navigationController = UINavigationController(rootViewController: controller)
             navigationController.modalPresentationStyle = .formSheet
+            navigationController.useHalfHeightSheet()
             presentedController = navigationController
         }
 

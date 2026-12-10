@@ -131,7 +131,12 @@ final class ReadAloudControlsView<Delegate: SpeechManagerDelegate>: UIView, Anno
             trailingAnchor.constraint(equalTo: outerStack.trailingAnchor, constant: 16),
             safeAreaLayoutGuide.bottomAnchor.constraint(equalTo: outerStack.bottomAnchor)
         ])
-        backgroundColor = Asset.Colors.navbarBackground.color
+        if #available(iOS 26.0.0, *) {
+            // A bar of controls across the bottom of the document, on glass like the system's bars
+            addGlassBackground(cornerConfiguration: .corners(radius: .fixed(0)))
+        } else {
+            backgroundColor = Asset.Colors.navbarBackground.color
+        }
         layer.cornerRadius = 0
         heightConstraint = height
 

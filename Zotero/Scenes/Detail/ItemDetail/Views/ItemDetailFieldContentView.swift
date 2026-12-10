@@ -34,7 +34,7 @@ class ItemDetailFieldContentView: UIView {
             self.valueLabel.textColor = Asset.Colors.zoteroBlue.color
             self.accessibilityTraits = .button
         } else {
-            self.valueLabel.textColor = UIColor(dynamicProvider: { $0.userInterfaceStyle == .dark ? .white : .black })
+            self.valueLabel.textColor = UIColor.label
             self.accessibilityTraits = []
         }
 
@@ -44,7 +44,7 @@ class ItemDetailFieldContentView: UIView {
     func setup(with creator: ItemDetailState.Creator, titleWidth: CGFloat) {
         self.titleLabel.text = creator.localizedType
         self.valueLabel.text = creator.name
-        self.valueLabel.textColor = UIColor(dynamicProvider: { $0.userInterfaceStyle == .dark ? .white : .black })
+        self.valueLabel.textColor = UIColor.label
         self.titleWidth.constant = titleWidth
         self.setAdditionalInfo(value: nil)
         self.setupInsets()
@@ -53,7 +53,7 @@ class ItemDetailFieldContentView: UIView {
     func setup(with date: String, title: String, titleWidth: CGFloat) {
         self.titleLabel.text = title
         self.valueLabel.text = date
-        self.valueLabel.textColor = UIColor(dynamicProvider: { $0.userInterfaceStyle == .dark ? .white : .black })
+        self.valueLabel.textColor = UIColor.label
         self.titleWidth.constant = titleWidth
         self.setAdditionalInfo(value: nil)
         self.setupInsets()
@@ -67,7 +67,7 @@ class ItemDetailFieldContentView: UIView {
     private func setupInsets() {
         // Workaround for weird iOS bug, when layout margins are too short, the baseline is misaligned
         let needsOffset = self.layoutMargins.bottom == 10 && self.layoutMargins.top == 10
-        self.valueTop.constant = self.valueLabel.font.capHeight - self.valueLabel.font.ascender - (needsOffset ? 1 : ItemDetailLayout.separatorHeight)
+        self.valueTop.constant = self.valueLabel.font.capHeight - self.valueLabel.font.ascender - (needsOffset ? 1 : ItemDetailLayout.separatorHeight(in: traitCollection))
         self.valueBottom.constant = needsOffset ? -1 : 0//-ItemDetailLayout.separatorHeight
     }
 }

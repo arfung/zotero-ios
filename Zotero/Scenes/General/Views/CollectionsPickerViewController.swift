@@ -224,7 +224,7 @@ class CollectionsPickerViewController: UICollectionViewController {
         }).disposed(by: disposeBag)
         navigationItem.leftBarButtonItem = cancel
 
-        let add = UIBarButtonItem(title: L10n.add, style: .plain, target: nil, action: nil)
+        let add = UIBarButtonItem(title: L10n.add, style: .done, target: nil, action: nil)
         add.rx.tap.subscribe(onNext: { [weak self] in
             self?.confirmSelection()
         }).disposed(by: disposeBag)

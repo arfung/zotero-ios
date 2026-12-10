@@ -75,9 +75,10 @@ final class SyncToolbarController {
 
         func setupToolbar() {
             let toolbar = UIToolbar()
-            toolbar.barTintColor = UIColor(dynamicProvider: { traitCollection in
-                return traitCollection.userInterfaceStyle == .dark ? .black : .white
-            })
+            if #unavailable(iOS 26.0.0) {
+                // With Liquid Glass the toolbar has no background of its own, its items float above the content
+                toolbar.barTintColor = UIColor.systemBackground
+            }
             toolbar.translatesAutoresizingMaskIntoConstraints = false
             parent.view.addSubview(toolbar)
             self.toolbar = toolbar
@@ -381,11 +382,15 @@ final class SyncToolbarController {
             warningLevel = .init(errorCount: consecutiveErrorCount)
         }
         let item = UIBarButtonItem(customView: toolbarView(with: text(for: progress), warningLevel: warningLevel))
+        if #available(iOS 26.0.0, *) {
+            // Status text reads as part of the bar rather than as a button on glass
+            item.hidesSharedBackground = true
+        }
         toolbar.setItems([item], animated: false)
     }
 
     private func toolbarView(with text: String, warningLevel: WarningLevel? = nil) -> UIView {
-        let textColor: UIColor = viewController.traitCollection.userInterfaceStyle == .light ? .black : .white
+        let textColor: UIColor = .label
 
         var configuration = UIButton.Configuration.plain()
         configuration.title = text
@@ -419,7 +424,7 @@ final class SyncToolbarController {
         }
 
         let button = UIButton(configuration: configuration)
-        button.frame = UIScreen.main.bounds
+        button.frame = viewController.view.bounds
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.numberOfLines = 2
 

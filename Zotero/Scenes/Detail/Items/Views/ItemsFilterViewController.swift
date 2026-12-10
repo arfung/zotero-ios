@@ -41,6 +41,13 @@ class ItemsFilterViewController: UIViewController {
         super.viewDidLoad()
 
         view.backgroundColor = .systemBackground
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: ItemsFilterViewController, _: UITraitCollection) in
+                DispatchQueue.main.async { [weak self] in
+                    self?.dismissIfSidebarShowsTagFilter()
+                }
+            }
+        }
         setupNavigationBar()
         setupViews()
         showHideTagFilter()
@@ -49,7 +56,8 @@ class ItemsFilterViewController: UIViewController {
 
         func setupNavigationBar() {
             navigationItem.title = L10n.Items.Filters.title
-            let done = UIBarButtonItem(title: L10n.done)
+            // Short items leave room for the title in a narrow sheet (e.g. the folded iPhone Duo)
+            let done = UIBarButtonItem(barButtonSystemItem: .done, target: nil, action: nil)
             done.rx.tap
                 .subscribe(onNext: { [weak self] _ in
                     self?.navigationController?.presentingViewController?.dismiss(animated: true)
@@ -58,12 +66,18 @@ class ItemsFilterViewController: UIViewController {
             navigationItem.rightBarButtonItem = done
 
             if delegate?.supportsAdvancedSearch == true {
-                navigationItem.leftBarButtonItem = UIBarButtonItem(title: L10n.Items.Filters.advancedSearch, primaryAction: UIAction { [weak self] _ in
-                    let delegate = self?.delegate
-                    self?.navigationController?.presentingViewController?.dismiss(animated: true) {
-                        delegate?.advancedSearchRequested()
+                let advancedSearch = UIBarButtonItem(
+                    title: L10n.Items.Filters.advancedSearch,
+                    image: UIImage(systemName: "text.magnifyingglass"),
+                    primaryAction: UIAction { [weak self] _ in
+                        let delegate = self?.delegate
+                        self?.navigationController?.presentingViewController?.dismiss(animated: true) {
+                            delegate?.advancedSearchRequested()
+                        }
                     }
-                })
+                )
+                advancedSearch.accessibilityLabel = L10n.Items.Filters.advancedSearch
+                navigationItem.leftBarButtonItem = advancedSearch
             }
         }
 
@@ -102,7 +116,7 @@ class ItemsFilterViewController: UIViewController {
             NSLayoutConstraint.activate([
                 containerTop,
                 container.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-                container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                container.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
                 container.heightAnchor.constraint(equalToConstant: Self.downloadsHeight),
                 downloadsTitleLabel.topAnchor.constraint(equalTo: container.topAnchor),
                 downloadsTitleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -113,11 +127,12 @@ class ItemsFilterViewController: UIViewController {
                 separator.topAnchor.constraint(equalTo: container.bottomAnchor, constant: 4),
                 separator.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 separator.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                view.pixelConstraint(separator.heightAnchor),
                 tagFilterController.view.topAnchor.constraint(equalTo: container.bottomAnchor, constant: 15),
                 tagFilterController.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
                 tagFilterController.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-                tagFilterController.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+                // The tags scroll under the home indicator, the collection view insets them by the safe area
+                tagFilterController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
             ])
         }
     }
@@ -140,7 +155,7 @@ class ItemsFilterViewController: UIViewController {
 
     /// The layout can change while this is being presented (e.g. an iPhone Duo is unfolded), when a dismissal by the presenter is ignored.
     private func dismissIfSidebarShowsTagFilter(retries: Int = 5) {
-        guard UIDevice.current.userInterfaceIdiom == .phone,
+        guard traitCollection.userInterfaceIdiom == .phone,
               let main = (presentingViewController ?? view.window?.rootViewController) as? MainViewController,
               !main.isCollapsed && main.traitCollection.showsTagFilterInSidebar
         else { return }
@@ -158,6 +173,8 @@ class ItemsFilterViewController: UIViewController {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        // From iOS 17 the trait change registration in `viewDidLoad()` handles this.
+        if #available(iOS 17.0, *) { return }
         DispatchQueue.main.async { [weak self] in
             self?.dismissIfSidebarShowsTagFilter()
         }
@@ -167,7 +184,7 @@ class ItemsFilterViewController: UIViewController {
         let wasHidden = tagFilterController.view.isHidden
         // The tag filter is shown here unless the sidebar shows it
         let sidebarShowsTagFilter = (presentingViewController as? MainViewController)
-            .flatMap({ !$0.isCollapsed && $0.traitCollection.showsTagFilterInSidebar }) ?? (UIDevice.current.userInterfaceIdiom == .pad)
+            .flatMap({ !$0.isCollapsed && $0.traitCollection.showsTagFilterInSidebar }) ?? (traitCollection.userInterfaceIdiom == .pad)
         if !sidebarShowsTagFilter {
             tagFilterController.view.isHidden = false
             separator.isHidden = false

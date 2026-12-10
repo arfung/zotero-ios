@@ -72,31 +72,36 @@ struct SettingsListView: View {
                     self.coordinatorDelegate?.showSupport()
                 }, label: {
                     Text(L10n.supportFeedback)
-                        .foregroundColor(Color(self.textColor))
+                        .foregroundStyle(Color(self.textColor))
                 })
 
                 Button(action: {
                     self.coordinatorDelegate?.showPrivacyPolicy()
                 }, label: {
                     Text(L10n.privacyPolicy)
-                        .foregroundColor(Color(self.textColor))
+                        .foregroundStyle(Color(self.textColor))
                 })
             }
         }
         .listStyle(GroupedListStyle())
-        .navigationBarTitle(Text(L10n.Settings.title), displayMode: .inline)
-        .navigationBarItems(leading: self.closeButton)
+        .navigationTitle(Text(L10n.Settings.title))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                closeButton
+            }
+        }
     }
 
     private var closeButton: some View {
-        Button(action: { self.coordinatorDelegate?.dismiss() }, label: { Text(L10n.close).padding(.vertical, 10).padding(.trailing, 10) }) .foregroundColor(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
+        Button(action: { self.coordinatorDelegate?.dismiss() }, label: { Text(L10n.close) }).foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
     }
 
     private var footer: some View {
         GeometryReader { proxy in
             Text(self.versionBuildString)
                 .font(.footnote)
-                .foregroundColor(Color(UIColor.systemGray))
+                .foregroundStyle(Color(UIColor.systemGray))
                 .frame(width: proxy.size.width, alignment: .center)
         }
     }
@@ -107,9 +112,7 @@ struct SettingsListView: View {
     }
 
     private var textColor: UIColor {
-        return UIColor(dynamicProvider: { traitCollection -> UIColor in
-            return traitCollection.userInterfaceStyle == .dark ? .white : .black
-        })
+        return UIColor.label
     }
 }
 

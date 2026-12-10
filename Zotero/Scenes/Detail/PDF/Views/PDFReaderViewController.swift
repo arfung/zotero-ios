@@ -50,6 +50,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
     weak var sidebarControllerLeft: NSLayoutConstraint?
     weak var documentController: PDFDocumentViewController?
     weak var documentControllerLeft: NSLayoutConstraint?
+    private weak var sidebarWidthConstraint: NSLayoutConstraint?
     weak var documentControllerBottom: NSLayoutConstraint?
     weak var annotationToolbarController: AnnotationToolbarViewController?
     private var documentTop: NSLayoutConstraint!
@@ -227,6 +228,14 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         )
         viewModel.process(action: .changeIdleTimerDisabled(true))
         view.backgroundColor = .systemGray6
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (self: PDFReaderViewController, previousTraitCollection: UITraitCollection) in
+                self.updateUserInterfaceStyleIfNeeded(previousTraitCollection: previousTraitCollection)
+            }
+            registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: PDFReaderViewController, _: UITraitCollection) in
+                self.readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: self.isNavigationBarHidden)
+            }
+        }
         setupObserving()
         viewModel.process(action: .prepareDocumentProvider)
         setupViews()
@@ -322,7 +331,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         /// gate it opens PSPDFKit's plain text reader, which is a one-way presentation and so keeps a plain button.
         func createReadingModeButton(isEnabled: Bool) -> UIBarButtonItem {
             guard FeatureGates.enabled.contains(.readingMode) else {
-                let item = UIBarButtonItem(image: Asset.Images.pdfRawReader.image, style: .plain, target: nil, action: nil)
+                let item = UIBarButtonItem(image: .readingModeIcon, style: .plain, target: nil, action: nil)
                 item.isEnabled = isEnabled
                 item.accessibilityLabel = L10n.Accessibility.Speech.showReader
                 item.title = L10n.AccessibilityPopup.showReader
@@ -467,6 +476,8 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        // From iOS 17 the trait change registrations in `viewDidLoad()` handle this.
+        if #available(iOS 17.0, *) { return }
         updateUserInterfaceStyleIfNeeded(previousTraitCollection: previousTraitCollection)
         readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: isNavigationBarHidden)
     }
@@ -478,8 +489,13 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
         guard viewIfLoaded != nil else { return }
 
+        let sidebarWidth = PDFReaderLayout.sidebarWidth(forViewWidth: size.width, traitCollection: traitCollection)
+        sidebarWidthConstraint?.constant = sidebarWidth
+        if !isSidebarVisible {
+            sidebarControllerLeft?.constant = -sidebarWidth
+        }
         if isSidebarVisible {
-            documentControllerLeft?.constant = isCompactWidth ? 0 : PDFReaderLayout.sidebarWidth
+            documentControllerLeft?.constant = isCompactWidth ? 0 : sidebarWidth
             // If the layout is compact and toolbar is visible, then close it.
             if isCompactWidth && toolbarState.visible {
                 closeAnnotationToolbar()
@@ -529,7 +545,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             for item in navigationBarLeadingItems + navigationBarTrailingFixedItems + navigationBarOverflowItems {
                 item.isEnabled = true
                 item.checkboxButton?.isEnabled = true
-                item.checkboxButton?.deselectedTintColor = Asset.Colors.zoteroBlueWithDarkMode.color
+                item.checkboxButton?.deselectedTintColor = .readerToolTint
             }
             interfaceVisibilityDidChange(to: !toolbarState.visible)
             // Load initial document data after document has been unlocked successfully
@@ -571,7 +587,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                 documentController?.disableAnnotationTools()
             }
             annotationToolbarHandler?.set(hidden: hidden, animated: true)
-            toolbarButton.checkboxButton?.isSelected = toolbarState.visible
+            toolbarButton.isToggleOn = toolbarState.visible
             updateNavigationBarTrailingItems()
             applyNavigationBarButtons(windowSize: windowSize)
         }
@@ -600,9 +616,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
 
             switch state {
             case .preparing:
-                let indicator = UIActivityIndicatorView(style: .medium)
-                indicator.startAnimating()
-                let button = UIBarButtonItem(customView: indicator)
+                let button = UIBarButtonItem.activityIndicator()
                 button.tag = NavigationBarButton.share.rawValue
                 items[shareId] = button
 
@@ -1234,13 +1248,15 @@ extension PDFReaderViewController: ParentWithSidebarController {
         view.insertSubview(sidebarController.view, aboveSubview: documentController.view)
         view.insertSubview(separator, aboveSubview: sidebarController.view)
 
-        let sidebarLeftConstraint = sidebarController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -PDFReaderLayout.sidebarWidth)
+        let sidebarWidth = sidebarWidth
+        let sidebarLeftConstraint = sidebarController.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -sidebarWidth)
+        let sidebarWidthConstraint = sidebarController.view.widthAnchor.constraint(equalToConstant: sidebarWidth)
         NSLayoutConstraint.activate([
             sidebarController.view.topAnchor.constraint(equalTo: view.topAnchor),
             sidebarController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            sidebarController.view.widthAnchor.constraint(equalToConstant: PDFReaderLayout.sidebarWidth),
+            sidebarWidthConstraint,
             sidebarLeftConstraint,
-            separator.widthAnchor.constraint(equalToConstant: PDFReaderLayout.separatorWidth),
+            view.pixelConstraint(separator.widthAnchor),
             separator.trailingAnchor.constraint(equalTo: sidebarController.view.trailingAnchor),
             separator.topAnchor.constraint(equalTo: view.topAnchor),
             separator.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -1248,6 +1264,7 @@ extension PDFReaderViewController: ParentWithSidebarController {
 
         self.sidebarController = sidebarController
         sidebarControllerLeft = sidebarLeftConstraint
+        self.sidebarWidthConstraint = sidebarWidthConstraint
         view.layoutIfNeeded()
         intraDocumentNavigationHandler?.updateButtonsZPosition()
     }

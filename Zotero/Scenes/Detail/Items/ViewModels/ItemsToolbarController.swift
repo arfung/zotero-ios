@@ -95,15 +95,16 @@ final class ItemsToolbarController {
     }
 
     private var isCompact: Bool {
-        guard let traitCollection = delegate?.traitCollection else { return UIDevice.current.userInterfaceIdiom == .phone }
-        return traitCollection.horizontalSizeClass == .compact || (UIDevice.current.userInterfaceIdiom == .phone && !traitCollection.showsTagFilterInSidebar)
+        let traitCollection = delegate?.traitCollection ?? viewController.traitCollection
+        // Without the tag filter in the sidebar, like in a narrow or low window, the filters are in the toolbar
+        return traitCollection.horizontalSizeClass == .compact || !traitCollection.showsTagFilterInSidebar
     }
 
-    /// With Liquid Glass on an iPad the filter and sort buttons are at the leading side of the navigation bar, where they get its scroll edge
-    /// effect, and the toolbar is only shown while there's something else to show in it.
+    /// With Liquid Glass in a roomy window, like on an iPad or an unfolded iPhone Duo, the filter and sort buttons are at the leading side of the
+    /// navigation bar, where they get its scroll edge effect, and the toolbar is only shown while there's something else to show in it.
     private var usesTopBar: Bool {
         guard #available(iOS 26.0, *) else { return false }
-        return UIDevice.current.userInterfaceIdiom == .pad && !isCompact
+        return !isCompact
     }
     private var itemsInTopBar = false
     private var isEditing = false
@@ -240,6 +241,10 @@ final class ItemsToolbarController {
 
             let titleButton = UIBarButtonItem(customView: createTitleView())
             titleButton.tag = ToolbarItem.title.tag
+            if #available(iOS 26.0.0, *) {
+                // Status text, like the filtered item count, reads as part of the bar rather than as a button on glass
+                titleButton.hidesSharedBackground = true
+            }
 
             var items: [UIBarButtonItem] = [.fixedSpace(fixedSpaceWidth), filterButton, .flexibleSpace(), titleButton]
 
@@ -255,15 +260,19 @@ final class ItemsToolbarController {
                 items.insert(documentWorkerButton, at: 1)
             }
 
+            items.append(.flexibleSpace())
+            if #available(iOS 26.0.0, *), isCompact {
+                // The items search sits in the bottom toolbar, within reach of the thumb, and opens into a field there
+                items.append(viewController.navigationItem.searchBarPlacementBarButtonItem)
+            }
             if data.allowsManualSort {
                 let action = ItemAction(type: .sort)
                 let sortButton = UIBarButtonItem(image: action.image, menu: createSortMenu(for: data.sortType))
                 sortButton.tag = ToolbarItem.sort.tag
                 sortButton.accessibilityLabel = L10n.Accessibility.Items.sortItems
-                items.append(contentsOf: [.flexibleSpace(), sortButton, .fixedSpace(fixedSpaceWidth)])
-            } else {
-                items.append(contentsOf: [.flexibleSpace(), .fixedSpace(fixedSpaceWidth)])
+                items.append(sortButton)
             }
+            items.append(.fixedSpace(fixedSpaceWidth))
 
             return items
 

@@ -267,18 +267,8 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         isCompactWidth = compactSize
         disposeBag = DisposeBag()
         isChangingInterfaceVisibility = false
-        statusBarHeight = UIApplication
-            .shared
-            .connectedScenes
-            .filter({ $0.activationState == .foregroundActive })
-            .compactMap({ $0 as? UIWindowScene })
-            .first?
-            .windows
-            .first(where: { $0.isKeyWindow })?
-            .windowScene?
-            .statusBarManager?
-            .statusBarFrame
-            .height ?? 0
+        // Read from the reader's own scene once the view is in a window
+        statusBarHeight = 0
         super.init(nibName: nil, bundle: nil)
     }
     
@@ -293,6 +283,11 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         setupObserving()
         viewModel.process(action: .changeIdleTimerDisabled(true))
         view.backgroundColor = .systemBackground
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (self: HtmlEpubReaderViewController, _: UITraitCollection) in
+                self.viewModel.process(action: .userInterfaceStyleChanged(self.currentSystemUserInterfaceStyle))
+            }
+        }
         observeViewModel()
         setupNavigationBar()
         setupViews()
@@ -422,9 +417,14 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
             let pageIndicator = UIView()
             pageIndicator.translatesAutoresizingMaskIntoConstraints = false
-            pageIndicator.backgroundColor = .systemGray6
-            pageIndicator.layer.cornerRadius = 6
-            pageIndicator.layer.masksToBounds = true
+            if #available(iOS 26.0.0, *) {
+                // The page label floats over the document, on a glass capsule like other floating controls
+                pageIndicator.addGlassBackground(cornerConfiguration: .capsule())
+            } else {
+                pageIndicator.backgroundColor = .systemGray6
+                pageIndicator.layer.cornerRadius = 6
+                pageIndicator.layer.masksToBounds = true
+            }
             pageIndicator.alpha = 0
             let pageIndicatorLabel = UILabel()
             pageIndicatorLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -546,6 +546,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
+        updateStatusBarHeight()
         annotationToolbarHandler?.viewIsAppearing(editingEnabled: viewModel.state.library.metadataEditable)
         updateContainerInsets(force: true)
         applyNavigationBarButtons(windowSize: windowSize)
@@ -581,7 +582,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         let isSizeChange = lastLayoutSize != layoutSize
         lastLayoutSize = layoutSize
         if isSizeChange {
-            isCompactWidth = UIDevice.current.isCompactReaderWidth(size: layoutSize)
+            isCompactWidth = traitCollection.isCompactReaderWidth(size: layoutSize)
             layoutSidebar(forViewWidth: layoutSize.width)
         }
         updateStatusBarHeight(allowZero: isSizeChange)
@@ -598,6 +599,8 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        // From iOS 17 the trait change registration in `viewDidLoad()` handles this.
+        if #available(iOS 17.0, *) { return }
         guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
         viewModel.process(action: .userInterfaceStyleChanged(currentSystemUserInterfaceStyle))
     }
@@ -619,7 +622,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
-        isCompactWidth = UIDevice.current.isCompactReaderWidth(size: size)
+        isCompactWidth = traitCollection.isCompactReaderWidth(size: size)
 
         guard viewIfLoaded != nil else { return }
 
@@ -723,7 +726,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         if state.changes.contains(.library) {
             let hidden = !state.library.metadataEditable || !toolbarState.visible
             annotationToolbarHandler?.set(hidden: hidden, animated: true)
-            toolbarButton.checkboxButton?.isSelected = toolbarState.visible
+            toolbarButton.isToggleOn = toolbarState.visible
             updateNavigationBarTrailingItems()
             applyNavigationBarButtons(windowSize: windowSize)
         }
@@ -892,9 +895,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
         switch exportState {
         case .preparing:
-            let indicator = UIActivityIndicatorView(style: .medium)
-            indicator.startAnimating()
-            let button = UIBarButtonItem(customView: indicator)
+            let button = UIBarButtonItem.activityIndicator()
             button.tag = NavigationBarButton.share.rawValue
             items[shareId] = button
 
@@ -1263,7 +1264,7 @@ extension HtmlEpubReaderViewController: ParentWithSidebarController {
             sidebarController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             sidebarWidthConstraint,
             sidebarLeftConstraint,
-            separator.widthAnchor.constraint(equalToConstant: PDFReaderLayout.separatorWidth),
+            view.pixelConstraint(separator.widthAnchor),
             separator.leadingAnchor.constraint(equalTo: sidebarController.view.trailingAnchor),
             separator.topAnchor.constraint(equalTo: view.topAnchor),
             separator.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -1281,13 +1282,13 @@ extension HtmlEpubReaderViewController {
     /// Follows the view rather than the screen the app started on, so that the sidebar still fits when the window changes size, like
     /// when iPhone Duo folds or unfolds or iPhone rotates.
     var sidebarWidth: CGFloat {
-        return PDFReaderLayout.sidebarWidth(forViewWidth: view.bounds.width)
+        return PDFReaderLayout.sidebarWidth(forViewWidth: view.bounds.width, traitCollection: traitCollection)
     }
 
     /// Fits the sidebar to a view of the given width, as it changes between covering the document and sitting beside it.
     fileprivate func layoutSidebar(forViewWidth width: CGFloat) {
         guard let sidebarControllerWidth else { return }
-        let sidebarWidth = PDFReaderLayout.sidebarWidth(forViewWidth: width)
+        let sidebarWidth = PDFReaderLayout.sidebarWidth(forViewWidth: width, traitCollection: traitCollection)
         sidebarControllerWidth.constant = sidebarWidth
         if isSidebarVisible {
             documentControllerLeft?.constant = isCompactWidth ? 0 : sidebarWidth

@@ -64,6 +64,11 @@ final class FreeTextInputAccessory: UIView {
         super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 44))
         autoresizingMask = .flexibleWidth
         backgroundColor = .systemBackground
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (self: FreeTextInputAccessory, _: UITraitCollection) in
+                self.sizePicker?.stepperEnabled = self.traitCollection.horizontalSizeClass != .compact
+            }
+        }
 
         let separator = UIView()
         separator.backgroundColor = .opaqueSeparator
@@ -157,11 +162,11 @@ final class FreeTextInputAccessory: UIView {
             container.centerXAnchor.constraint(equalTo: centerXAnchor),
             topAnchor.constraint(equalTo: container.topAnchor),
             bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            separator.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+            pixelConstraint(separator.widthAnchor),
             separator.heightAnchor.constraint(equalToConstant: 30),
-            separator2.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+            pixelConstraint(separator2.widthAnchor),
             separator2.heightAnchor.constraint(equalToConstant: 30),
-            separator3.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+            pixelConstraint(separator3.widthAnchor),
             separator3.heightAnchor.constraint(equalToConstant: 30),
             spacer.widthAnchor.constraint(equalToConstant: 20)
         ])
@@ -181,6 +186,8 @@ final class FreeTextInputAccessory: UIView {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        // From iOS 17 the trait change registration in `init` handles this.
+        if #available(iOS 17.0, *) { return }
         sizePicker?.stepperEnabled = traitCollection.horizontalSizeClass != .compact
     }
 }

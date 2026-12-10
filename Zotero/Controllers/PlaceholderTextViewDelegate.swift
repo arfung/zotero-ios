@@ -27,7 +27,11 @@ final class PlaceholderTextViewDelegate: NSObject {
             placeholderLayer.font = textView.font
             placeholderLayer.fontSize = textView.font?.pointSize ?? 0
             placeholderLayer.foregroundColor = UIColor.placeholderText.cgColor
-            placeholderLayer.contentsScale = UIScreen.main.scale
+            placeholderLayer.contentsScale = textView.traitCollection.displayScale
+            textView.onDisplayScaleChange { [weak self, weak textView] in
+                guard let self, let textView else { return }
+                placeholderLayer.contentsScale = textView.traitCollection.displayScale
+            }
 
             textView.layer.addSublayer(placeholderLayer)
 

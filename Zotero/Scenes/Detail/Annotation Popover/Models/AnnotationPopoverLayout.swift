@@ -10,7 +10,6 @@ import UIKit
 
 struct AnnotationPopoverLayout {
     static let width: CGFloat = 400
-    static let tagPickerPreferredSize: CGSize = CGSize(width: AnnotationPopoverLayout.width, height: UIScreen.main.bounds.height)
     static let pageEditPreferredSize: CGSize = CGSize(width: AnnotationPopoverLayout.width, height: 200)
 
     static let annotationLayout = AnnotationViewLayout(type: .popover)

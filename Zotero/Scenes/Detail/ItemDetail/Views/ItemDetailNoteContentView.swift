@@ -16,7 +16,12 @@ class ItemDetailNoteContentView: UIView {
     override func awakeFromNib() {
         super.awakeFromNib()
         self.accessibilityTraits = .button
-        self.heightAnchor.constraint(greaterThanOrEqualToConstant: ItemDetailLayout.minCellHeight).isActive = true
+        let minHeight = self.heightAnchor.constraint(greaterThanOrEqualToConstant: ItemDetailLayout.minCellHeight(in: traitCollection))
+        minHeight.isActive = true
+        onDisplayScaleChange { [weak self, weak minHeight] in
+            guard let self, let minHeight else { return }
+            minHeight.constant = ItemDetailLayout.minCellHeight(in: traitCollection)
+        }
     }
 
     func setup(with title: String, isProcessing: Bool) {

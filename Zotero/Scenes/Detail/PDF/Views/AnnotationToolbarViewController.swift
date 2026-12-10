@@ -59,9 +59,11 @@ class AnnotationToolbarViewController: UIViewController {
     private static let pickerToToolsGap: CGFloat = 8
     private static let pickerToToolsCompactGap: CGFloat = 4
     private static let toolsToAdditionalOffset: CGFloat = 20
-    private static let buttonContentInsets: NSDirectionalEdgeInsets = UIDevice.current.userInterfaceIdiom == .pad
-        ? NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
-        : NSDirectionalEdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)
+    private var buttonContentInsets: NSDirectionalEdgeInsets {
+        traitCollection.userInterfaceIdiom == .pad
+            ? NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+            : NSDirectionalEdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)
+    }
 
     /// Horizontal layout: top/bottom padding of all items inside the toolbar.
     private static let horizontalCrossAxisInset: CGFloat = 8
@@ -509,7 +511,7 @@ class AnnotationToolbarViewController: UIViewController {
         hairlineView = hairline
 
         NSLayoutConstraint.activate([
-            hairline.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+            view.pixelConstraint(hairline.heightAnchor),
             hairline.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             hairline.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             hairline.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -532,7 +534,7 @@ class AnnotationToolbarViewController: UIViewController {
     }
 
     private func makeToolButton(for tool: ToolButton) -> CheckboxButton {
-        let button = CheckboxButton(image: tool.image.withRenderingMode(.alwaysTemplate), contentInsets: Self.buttonContentInsets)
+        let button = CheckboxButton(image: tool.image.withRenderingMode(.alwaysTemplate), contentInsets: buttonContentInsets)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.showsLargeContentViewer = true
         button.accessibilityLabel = tool.accessibilityLabel
@@ -562,7 +564,7 @@ class AnnotationToolbarViewController: UIViewController {
 
     private func makeMoreButton() -> UIButton {
         var config = UIButton.Configuration.plain()
-        config.contentInsets = Self.buttonContentInsets
+        config.contentInsets = buttonContentInsets
         config.image = UIImage(systemName: "ellipsis")?.withRenderingMode(.alwaysTemplate)
         let button = UIButton(type: .custom)
         button.configuration = config
@@ -580,7 +582,7 @@ class AnnotationToolbarViewController: UIViewController {
 
     private func makeColorPickerButton() -> UIButton {
         var config = UIButton.Configuration.plain()
-        config.contentInsets = Self.buttonContentInsets
+        config.contentInsets = buttonContentInsets
         config.image = UIImage(systemName: "circle.fill")?.applyingSymbolConfiguration(.init(scale: .large))
         let button = UIButton()
         button.configuration = config
@@ -620,7 +622,7 @@ class AnnotationToolbarViewController: UIViewController {
 
         if undoRedoEnabled {
             var undoConfig = UIButton.Configuration.plain()
-            undoConfig.contentInsets = Self.buttonContentInsets
+            undoConfig.contentInsets = buttonContentInsets
             undoConfig.image = UIImage(systemName: "arrow.uturn.left")?.applyingSymbolConfiguration(.init(scale: .large))
             let undo = UIButton(type: .custom)
             undo.configuration = undoConfig
@@ -638,7 +640,7 @@ class AnnotationToolbarViewController: UIViewController {
             items.append(undo)
 
             var redoConfig = UIButton.Configuration.plain()
-            redoConfig.contentInsets = Self.buttonContentInsets
+            redoConfig.contentInsets = buttonContentInsets
             redoConfig.image = UIImage(systemName: "arrow.uturn.right")?.applyingSymbolConfiguration(.init(scale: .large))
             let redo = UIButton(type: .custom)
             redo.configuration = redoConfig
@@ -657,7 +659,7 @@ class AnnotationToolbarViewController: UIViewController {
         }
 
         var closeConfig = UIButton.Configuration.plain()
-        closeConfig.contentInsets = Self.buttonContentInsets
+        closeConfig.contentInsets = buttonContentInsets
         closeConfig.image = UIImage(systemName: "xmark.circle")?.applyingSymbolConfiguration(.init(scale: .large))
         let close = UIButton(type: .custom)
         close.configuration = closeConfig

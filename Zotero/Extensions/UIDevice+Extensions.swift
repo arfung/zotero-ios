@@ -19,7 +19,9 @@ extension UIDevice {
     func isCompactWidth(size: CGSize) -> Bool {
         return size.width <= UIDevice.compactWidthLimit
     }
+}
 
+extension UITraitCollection {
     /// Decides whether a reader's sidebar covers the document instead of sitting beside it. On iPhone the sidebar sits beside the
     /// document only where there's room for both, like on the inner screen of iPhone Duo or an iPhone in landscape; elsewhere, like on
     /// the outer screen of iPhone Duo, it covers the document.
@@ -29,6 +31,6 @@ extension UIDevice {
         if userInterfaceIdiom == .phone {
             return size.width < UIDevice.readerSidebarColumnWidthLimit
         }
-        return isCompactWidth(size: size)
+        return size.width <= UIDevice.compactWidthLimit
     }
 }

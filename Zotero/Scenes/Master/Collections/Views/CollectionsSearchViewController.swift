@@ -38,7 +38,7 @@ final class CollectionsSearchViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        searchBarSeparatorHeight.constant = 1 / UIScreen.main.scale
+        view.setPixelLength(of: searchBarSeparatorHeight)
         setupSearchBar()
         setupCollectionView()
         setupDataSource()

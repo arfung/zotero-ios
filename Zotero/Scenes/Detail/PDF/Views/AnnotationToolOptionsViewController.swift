@@ -25,6 +25,10 @@ class AnnotationToolOptionsViewController: UIViewController {
 
     private weak var container: UIStackView?
     private weak var colorPicker: ColorPickerStackView?
+    /// Shown as a popover where the window has room, otherwise as a sheet in a navigation controller.
+    private var isPopover: Bool {
+        navigationController == nil
+    }
 
     // MARK: - Lifecycle
 
@@ -60,6 +64,7 @@ class AnnotationToolOptionsViewController: UIViewController {
 
         func setupView() {
             var subviews: [UIView] = []
+            let isPopover = isPopover
 
             let hasSize = viewModel.state.size != nil
             preferredContentWidth = (hasSize ? 5 : 4) * (Self.circleSize + Self.circleOffset) - Self.circleOffset + 2 * Self.horizontalInset
@@ -67,7 +72,7 @@ class AnnotationToolOptionsViewController: UIViewController {
             if let color = viewModel.state.colorHex {
                 let colorPicker = ColorPickerStackView(
                     hexColors: viewModel.state.tool.annotationType?.colors ?? [],
-                    columnsDistribution: UIDevice.current.userInterfaceIdiom == .pad ? .fixed(numberOfColumns: hasSize ? 5 : 4) : .fitInWidth(width: UIScreen.main.bounds.width - (2 * Self.horizontalInset)),
+                    columnsDistribution: isPopover ? .fixed(numberOfColumns: hasSize ? 5 : 4) : .fitInWidth,
                     allowsMultipleSelection: false,
                     circleBackgroundColor: Asset.Colors.annotationPopoverBackground.color,
                     circleSize: Self.circleSize,
@@ -76,7 +81,7 @@ class AnnotationToolOptionsViewController: UIViewController {
                     circleSelectionInset: Self.circleSelectionInset,
                     circleContentInsets: .zero,
                     trailingSpacerViewProvider: { row in
-                        guard UIDevice.current.userInterfaceIdiom == .phone || (hasSize && row > 0) else { return nil }
+                        guard !isPopover || (hasSize && row > 0) else { return nil }
                         let spacerView = UIView()
                         spacerView.setContentHuggingPriority(.fittingSizeLevel, for: .horizontal)
                         return spacerView
@@ -124,7 +129,7 @@ class AnnotationToolOptionsViewController: UIViewController {
 
             let verticalConstraint: NSLayoutConstraint
 
-            if UIDevice.current.userInterfaceIdiom == .pad {
+            if isPopover {
                 // Slider needs some offset from center, because visually the slider is a bit off when paired with other elements, 
                 // because the offset applies to handle and not the line, so there's too much free space below title text.
                 verticalConstraint = view.safeAreaLayoutGuide.centerYAnchor.constraint(equalTo: container.centerYAnchor, constant: subviews.count == 1 ? 0 : -3)
@@ -141,13 +146,13 @@ class AnnotationToolOptionsViewController: UIViewController {
             func makeSeparatorView() -> UIView {
                 let separator = UIView()
                 separator.backgroundColor = .separator
-                separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
+                separator.pixelConstraint(separator.heightAnchor).isActive = true
                 return separator
             }
         }
 
         func setupNavigationBar() {
-            guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+            guard !isPopover else { return }
 
             if #unavailable(iOS 26.0.0) {
                 // With Liquid Glass the bar has no background of its own, its items float above the content
@@ -168,12 +173,17 @@ class AnnotationToolOptionsViewController: UIViewController {
         }
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        colorPicker?.arrangeRows(forWidth: view.safeAreaLayoutGuide.layoutFrame.width - (2 * Self.horizontalInset))
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         updateContentSizeIfNeeded()
 
         func updateContentSizeIfNeeded() {
-            guard UIDevice.current.userInterfaceIdiom == .pad, let container, let preferredContentWidth else { return }
+            guard isPopover, let container, let preferredContentWidth else { return }
             var size = container.systemLayoutSizeFitting(CGSize(width: preferredContentWidth, height: .greatestFiniteMagnitude))
             size.height += 2 * Self.verticalInset
             preferredContentSize = CGSize(width: preferredContentWidth, height: size.height)

@@ -10,13 +10,19 @@ import UIKit
 
 struct ItemDetailLayout {
     static let lineHeight: CGFloat = 22
-    static let separatorHeight: CGFloat = 1 / UIScreen.main.scale
-    static let minCellHeight: CGFloat = 44 - separatorHeight
+    /// One physical pixel on the display with the given traits.
+    static func separatorHeight(in traitCollection: UITraitCollection) -> CGFloat {
+        return 1 / traitCollection.displayScale
+    }
+
+    static func minCellHeight(in traitCollection: UITraitCollection) -> CGFloat {
+        return 44 - separatorHeight(in: traitCollection)
+    }
     static let sectionHeaderHeight: CGFloat = 44
     static let horizontalInset: CGFloat = 16
     static let iconWidth: CGFloat = 28
 
-    static func insets(for section: ItemDetailCollectionViewHandler.Section, isEditing: Bool, isFirstRow: Bool, isLastRow: Bool) -> UIEdgeInsets {
+    static func insets(for section: ItemDetailCollectionViewHandler.Section, isEditing: Bool, isFirstRow: Bool, isLastRow: Bool, traitCollection: UITraitCollection) -> UIEdgeInsets {
         let top: CGFloat
         let bottom: CGFloat
 
@@ -61,8 +67,8 @@ struct ItemDetailLayout {
             bottom = isLastRow ? 2 : 15
 
         case .title:
-            top = 43 + separatorHeight
-            bottom = 7 + separatorHeight
+            top = 43 + separatorHeight(in: traitCollection)
+            bottom = 7 + separatorHeight(in: traitCollection)
         }
 
         return UIEdgeInsets(top: top, left: horizontalInset, bottom: bottom, right: horizontalInset)

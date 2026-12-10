@@ -47,7 +47,16 @@ final class ItemCell: UITableViewCell {
     override func awakeFromNib() {
         super.awakeFromNib()
 
-        self.titleLabelsToContainerBottom.constant = 12 + ItemDetailLayout.separatorHeight // + bottom separator
+        self.titleLabelsToContainerBottom.constant = 12 + ItemDetailLayout.separatorHeight(in: traitCollection) // + bottom separator
+        onDisplayScaleChange { [weak self] in
+            guard let self else { return }
+            titleLabelsToContainerBottom.constant = 12 + ItemDetailLayout.separatorHeight(in: traitCollection)
+        }
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (self: ItemCell, _: UITraitCollection) in
+                self.updateColors()
+            }
+        }
         self.fileView.contentInsets = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
         self.tagCircles.borderColor = self.tagBorderColor
 
@@ -65,8 +74,13 @@ final class ItemCell: UITableViewCell {
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
 
+        // From iOS 17 the trait change registration in `awakeFromNib()` handles this.
+        if #available(iOS 17.0, *) { return }
         guard self.traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
+        updateColors()
+    }
 
+    private func updateColors() {
         self.tagCircles.borderColor = self.tagBorderColor
         self.fileView.set(backgroundColor: self.backgroundColor)
     }

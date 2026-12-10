@@ -37,7 +37,12 @@ final class CollectionCellContentView: UIView {
         badgeContainer.backgroundColor = badgeBackgroundColor
         contentToRightConstraint.isActive = false
         setupCarPlayImage()
-        separatorHeight.constant = 1 / UIScreen.main.scale
+        separatorHeight.constant = 1 / traitCollection.displayScale
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitDisplayScale.self]) { (self: CollectionCellContentView, _: UITraitCollection) in
+                self.separatorHeight.constant = 1 / self.traitCollection.displayScale
+            }
+        }
         var chevronConfig = UIButton.Configuration.plain()
         chevronConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
         chevronButton.configuration = chevronConfig

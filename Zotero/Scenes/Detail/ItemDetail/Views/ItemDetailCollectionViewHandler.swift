@@ -138,7 +138,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
             collectionView.collectionViewLayout = createCollectionViewLayout()
             collectionView.delegate = self
             // keyboardDismissMode is device based, regardless of horizontal size class.
-            collectionView.keyboardDismissMode = UIDevice.current.userInterfaceIdiom == .phone ? .interactive : .none
+            collectionView.keyboardDismissMode = collectionView.traitCollection.userInterfaceIdiom == .phone ? .interactive : .none
             collectionView.register(UINib(nibName: "ItemDetailSectionView", bundle: nil), forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "Header")
 
             let titleRegistration = self.titleRegistration
@@ -314,7 +314,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
                     if let section = dataSource.sectionIdentifier(for: index) {
                         setupSeparators(in: &configuration, section: section, self: self)
                         setupSwipeActions(in: &configuration, self: self)
-                        if let header = createHeader(for: section.section) {
+                        if let header = createHeader(for: section.section, traitCollection: environment.traitCollection) {
                             supplementaryItems.append(header)
                         }
                     }
@@ -325,10 +325,10 @@ final class ItemDetailCollectionViewHandler: NSObject {
                     return layoutSection
                 }
 
-                func createHeader(for section: Section) -> NSCollectionLayoutBoundarySupplementaryItem? {
+                func createHeader(for section: Section, traitCollection: UITraitCollection) -> NSCollectionLayoutBoundarySupplementaryItem? {
                     switch section {
                     case .attachments, .tags, .notes, .collections:
-                        let height = ItemDetailLayout.sectionHeaderHeight - ItemDetailLayout.separatorHeight
+                        let height = ItemDetailLayout.sectionHeaderHeight - ItemDetailLayout.separatorHeight(in: traitCollection)
                         return NSCollectionLayoutBoundarySupplementaryItem(
                             layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(height)),
                             elementKind: UICollectionView.elementKindSectionHeader,
@@ -923,7 +923,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
         let isEditing = self.viewModel.state.isEditing
         let isFirstRow = indexPath.row == 0
         let isLastRow = indexPath.row == (self.dataSource.collectionView(self.collectionView, numberOfItemsInSection: indexPath.section) - 1)
-        return ItemDetailLayout.insets(for: section, isEditing: isEditing, isFirstRow: isFirstRow, isLastRow: isLastRow)
+        return ItemDetailLayout.insets(for: section, isEditing: isEditing, isFirstRow: isFirstRow, isLastRow: isLastRow, traitCollection: self.collectionView.traitCollection)
     }
 }
 

@@ -67,7 +67,7 @@ class ItemDetailFieldContentView: UIView {
     private func setupInsets() {
         // Workaround for weird iOS bug, when layout margins are too short, the baseline is misaligned
         let needsOffset = self.layoutMargins.bottom == 10 && self.layoutMargins.top == 10
-        self.valueTop.constant = self.valueLabel.font.capHeight - self.valueLabel.font.ascender - (needsOffset ? 1 : ItemDetailLayout.separatorHeight)
+        self.valueTop.constant = self.valueLabel.font.capHeight - self.valueLabel.font.ascender - (needsOffset ? 1 : ItemDetailLayout.separatorHeight(in: traitCollection))
         self.valueBottom.constant = needsOffset ? -1 : 0//-ItemDetailLayout.separatorHeight
     }
 }

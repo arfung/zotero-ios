@@ -170,7 +170,7 @@ class ManualLookupViewController: UIViewController {
     }
 
     private func updatePreferredContentSize() {
-        guard UIDevice.current.userInterfaceIdiom == .pad, traitCollection.horizontalSizeClass != .compact else { return }
+        guard traitCollection.userInterfaceIdiom == .pad, traitCollection.horizontalSizeClass != .compact else { return }
         let size = self.view.systemLayoutSizeFitting(CGSize(width: ManualLookupViewController.width, height: .greatestFiniteMagnitude))
         self.preferredContentSize = CGSize(width: ManualLookupViewController.width, height: size.height - self.view.safeAreaInsets.top)
         self.navigationController?.preferredContentSize = self.preferredContentSize
@@ -222,7 +222,7 @@ class ManualLookupViewController: UIViewController {
     }
 
     private func updateLayout(currentTraitCollection: UITraitCollection?) {
-        let usesCompactLayout = UIDevice.current.userInterfaceIdiom == .phone || currentTraitCollection?.horizontalSizeClass == .compact
+        let usesCompactLayout = traitCollection.userInterfaceIdiom == .phone || currentTraitCollection?.horizontalSizeClass == .compact
         padBottomConstraint?.isActive = !usesCompactLayout
         compactBottomConstraint?.isActive = usesCompactLayout
         updatePreferredContentSize()

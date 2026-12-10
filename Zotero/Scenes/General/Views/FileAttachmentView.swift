@@ -130,8 +130,13 @@ final class FileAttachmentView: UIView {
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
 
+        // From iOS 17 the trait change registration in `setup()` updates the colors.
+        if #available(iOS 17.0, *) { return }
         guard self.traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
+        updateColors()
+    }
 
+    private func updateColors() {
         self.circleLayer.strokeColor = UIColor.systemGray5.cgColor
         self.badgeBorder.borderColor = self.parentBackgroundColor?.cgColor
 
@@ -463,6 +468,15 @@ final class FileAttachmentView: UIView {
         self.layer.addSublayer(badgeBorder)
         self.badgeBorder = badgeBorder
 
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitDisplayScale.self]) { (self: FileAttachmentView, _: UITraitCollection) in
+                self.updateRasterizationScale()
+            }
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (self: FileAttachmentView, _: UITraitCollection) in
+                self.updateColors()
+            }
+        }
+
 //        let button = UIButton()
 //        button.frame = self.bounds
 //        button.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -491,13 +505,20 @@ final class FileAttachmentView: UIView {
 //              .disposed(by: self.disposeBag)
     }
 
+    private func updateRasterizationScale() {
+        let scale = traitCollection.displayScale
+        for layer: CALayer in [circleLayer, stopLayer, imageLayer, badgeLayer, badgeBorder] {
+            layer.rasterizationScale = scale
+        }
+    }
+
     private func createImageLayer() -> CALayer {
         let layer = CALayer()
         layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         layer.contentsGravity = .resizeAspect
         layer.actions = ["contents": NSNull()]
         layer.shouldRasterize = true
-        layer.rasterizationScale = UIScreen.main.scale
+        layer.rasterizationScale = traitCollection.displayScale
         return layer
     }
     
@@ -506,7 +527,7 @@ final class FileAttachmentView: UIView {
         layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         layer.contentsGravity = .resizeAspect
         layer.shouldRasterize = true
-        layer.rasterizationScale = UIScreen.main.scale
+        layer.rasterizationScale = traitCollection.displayScale
         return layer
     }
     
@@ -517,7 +538,7 @@ final class FileAttachmentView: UIView {
         // Disable color animation
         layer.actions = ["borderColor": NSNull()]
         layer.shouldRasterize = true
-        layer.rasterizationScale = UIScreen.main.scale
+        layer.rasterizationScale = traitCollection.displayScale
         return layer
     }
 
@@ -527,7 +548,7 @@ final class FileAttachmentView: UIView {
         layer.lineWidth = 1.5
         layer.strokeColor = UIColor.systemGray5.cgColor
         layer.shouldRasterize = true
-        layer.rasterizationScale = UIScreen.main.scale
+        layer.rasterizationScale = traitCollection.displayScale
         return layer
     }
 
@@ -550,7 +571,7 @@ final class FileAttachmentView: UIView {
         layer.masksToBounds = true
         layer.backgroundColor = Asset.Colors.zoteroBlue.color.cgColor
         layer.shouldRasterize = true
-        layer.rasterizationScale = UIScreen.main.scale
+        layer.rasterizationScale = traitCollection.displayScale
         return layer
     }
 }

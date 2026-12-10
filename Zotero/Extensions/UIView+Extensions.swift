@@ -41,6 +41,30 @@ extension UIView {
         return glassView
     }
 
+    /// Calls `update` whenever the view moves to a display with another scale, like from an iPad's screen to an external display. Before
+    /// iOS 17 the scale is taken to be fixed, as it was when it came from the main screen.
+    func onDisplayScaleChange(_ update: @escaping () -> Void) {
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitDisplayScale.self]) { (_: UIView, _: UITraitCollection) in update() }
+        }
+    }
+
+    /// Keeps `constraint` `pixels` physical pixels long on the display this view is on.
+    func setPixelLength(of constraint: NSLayoutConstraint, pixels: CGFloat = 1) {
+        constraint.constant = pixels / traitCollection.displayScale
+        onDisplayScaleChange { [weak self, weak constraint] in
+            guard let self, let constraint else { return }
+            constraint.constant = pixels / traitCollection.displayScale
+        }
+    }
+
+    /// A constraint that keeps `dimension` `pixels` physical pixels long on the display this view is on, like for a hairline separator.
+    func pixelConstraint(_ dimension: NSLayoutDimension, pixels: CGFloat = 1) -> NSLayoutConstraint {
+        let constraint = dimension.constraint(equalToConstant: 0)
+        setPixelLength(of: constraint, pixels: pixels)
+        return constraint
+    }
+
     @objc override var scene: UIScene? {
         if let window {
             window.windowScene

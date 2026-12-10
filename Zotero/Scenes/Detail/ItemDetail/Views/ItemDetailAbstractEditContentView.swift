@@ -27,7 +27,12 @@ class ItemDetailAbstractEditContentView: UIView {
         self.titleTop.constant = -(titleFont.ascender - titleFont.capHeight)
         let contentFont = UIFont.preferredFont(forTextStyle: .body)
         self.titleToContent.constant = contentFont.ascender - (ItemDetailLayout.lineHeight - contentFont.capHeight) - ItemDetailAbstractEditContentView.textViewTapAreaOffset
-        self.contentBottom.constant = contentFont.descender - ItemDetailLayout.separatorHeight - 1 - ItemDetailAbstractEditContentView.textViewTapAreaOffset
+        let updateContentBottom = { [weak self] in
+            guard let self else { return }
+            contentBottom.constant = contentFont.descender - ItemDetailLayout.separatorHeight(in: traitCollection) - 1 - ItemDetailAbstractEditContentView.textViewTapAreaOffset
+        }
+        updateContentBottom()
+        onDisplayScaleChange(updateContentBottom)
 
         self.contentTextView.delegate = self
         self.contentTextView.isScrollEnabled = false

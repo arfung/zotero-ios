@@ -33,8 +33,9 @@ extension Array {
         return low // element not found, should be inserted here
     }
 
-    func orderedMenuChildrenBasedOnDevice() -> [Element] {
-        switch UIDevice.current.userInterfaceIdiom {
+    /// Menus open in a different direction on iPad, so their items are ordered for the idiom of the given traits.
+    func orderedMenuChildren(for traitCollection: UITraitCollection) -> [Element] {
+        switch traitCollection.userInterfaceIdiom {
         case .pad: return self.reversed()
         default: return self
         }

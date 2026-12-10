@@ -12,7 +12,7 @@ final class AnnotationViewSeparator: UIView {
     init() {
         super.init(frame: CGRect())
         self.translatesAutoresizingMaskIntoConstraints = false
-        self.heightAnchor.constraint(equalToConstant: PDFReaderLayout.separatorWidth).isActive = true
+        self.pixelConstraint(heightAnchor).isActive = true
         self.backgroundColor = Asset.Colors.annotationSeparator.color
     }
 

@@ -13,6 +13,7 @@ import RxSwift
 final class ColorPickerCell: RxTableViewCell {
     let colorChange: PublishSubject<String>
 
+    private static let colorPickerInset: CGFloat = 5
     private var colorPicker: ColorPickerStackView?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -26,7 +27,7 @@ final class ColorPickerCell: RxTableViewCell {
             let hexColors = AnnotationsConfig.allColors
             let colorPicker = ColorPickerStackView(
                 hexColors: hexColors,
-                columnsDistribution: UIDevice.current.userInterfaceIdiom == .pad ? .fixed(numberOfColumns: hexColors.count) : .fitInWidth(width: UIScreen.main.bounds.width),
+                columnsDistribution: .fitInWidth,
                 allowsMultipleSelection: false,
                 circleBackgroundColor: .secondarySystemGroupedBackground,
                 circleContentInsets: UIEdgeInsets(top: 11, left: 11, bottom: 11, right: 11),
@@ -44,8 +45,8 @@ final class ColorPickerCell: RxTableViewCell {
             NSLayoutConstraint.activate([
                 colorPicker.topAnchor.constraint(equalTo: contentView.topAnchor),
                 colorPicker.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-                colorPicker.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 5),
-                colorPicker.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -5)
+                colorPicker.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Self.colorPickerInset),
+                colorPicker.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -Self.colorPickerInset)
             ])
 
             func name(for color: String, isSelected: Bool) -> String {
@@ -57,6 +58,21 @@ final class ColorPickerCell: RxTableViewCell {
     
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func systemLayoutSizeFitting(
+        _ targetSize: CGSize,
+        withHorizontalFittingPriority horizontalFittingPriority: UILayoutPriority,
+        verticalFittingPriority: UILayoutPriority
+    ) -> CGSize {
+        // The rows decide the height, so they're arranged for the cell's width first
+        colorPicker?.arrangeRows(forWidth: targetSize.width - (2 * Self.colorPickerInset))
+        return super.systemLayoutSizeFitting(targetSize, withHorizontalFittingPriority: horizontalFittingPriority, verticalFittingPriority: verticalFittingPriority)
+    }
+
+    override func layoutSubviews() {
+        colorPicker?.arrangeRows(forWidth: contentView.bounds.width - (2 * Self.colorPickerInset))
+        super.layoutSubviews()
     }
 
     func setup(selectedColor: String, annotationType: AnnotationType) {

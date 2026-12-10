@@ -111,7 +111,7 @@ final class TagEmojiCirclesView: UIView {
             text.fontSize = font.pointSize
             text.alignmentMode = .center
             text.shouldRasterize = true
-            text.rasterizationScale = UIScreen.main.scale
+            text.rasterizationScale = traitCollection.displayScale
             text.contentsScale = text.rasterizationScale
             text.masksToBounds = true
             text.name = Self.emojiLayerName
@@ -128,7 +128,7 @@ final class TagEmojiCirclesView: UIView {
             border.masksToBounds = true
             border.shouldRasterize = true
             border.cornerRadius = borderSize / 2
-            border.rasterizationScale = UIScreen.main.scale
+            border.rasterizationScale = traitCollection.displayScale
             border.actions = ["backgroundColor": NSNull()]
             border.name = Self.borderLayerName
             self.layer.addSublayer(border)
@@ -138,7 +138,7 @@ final class TagEmojiCirclesView: UIView {
             main.backgroundColor = color.cgColor
             main.cornerRadius = Self.circleSize / 2
             main.shouldRasterize = true
-            main.rasterizationScale = UIScreen.main.scale
+            main.rasterizationScale = traitCollection.displayScale
             main.masksToBounds = true
             main.name = Self.circleLayerName
             self.layer.addSublayer(main)
@@ -163,5 +163,18 @@ final class TagEmojiCirclesView: UIView {
         self.backgroundColor = .clear
         self.translatesAutoresizingMaskIntoConstraints = false
         self.layer.masksToBounds = true
+        onDisplayScaleChange { [weak self] in
+            self?.updateRasterizationScale()
+        }
+    }
+
+    private func updateRasterizationScale() {
+        let scale = traitCollection.displayScale
+        for layer in layer.sublayers ?? [] {
+            layer.rasterizationScale = scale
+            if layer is CATextLayer {
+                layer.contentsScale = scale
+            }
+        }
     }
 }

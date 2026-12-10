@@ -62,7 +62,7 @@ extension ParentWithSidebarController {
     }
 
     var sidebarWidth: CGFloat {
-        return PDFReaderLayout.sidebarWidth
+        return PDFReaderLayout.sidebarWidth(forViewWidth: view.bounds.width, traitCollection: traitCollection)
     }
 
     /// Builds the navigation bar from item groups so that, when the bar runs out of room, the overflow items collapse
@@ -124,7 +124,7 @@ extension ParentWithSidebarController {
     /// iPhone Duo the status bar sits in the top trailing corner, beside the navigation bar, and the window keeps a safe area inset on
     /// that side; no other iPhone window is taller than wide and has a side inset.
     var isNavigationBarSharingRowWithStatusBar: Bool {
-        guard UIDevice.current.userInterfaceIdiom == .phone, let window = view.window else { return false }
+        guard traitCollection.userInterfaceIdiom == .phone, let window = view.window else { return false }
         let insets = window.safeAreaInsets
         return window.bounds.height > window.bounds.width && (insets.left > 0 || insets.right > 0)
     }

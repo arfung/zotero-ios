@@ -95,15 +95,16 @@ final class ItemsToolbarController {
     }
 
     private var isCompact: Bool {
-        guard let traitCollection = delegate?.traitCollection else { return UIDevice.current.userInterfaceIdiom == .phone }
-        return traitCollection.horizontalSizeClass == .compact || (UIDevice.current.userInterfaceIdiom == .phone && !traitCollection.showsTagFilterInSidebar)
+        let traitCollection = delegate?.traitCollection ?? viewController.traitCollection
+        // Without the tag filter in the sidebar, like in a narrow or low window, the filters are in the toolbar
+        return traitCollection.horizontalSizeClass == .compact || !traitCollection.showsTagFilterInSidebar
     }
 
-    /// With Liquid Glass on an iPad the filter and sort buttons are at the leading side of the navigation bar, where they get its scroll edge
-    /// effect, and the toolbar is only shown while there's something else to show in it.
+    /// With Liquid Glass in a roomy window, like on an iPad or an unfolded iPhone Duo, the filter and sort buttons are at the leading side of the
+    /// navigation bar, where they get its scroll edge effect, and the toolbar is only shown while there's something else to show in it.
     private var usesTopBar: Bool {
         guard #available(iOS 26.0, *) else { return false }
-        return UIDevice.current.userInterfaceIdiom == .pad && !isCompact
+        return !isCompact
     }
     private var itemsInTopBar = false
     private var isEditing = false
@@ -260,7 +261,7 @@ final class ItemsToolbarController {
             }
 
             items.append(.flexibleSpace())
-            if #available(iOS 26.0.0, *), UIDevice.current.userInterfaceIdiom == .phone, isCompact {
+            if #available(iOS 26.0.0, *), isCompact {
                 // The items search sits in the bottom toolbar, within reach of the thumb, and opens into a field there
                 items.append(viewController.navigationItem.searchBarPlacementBarButtonItem)
             }

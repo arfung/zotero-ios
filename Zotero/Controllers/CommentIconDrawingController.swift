@@ -13,6 +13,9 @@ struct CommentIconDrawingController {
         let width = size.width
         let height = size.height
 
+        // TODO: Modernization - UIScreen.main assumes one display. This draws for both views (`SquareAnnotationView`) and PDF page rendering,
+        // which has no window. Take the scale as a parameter: views pass `traitCollection.displayScale`, and page rendering passes the scale of
+        // the image it renders (from the context's `userSpaceToDeviceSpaceTransform`), keeping vector output, like exported PDFs, at today's width.
         let scale = UIScreen.main.nativeScale
         let onePixelWidthInPoints = 1.0 / scale
 

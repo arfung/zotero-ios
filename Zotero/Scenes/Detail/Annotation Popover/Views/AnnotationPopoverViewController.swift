@@ -153,7 +153,9 @@ final class AnnotationPopoverViewController: UIViewController {
     // MARK: - Setups
 
     private func setupViews() {
-        let layout = AnnotationPopoverLayout.annotationLayout
+        var layout = AnnotationPopoverLayout.annotationLayout
+        // Shown as a sheet, where the window has no room for a popover, it needs a Done button
+        layout.showDoneButton = navigationController?.modalPresentationStyle != .popover
 
         // Setup header
         let header = AnnotationViewHeader(layout: layout)

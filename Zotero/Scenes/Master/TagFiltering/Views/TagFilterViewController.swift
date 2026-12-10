@@ -215,7 +215,7 @@ class TagFilterViewController: UIViewController {
         })
         let selectionTitle = L10n.TagPicker.tagsSelected(state.selectedTags.count)
         let selectionCount = UIAction(title: selectionTitle, attributes: .disabled, handler: { _ in })
-        let deselectMenu = UIMenu(options: .displayInline, children: [selectionCount, deselectAction].orderedMenuChildrenBasedOnDevice())
+        let deselectMenu = UIMenu(options: .displayInline, children: [selectionCount, deselectAction].orderedMenuChildren(for: traitCollection))
 
         let showAutomatic = UIAction(title: L10n.TagPicker.showAuto, state: (state.showAutomatic ? .on : .off)) { [weak viewModel] _ in
             guard let viewModel else { return }
@@ -226,7 +226,7 @@ class TagFilterViewController: UIViewController {
             viewModel.process(action: .setDisplayAll(!viewModel.state.displayAll))
         }
         var options: [UIAction] = [showAutomatic, displayAll]
-        let optionsMenu = UIMenu(options: .displayInline, children: options.orderedMenuChildrenBasedOnDevice())
+        let optionsMenu = UIMenu(options: .displayInline, children: options.orderedMenuChildren(for: traitCollection))
 
         let deleteAutomatic = UIAction(title: L10n.TagPicker.deleteAutomatic, attributes: .destructive) { [weak self] _ in
             guard let self, let libraryId = delegate?.currentLibrary.identifier else { return }
@@ -234,7 +234,7 @@ class TagFilterViewController: UIViewController {
         }
         let deleteMenu = UIMenu(options: .displayInline, children: [deleteAutomatic])
 
-        return UIMenu(children: [deselectMenu, optionsMenu, deleteMenu].orderedMenuChildrenBasedOnDevice())
+        return UIMenu(children: [deselectMenu, optionsMenu, deleteMenu].orderedMenuChildren(for: traitCollection))
     }
 }
 

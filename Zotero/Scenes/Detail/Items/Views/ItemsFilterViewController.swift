@@ -41,6 +41,13 @@ class ItemsFilterViewController: UIViewController {
         super.viewDidLoad()
 
         view.backgroundColor = .systemBackground
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (self: ItemsFilterViewController, _: UITraitCollection) in
+                DispatchQueue.main.async { [weak self] in
+                    self?.dismissIfSidebarShowsTagFilter()
+                }
+            }
+        }
         setupNavigationBar()
         setupViews()
         showHideTagFilter()
@@ -113,7 +120,7 @@ class ItemsFilterViewController: UIViewController {
                 separator.topAnchor.constraint(equalTo: container.bottomAnchor, constant: 4),
                 separator.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 separator.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                view.pixelConstraint(separator.heightAnchor),
                 tagFilterController.view.topAnchor.constraint(equalTo: container.bottomAnchor, constant: 15),
                 tagFilterController.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
                 tagFilterController.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
@@ -140,7 +147,7 @@ class ItemsFilterViewController: UIViewController {
 
     /// The layout can change while this is being presented (e.g. an iPhone Duo is unfolded), when a dismissal by the presenter is ignored.
     private func dismissIfSidebarShowsTagFilter(retries: Int = 5) {
-        guard UIDevice.current.userInterfaceIdiom == .phone,
+        guard traitCollection.userInterfaceIdiom == .phone,
               let main = (presentingViewController ?? view.window?.rootViewController) as? MainViewController,
               !main.isCollapsed && main.traitCollection.showsTagFilterInSidebar
         else { return }
@@ -158,6 +165,8 @@ class ItemsFilterViewController: UIViewController {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        // From iOS 17 the trait change registration in `viewDidLoad()` handles this.
+        if #available(iOS 17.0, *) { return }
         DispatchQueue.main.async { [weak self] in
             self?.dismissIfSidebarShowsTagFilter()
         }
@@ -167,7 +176,7 @@ class ItemsFilterViewController: UIViewController {
         let wasHidden = tagFilterController.view.isHidden
         // The tag filter is shown here unless the sidebar shows it
         let sidebarShowsTagFilter = (presentingViewController as? MainViewController)
-            .flatMap({ !$0.isCollapsed && $0.traitCollection.showsTagFilterInSidebar }) ?? (UIDevice.current.userInterfaceIdiom == .pad)
+            .flatMap({ !$0.isCollapsed && $0.traitCollection.showsTagFilterInSidebar }) ?? (traitCollection.userInterfaceIdiom == .pad)
         if !sidebarShowsTagFilter {
             tagFilterController.view.isHidden = false
             separator.isHidden = false

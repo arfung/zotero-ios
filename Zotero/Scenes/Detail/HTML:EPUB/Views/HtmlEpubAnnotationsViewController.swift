@@ -170,7 +170,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 comment: comment,
                 preview: parentDelegate?.annotationPreview(for: annotation.key),
                 selected: selected,
-                availableWidth: tableView.bounds.width > 0 ? tableView.bounds.width : PDFReaderLayout.sidebarWidth,
+                availableWidth: tableView.bounds.width > 0 ? tableView.bounds.width : PDFReaderLayout.sidebarColumnWidth,
                 library: state.library,
                 isEditing: false,
                 currentUserId: state.userId,

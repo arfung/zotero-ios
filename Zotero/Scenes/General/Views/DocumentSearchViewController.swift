@@ -88,7 +88,6 @@ final class DocumentSearchViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         setupViews()
-        setupNavigationBarIfNeeded()
         if let text {
             searchBar.text = text
             handler.search(for: text)
@@ -99,7 +98,7 @@ final class DocumentSearchViewController: UIViewController {
             tableView.translatesAutoresizingMaskIntoConstraints = false
             tableView.dataSource = self
             tableView.delegate = self
-            tableView.keyboardDismissMode = UIDevice.current.userInterfaceIdiom == .pad ? .none : .onDrag
+            tableView.keyboardDismissMode = traitCollection.userInterfaceIdiom == .pad ? .none : .onDrag
             tableView.register(UINib(nibName: "DocumentSearchCell", bundle: nil), forCellReuseIdentifier: DocumentSearchViewController.cellId)
             view.addSubview(tableView)
             self.tableView = tableView
@@ -144,18 +143,11 @@ final class DocumentSearchViewController: UIViewController {
                 label.heightAnchor.constraint(equalToConstant: 36)
             ])
         }
-
-        func setupNavigationBarIfNeeded() {
-            guard UIDevice.current.userInterfaceIdiom == .phone else { return }
-            let primaryAction = UIAction { [weak self] _ in
-                self?.dismissSearch()
-            }
-            navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: primaryAction)
-        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        setupNavigationBarIfNeeded()
         searchBar.becomeFirstResponder()
     }
 
@@ -166,6 +158,19 @@ final class DocumentSearchViewController: UIViewController {
 
     deinit {
         DDLogInfo("PDFSearchViewController deinitialized")
+    }
+
+    /// Shown as a sheet, in a navigation controller, the search needs a Done button. As a popover it closes by tapping outside it.
+    private func setupNavigationBarIfNeeded() {
+        guard navigationController != nil else {
+            navigationItem.rightBarButtonItem = nil
+            return
+        }
+        guard navigationItem.rightBarButtonItem == nil else { return }
+        let primaryAction = UIAction { [weak self] _ in
+            self?.dismissSearch()
+        }
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: primaryAction)
     }
 
     // MARK: - Actions

@@ -18,8 +18,8 @@ final class ItemDetailSectionView: UICollectionReusableView {
     override func awakeFromNib() {
         super.awakeFromNib()
 
-        self.topSeparatorHeight.constant = ItemDetailLayout.separatorHeight
-        self.bottomSeparatorHeight.constant = ItemDetailLayout.separatorHeight
+        setPixelLength(of: topSeparatorHeight)
+        setPixelLength(of: bottomSeparatorHeight)
         
         let separatorColor = UIColor(dynamicProvider: { traitCollection -> UIColor in
             traitCollection.userInterfaceStyle == .light ? .opaqueSeparator : Asset.Colors.itemDetailDarkSeparator.color

@@ -31,7 +31,12 @@ class ItemDetailFieldMultilineEditContentView: UIView {
 
         titleTopConstraint.constant = valueFont.capHeight - valueFont.ascender
         textViewTopConstraint.constant = valueFont.capHeight - valueFont.ascender - ItemDetailFieldMultilineEditContentView.textViewTapAreaOffset
-        bottomConstraint.constant = valueFont.descender - ItemDetailLayout.separatorHeight - ItemDetailFieldMultilineEditContentView.textViewTapAreaOffset
+        let updateBottom = { [weak self] in
+            guard let self else { return }
+            bottomConstraint.constant = valueFont.descender - ItemDetailLayout.separatorHeight(in: traitCollection) - ItemDetailFieldMultilineEditContentView.textViewTapAreaOffset
+        }
+        updateBottom()
+        onDisplayScaleChange(updateBottom)
 
         valueTextView.delegate = self
         valueTextView.isScrollEnabled = false

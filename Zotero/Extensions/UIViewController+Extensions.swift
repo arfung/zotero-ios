@@ -77,3 +77,11 @@ extension UIViewController {
         return presentingViewController?.scene
     }
 }
+
+extension UITraitCollection {
+    /// Whether the window has room in both directions to show small screens, like tool options or search, as popovers beside what they're
+    /// about. Where it doesn't, like on an iPhone, on the outer screen of iPhone Duo or in a narrow iPad window, they show as sheets.
+    var hasRoomForPopovers: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .regular
+    }
+}

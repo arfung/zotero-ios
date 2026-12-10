@@ -210,7 +210,7 @@ final class NoteEditorViewController: UIViewController {
             let data = WebViewEncoder.encodeAsJSONForJavascript([
                 "value": viewModel.state.text,
                 "readOnly": viewModel.state.kind.readOnly,
-                "showIndentButtons": UIDevice.current.userInterfaceIdiom == .phone
+                "showIndentButtons": traitCollection.userInterfaceIdiom == .phone
             ])
             webView.call(javascript: "start(\(data));").subscribe().disposed(by: disposeBag)
 

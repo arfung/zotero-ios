@@ -56,6 +56,9 @@ final class CreatorEditViewController: UIViewController {
 
         self.typeValue.textColor = UIColor.label
         self.setupSeparatorHeight()
+        self.view.onDisplayScaleChange { [weak self] in
+            self?.setupSeparatorHeight()
+        }
         self.setupNavigationItems()
         self.setup(creator: self.viewModel.state.creator)
         self.setupObservers()
@@ -126,7 +129,7 @@ final class CreatorEditViewController: UIViewController {
     }
 
     private func calculateSize(for namePresentation: ItemDetailState.Creator.NamePresentation) -> CGSize {
-        let separatorHeight = 1 / UIScreen.main.scale
+        let separatorHeight = 1 / traitCollection.displayScale
         var height = 194 + (3 * separatorHeight)
         if namePresentation == .separate {
             height += separatorHeight + 43
@@ -230,7 +233,7 @@ final class CreatorEditViewController: UIViewController {
     }
 
     private func setupSeparatorHeight() {
-        let height = 1 / UIScreen.main.scale
+        let height = 1 / traitCollection.displayScale
         self.setSeparatorHeight(to: height, in: self.view.subviews)
     }
 

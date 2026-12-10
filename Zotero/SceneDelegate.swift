@@ -13,25 +13,19 @@ import CocoaLumberjackSwift
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var lastSceneSize: CGSize = .zero
     
     private var coordinator: AppDelegateCoordinatorDelegate!
     private weak var activityCounter: SceneActivityCounter?
     private var sessionCancellable: AnyCancellable?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        guard let delegate = UIApplication.shared.delegate as? AppDelegate, let controllers = delegate.controllers else { return }
-
-        let windowScene = scene as? UIWindowScene
+        guard let delegate = UIApplication.shared.delegate as? AppDelegate, let controllers = delegate.controllers, let windowScene = scene as? UIWindowScene else { return }
 
         // Assign activity counter
         activityCounter = delegate
         // Create window for scene
-        let window: EventObservableWindow
-        if let windowScene {
-            window = EventObservableWindow(windowScene: windowScene)
-        } else {
-            window = EventObservableWindow(frame: UIScreen.main.bounds)
-        }
+        let window = EventObservableWindow(windowScene: windowScene)
         self.window = window
         window.windowScene = windowScene
         window.makeKeyAndVisible()
@@ -90,8 +84,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation,
         traitCollection previousTraitCollection: UITraitCollection
     ) {
-        guard let newSize = windowScene.windows.first?.frame.size else { return }
+        // From iOS 26 `windowScene(_:didUpdateEffectiveGeometry:)` handles size changes.
+        if #available(iOS 26.0, *) { return }
+        guard let newSize = window?.bounds.size else { return }
         coordinator?.didRotate(to: newSize)
+    }
+
+    @available(iOS 26.0, *)
+    func windowScene(_ windowScene: UIWindowScene, didUpdateEffectiveGeometry previousEffectiveGeometry: UIWindowScene.Geometry) {
+        let size = windowScene.effectiveGeometry.coordinateSpace.bounds.size
+        guard size != lastSceneSize else { return }
+        lastSceneSize = size
+        coordinator?.didRotate(to: size)
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {

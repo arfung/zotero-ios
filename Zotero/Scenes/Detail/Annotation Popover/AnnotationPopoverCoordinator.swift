@@ -107,8 +107,11 @@ extension AnnotationPopoverCoordinator: AnnotationPopoverAnnotationCoordinatorDe
         let handler = TagPickerActionHandler(dbStorage: dbStorage)
         let viewModel = ViewModel(initialState: state, handler: handler)
         let controller = TagPickerViewController(viewModel: viewModel, saveAction: picked)
-        controller.preferredContentSize = AnnotationPopoverLayout.tagPickerPreferredSize
-        self.navigationController?.preferredContentSize = controller.preferredContentSize
+        // As tall as the window allows
+        if let windowHeight = self.navigationController?.view.window?.bounds.height {
+            controller.preferredContentSize = CGSize(width: AnnotationPopoverLayout.width, height: windowHeight)
+            self.navigationController?.preferredContentSize = controller.preferredContentSize
+        }
         self.navigationController?.pushViewController(controller, animated: true)
     }
 

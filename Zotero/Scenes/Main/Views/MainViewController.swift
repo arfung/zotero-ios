@@ -103,6 +103,11 @@ final class MainViewController: UISplitViewController {
         super.viewDidLoad()
 
         delegate = self
+        if #available(iOS 27.1, *) {
+            registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (self: MainViewController, _: UITraitCollection) in
+                self.setNeedsUpdateOfVerticalBarConfiguration()
+            }
+        }
         preferredPrimaryColumnWidthFraction = 1 / 3
         maximumPrimaryColumnWidth = .infinity
         minimumPrimaryColumnWidth = 320
@@ -138,12 +143,6 @@ final class MainViewController: UISplitViewController {
     @available(iOS 27.1, *)
     override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
         return traitCollection.horizontalSizeClass == .compact ? .automatic : .disabled
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        guard #available(iOS 27.1, *), traitCollection.horizontalSizeClass != previousTraitCollection?.horizontalSizeClass else { return }
-        setNeedsUpdateOfVerticalBarConfiguration()
     }
 
     /// The split view decides for all its columns, so that the bars don't move as the user navigates.

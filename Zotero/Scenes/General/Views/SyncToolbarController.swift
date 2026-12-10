@@ -424,7 +424,7 @@ final class SyncToolbarController {
         }
 
         let button = UIButton(configuration: configuration)
-        button.frame = UIScreen.main.bounds
+        button.frame = viewController.view.bounds
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.numberOfLines = 2
 

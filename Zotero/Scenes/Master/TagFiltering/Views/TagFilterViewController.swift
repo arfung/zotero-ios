@@ -78,6 +78,11 @@ class TagFilterViewController: UIViewController {
             searchBar.placeholder = L10n.TagPicker.searchPlaceholder
             searchBar.backgroundColor = backgroundColor
             searchBar.backgroundImage = UIImage()
+            if context == .filterScreen {
+                // An empty background image doesn't hide the bar's own background on every device (an iPhone Duo with iOS 27.3 still draws it
+                // as a dark box on the sheet), the minimal style has none
+                searchBar.searchBarStyle = .minimal
+            }
             searchBar.delegate = self
             self.searchBar = searchBar
             let intrinsicHeight = searchBar.intrinsicContentSize.height

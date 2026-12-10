@@ -364,6 +364,14 @@ final class MasterContainerViewController: UINavigationController {
         }
     }
 
+    /// The tag filter at the bottom of the sidebar would cover the items of a collapsed split view, where it's shown with the item filters instead.
+    func updateBottomSheetForSplitView() {
+        guard let splitViewController else { return }
+        let hidden = splitViewController.isCollapsed || !splitViewController.traitCollection.showsTagFilterInSidebar
+        guard hidden != isBottomSheetHidden else { return }
+        setBottomSheet(hidden: hidden)
+    }
+
     override func collapseSecondaryViewController(_ secondaryViewController: UIViewController, for splitViewController: UISplitViewController) {
         setBottomSheet(hidden: true)
         super.collapseSecondaryViewController(secondaryViewController, for: splitViewController)

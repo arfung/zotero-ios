@@ -16,6 +16,17 @@ class TagFilterViewController: UIViewController {
     enum Context {
         case masterBottomSheet
         case filterScreen
+
+        /// The search bar scrolls away with the tags, over which it needs an opaque background.
+        var scrollsSearchBarWithTags: Bool {
+            switch self {
+            case .masterBottomSheet:
+                return true
+
+            case .filterScreen:
+                return false
+            }
+        }
     }
 
     private(set) weak var searchBar: UISearchBar!
@@ -38,7 +49,7 @@ class TagFilterViewController: UIViewController {
     init(viewModel: ViewModel<TagFilterActionHandler>, context: Context) {
         self.viewModel = viewModel
         self.context = context
-        searchBarScrollEnabled = true
+        searchBarScrollEnabled = context.scrollsSearchBarWithTags
         disposeBag = DisposeBag()
         super.init(nibName: nil, bundle: nil)
     }
@@ -50,7 +61,7 @@ class TagFilterViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = backgroundColor
         // The search bar slides out above the top edge when tags are scrolled. It must not cover whatever is above this view.
         view.clipsToBounds = true
         setupViews()
@@ -65,7 +76,7 @@ class TagFilterViewController: UIViewController {
         func setupViews() {
             let searchBar = UISearchBar()
             searchBar.placeholder = L10n.TagPicker.searchPlaceholder
-            searchBar.backgroundColor = .systemBackground
+            searchBar.backgroundColor = backgroundColor
             searchBar.backgroundImage = UIImage()
             searchBar.delegate = self
             self.searchBar = searchBar
@@ -101,14 +112,19 @@ class TagFilterViewController: UIViewController {
                 maxWidth: view.frame.width,
                 minimumInteritemSpacing: 8,
                 minimumLineSpacing: 8,
-                sectionInset: UIEdgeInsets(top: (searchBarHeight + Self.searchBarTopOffset + Self.searchBarBottomOffset), left: 10, bottom: 8, right: 10)
+                sectionInset: UIEdgeInsets(
+                    top: context.scrollsSearchBarWithTags ? (searchBarHeight + Self.searchBarTopOffset + Self.searchBarBottomOffset) : 0,
+                    left: 10,
+                    bottom: 8,
+                    right: 10
+                )
             )
             let collectionView = UICollectionView(frame: CGRect(), collectionViewLayout: layout)
             collectionView.translatesAutoresizingMaskIntoConstraints = false
             collectionView.delegate = self
             collectionView.dataSource = self
             collectionView.allowsMultipleSelection = true
-            collectionView.backgroundColor = .systemBackground
+            collectionView.backgroundColor = backgroundColor
             collectionView.layer.masksToBounds = true
             collectionView.register(UINib(nibName: Self.cellId, bundle: nil), forCellWithReuseIdentifier: Self.cellId)
             self.collectionView = collectionView
@@ -125,13 +141,27 @@ class TagFilterViewController: UIViewController {
                 searchContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
                 view.trailingAnchor.constraint(equalTo: searchContainer.trailingAnchor, constant: 10),
                 searchBarTop,
-                collectionView.topAnchor.constraint(equalTo: view.topAnchor),
+                context.scrollsSearchBarWithTags
+                    ? collectionView.topAnchor.constraint(equalTo: view.topAnchor)
+                    : collectionView.topAnchor.constraint(equalTo: searchContainer.bottomAnchor),
                 collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
                 collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: collectionView.trailingAnchor)
             ])
 
             searchBarTopConstraint = searchBarTop
+        }
+    }
+
+    /// In the filter screen the tags sit on the screen's own background (Liquid Glass in a sheet from iOS 26), which their own background would
+    /// cover with a box of a different color. Without a background the search bar can't scroll over the tags, so there it stays above them.
+    private var backgroundColor: UIColor {
+        switch context {
+        case .masterBottomSheet:
+            return .systemBackground
+
+        case .filterScreen:
+            return .clear
         }
     }
 
@@ -203,6 +233,7 @@ class TagFilterViewController: UIViewController {
     }
 
     private func snapSearchBarToAppropriatePosition(scrollView: UIScrollView) {
+        guard context.scrollsSearchBarWithTags else { return }
         let height = searchBarHeight + Self.searchBarTopOffset
         guard scrollView.contentOffset.y > 0 && scrollView.contentOffset.y < height else { return }
         let offset = scrollView.contentOffset.y > (height / 2) ? CGPoint(x: 0, y: height) : CGPoint()
@@ -346,7 +377,7 @@ extension TagFilterViewController: UISearchBarDelegate {
     }
 
     func searchBarShouldEndEditing(_ searchBar: UISearchBar) -> Bool {
-        searchBarScrollEnabled = true
+        searchBarScrollEnabled = context.scrollsSearchBarWithTags
         return true
     }
 }

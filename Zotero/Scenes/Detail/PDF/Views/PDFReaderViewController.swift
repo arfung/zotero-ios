@@ -545,7 +545,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             for item in navigationBarLeadingItems + navigationBarTrailingFixedItems + navigationBarOverflowItems {
                 item.isEnabled = true
                 item.checkboxButton?.isEnabled = true
-                item.checkboxButton?.deselectedTintColor = Asset.Colors.zoteroBlueWithDarkMode.color
+                item.checkboxButton?.deselectedTintColor = .readerToolTint
             }
             interfaceVisibilityDidChange(to: !toolbarState.visible)
             // Load initial document data after document has been unlocked successfully

@@ -392,7 +392,7 @@ struct ReadingModeBarButton {
         button.showsLargeContentViewer = true
         button.accessibilityLabel = L10n.Accessibility.Speech.showReader
         button.deselectedBackgroundColor = .clear
-        button.deselectedTintColor = isEnabled ? Asset.Colors.zoteroBlueWithDarkMode.color : .gray
+        button.deselectedTintColor = isEnabled ? .readerToolTint : .gray
         button.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
         button.selectedTintColor = .white
         button.isSelected = false

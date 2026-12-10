@@ -218,7 +218,7 @@ class AnnotationToolbarViewController: UIViewController {
         colorPickerButton.isHidden = !selected
 
         if selected {
-            colorPickerButton.tintColor = color ?? Asset.Colors.zoteroBlueWithDarkMode.color
+            colorPickerButton.tintColor = color ?? .readerToolTint
 
             let imageName: String
             switch tool {
@@ -540,7 +540,7 @@ class AnnotationToolbarViewController: UIViewController {
         button.accessibilityLabel = tool.accessibilityLabel
         button.largeContentTitle = tool.title
         button.deselectedBackgroundColor = .clear
-        button.deselectedTintColor = Asset.Colors.zoteroBlueWithDarkMode.color
+        button.deselectedTintColor = .readerToolTint
         button.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
         button.selectedTintColor = .white
         button.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -574,7 +574,7 @@ class AnnotationToolbarViewController: UIViewController {
         button.largeContentTitle = L10n.Accessibility.Pdf.showMoreTools
         button.setContentCompressionResistancePriority(.required, for: .vertical)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
-        button.tintColor = Asset.Colors.zoteroBlueWithDarkMode.color
+        button.tintColor = .readerToolTint
         button.showsMenuAsPrimaryAction = true
         button.widthAnchor.constraint(equalTo: button.heightAnchor).isActive = true
         return button
@@ -680,7 +680,7 @@ class AnnotationToolbarViewController: UIViewController {
 
         for view in items {
             view.translatesAutoresizingMaskIntoConstraints = false
-            view.tintColor = Asset.Colors.zoteroBlueWithDarkMode.color
+            view.tintColor = .readerToolTint
             view.setContentCompressionResistancePriority(.required, for: .horizontal)
             view.setContentCompressionResistancePriority(.required, for: .vertical)
             view.widthAnchor.constraint(equalTo: view.heightAnchor).isActive = true

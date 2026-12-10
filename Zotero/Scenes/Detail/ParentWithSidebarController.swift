@@ -157,7 +157,7 @@ extension ParentWithSidebarController {
         let checkbox = CheckboxButton(image: image!, contentInsets: NSDirectionalEdgeInsets(top: 11, leading: 6, bottom: 9, trailing: 6), cornerStyle: .capsule)
         checkbox.scalesLargeContentImage = true
         checkbox.deselectedBackgroundColor = .clear
-        checkbox.deselectedTintColor = isDocumentLocked ? .gray : Asset.Colors.zoteroBlueWithDarkMode.color
+        checkbox.deselectedTintColor = isDocumentLocked ? .gray : .readerToolTint
         checkbox.selectedBackgroundColor = Asset.Colors.zoteroBlue.color
         checkbox.selectedTintColor = .white
         checkbox.isSelected = !isDocumentLocked && isToolbarVisible

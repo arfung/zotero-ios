@@ -70,3 +70,12 @@ extension UIColor {
         }
     }
 }
+
+extension UIColor {
+    /// Zotero blue for the reader's tool glyphs, which sit on a toolbar that's dark in dark mode (Liquid Glass over the document, or the dark
+    /// bar background before iOS 26). `zoteroBlueWithDarkMode` gets darker in dark mode, which leaves too little contrast there, so in dark
+    /// mode this is a lighter blue instead.
+    static let readerToolTint = UIColor { traitCollection in
+        traitCollection.userInterfaceStyle == .dark ? UIColor(hex: "#8AB4FF") : UIColor(hex: "#4071E6")
+    }
+}

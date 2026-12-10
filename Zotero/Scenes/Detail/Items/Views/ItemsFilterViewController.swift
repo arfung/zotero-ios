@@ -56,7 +56,8 @@ class ItemsFilterViewController: UIViewController {
 
         func setupNavigationBar() {
             navigationItem.title = L10n.Items.Filters.title
-            let done = UIBarButtonItem(title: L10n.done)
+            // Short items leave room for the title in a narrow sheet (e.g. the folded iPhone Duo)
+            let done = UIBarButtonItem(barButtonSystemItem: .done, target: nil, action: nil)
             done.rx.tap
                 .subscribe(onNext: { [weak self] _ in
                     self?.navigationController?.presentingViewController?.dismiss(animated: true)
@@ -65,12 +66,18 @@ class ItemsFilterViewController: UIViewController {
             navigationItem.rightBarButtonItem = done
 
             if delegate?.supportsAdvancedSearch == true {
-                navigationItem.leftBarButtonItem = UIBarButtonItem(title: L10n.Items.Filters.advancedSearch, primaryAction: UIAction { [weak self] _ in
-                    let delegate = self?.delegate
-                    self?.navigationController?.presentingViewController?.dismiss(animated: true) {
-                        delegate?.advancedSearchRequested()
+                let advancedSearch = UIBarButtonItem(
+                    title: L10n.Items.Filters.advancedSearch,
+                    image: UIImage(systemName: "text.magnifyingglass"),
+                    primaryAction: UIAction { [weak self] _ in
+                        let delegate = self?.delegate
+                        self?.navigationController?.presentingViewController?.dismiss(animated: true) {
+                            delegate?.advancedSearchRequested()
+                        }
                     }
-                })
+                )
+                advancedSearch.accessibilityLabel = L10n.Items.Filters.advancedSearch
+                navigationItem.leftBarButtonItem = advancedSearch
             }
         }
 
@@ -109,7 +116,7 @@ class ItemsFilterViewController: UIViewController {
             NSLayoutConstraint.activate([
                 containerTop,
                 container.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-                container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                container.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
                 container.heightAnchor.constraint(equalToConstant: Self.downloadsHeight),
                 downloadsTitleLabel.topAnchor.constraint(equalTo: container.topAnchor),
                 downloadsTitleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -124,7 +131,8 @@ class ItemsFilterViewController: UIViewController {
                 tagFilterController.view.topAnchor.constraint(equalTo: container.bottomAnchor, constant: 15),
                 tagFilterController.view.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
                 tagFilterController.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-                tagFilterController.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+                // The tags scroll under the home indicator, the collection view insets them by the safe area
+                tagFilterController.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
             ])
         }
     }

@@ -189,7 +189,18 @@ final class MainViewController: UISplitViewController {
     }
 }
 
-extension MainViewController: UISplitViewControllerDelegate { }
+extension MainViewController: UISplitViewControllerDelegate {
+    // The column-style split view (iOS 26) collapses and expands without `collapseSecondaryViewController(_:for:)` and
+    // `separateSecondaryViewController(for:)`, which hide and show the sidebar's tag filter
+
+    func splitViewControllerDidCollapse(_ svc: UISplitViewController) {
+        (primaryController as? MasterContainerViewController)?.updateBottomSheetForSplitView()
+    }
+
+    func splitViewControllerDidExpand(_ svc: UISplitViewController) {
+        (primaryController as? MasterContainerViewController)?.updateBottomSheetForSplitView()
+    }
+}
 
 extension MainViewController: MainCoordinatorDelegate {
     var sharedTagFilterViewModel: ViewModel<TagFilterActionHandler>? { tagFilterViewModel }

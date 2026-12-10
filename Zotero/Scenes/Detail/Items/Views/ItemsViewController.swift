@@ -229,8 +229,8 @@ final class ItemsViewController: BaseItemsViewController {
             // Perform additional actions for individual errors if needed
             switch error {
             case .itemMove, .deletion, .deletionFromCollection, .deletionFromRecentlyRead:
-                if let snapshot = state.results {
-                    dataSource.apply(snapshot: snapshot.freeze())
+                if let results = state.results {
+                    dataSource.apply(snapshot: snapshot(of: results))
                 }
 
             case .dataLoading, .collectionAssignment, .noteSaving, .attachmentAdding, .duplicationLoading:
@@ -258,7 +258,7 @@ final class ItemsViewController: BaseItemsViewController {
         if !viewModel.state.isEditing {
             viewModel.process(action: .startEditing)
         }
-        if viewModel.state.selectedItems.count != (viewModel.state.results?.count ?? 0) {
+        if viewModel.state.selectedItems.count != dataSource.count {
             viewModel.process(action: .toggleSelectionState)
         }
     }
@@ -434,15 +434,17 @@ final class ItemsViewController: BaseItemsViewController {
             guard let self else { return }
             switch changes {
             case .initial(let results):
-                dataSource.apply(snapshot: results.freeze())
+                dataSource.apply(snapshot: snapshot(of: results))
+                toolbarController?.reloadToolbarItems(for: toolbarData(from: viewModel.state))
                 updateTagFilter(filters: viewModel.state.filters, collectionId: collection.identifier, libraryId: library.identifier)
 
             case .update(let results, let deletions, let insertions, let modifications):
-                let frozenResults = results.freeze()
+                let frozenResults = snapshot(of: results)
                 let correctedModifications = Database.correctedModifications(from: modifications, insertions: insertions, deletions: deletions)
                 viewModel.process(action: .updateKeys(items: frozenResults, deletions: deletions, insertions: insertions, modifications: correctedModifications))
                 dataSource.apply(snapshot: frozenResults, modifications: modifications, insertions: insertions, deletions: deletions) { [weak self] in
                     guard let self else { return }
+                    toolbarController?.reloadToolbarItems(for: toolbarData(from: viewModel.state))
                     updateTagFilter(filters: viewModel.state.filters, collectionId: collection.identifier, libraryId: library.identifier)
                 }
 
@@ -451,6 +453,17 @@ final class ItemsViewController: BaseItemsViewController {
                 viewModel.process(action: .observingFailed)
             }
         })
+    }
+
+    /// A frozen copy of `results` that is cheap to read on the main thread.
+    ///
+    /// Until one of its items is read, a `Results` backed by a query runs the whole query again for every `count`, and `freeze()` copies the query
+    /// rather than its matches. With a search term the query is slow (half a second in a library of 6,000 items), so the items list, which reads
+    /// the count, ran it several times per keystroke on the main thread. Reading the first item makes `results` take the matches Realm already found
+    /// on its background notification thread, and the frozen copy keeps them.
+    private func snapshot(of results: Results<RItem>) -> Results<RItem> {
+        _ = results.first
+        return results.freeze()
     }
 
     // MARK: - Tag filter delegate
@@ -486,7 +499,8 @@ final class ItemsViewController: BaseItemsViewController {
             remoteDownloadBatchData: state.remoteDownloadBatchData,
             identifierLookupBatchData: state.identifierLookupBatchData,
             showsDocumentWorkerRecorder: controllers.userControllers?.documentWorkerController.recorder != nil,
-            itemCount: state.results?.count ?? 0
+            // Counted from the list's frozen snapshot: counting `state.results` would run its query on the main thread.
+            itemCount: dataSource.count
         )
     }
 
@@ -501,7 +515,7 @@ final class ItemsViewController: BaseItemsViewController {
             if !state.isEditing {
                 return [.select]
             }
-            if state.selectedItems.count == (state.results?.count ?? 0) {
+            if state.selectedItems.count == dataSource.count {
                 return [.deselectAll, .done]
             }
             return [.selectAll, .done]

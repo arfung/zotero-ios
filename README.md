@@ -20,6 +20,7 @@ Smaller changes:
 - PDF reader pages thumbnails allow Rotate Left / Rotate Right / Delete.
 - PDFs zoom with a trackpad pinch.
 - Layouts for the iPhone Duo's inner and outer screens.
+- Improved search to that typing in the Search bar above references list is more responsive, returns results faster.
 - Fixes for a crash in the share extension and for the app being stopped while it writes to its database.
 - Fixes for the tag filter drawer and the item counts in the collections sidebar.
 

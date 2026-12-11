@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		D1564BA84B0A4CFDEAD5913C /* LibraryTagEditsSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC1564FB1521C606193BA67 /* LibraryTagEditsSpec.swift */; };
+		A7E3C91B2F4D5E6071829304 /* TagFilterSearchSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F4DA2C3E5F607182930415 /* TagFilterSearchSpec.swift */; };
 		3F30DB32E8C326214D02E79B /* TagEditingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F623201059C637577AA1569 /* TagEditingViews.swift */; };
 		0F204C611AE69E2E2E6E6C81 /* TagEditingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F623201059C637577AA1569 /* TagEditingViews.swift */; };
 		86681BEC9D18F5C1377F2CCA /* EditLibraryTagsDbRequests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 661C9BA1FE1506450FFB3032 /* EditLibraryTagsDbRequests.swift */; };
@@ -1536,6 +1537,7 @@
 
 /* Begin PBXFileReference section */
 		DFC1564FB1521C606193BA67 /* LibraryTagEditsSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryTagEditsSpec.swift; sourceTree = "<group>"; };
+		B8F4DA2C3E5F607182930415 /* TagFilterSearchSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagFilterSearchSpec.swift; sourceTree = "<group>"; };
 		0F623201059C637577AA1569 /* TagEditingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagEditingViews.swift; sourceTree = "<group>"; };
 		661C9BA1FE1506450FFB3032 /* EditLibraryTagsDbRequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditLibraryTagsDbRequests.swift; sourceTree = "<group>"; };
 		B4FBFB2BC7F70401C916266B /* TagColorsSyncState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagColorsSyncState.swift; sourceTree = "<group>"; };
@@ -3679,6 +3681,7 @@
 				B32A3C79247FFF14009E2C5D /* DateParserSpec.swift */,
 				61DE1A1C2FBD000100C0DE01 /* DeletableObjectSpec.swift */,
 				DFC1564FB1521C606193BA67 /* LibraryTagEditsSpec.swift */,
+				B8F4DA2C3E5F607182930415 /* TagFilterSearchSpec.swift */,
 				61A86CA52FA1CDF0003E4421 /* DefaultAnnotationPageLabelSpec.swift */,
 				B3EFC60A2B0F503E00CB71A0 /* EmojiExtractorSpec.swift */,
 				B3243BC72A5EB2740033A7D6 /* HtmlAttributedStringConverterSpec.swift */,
@@ -6905,6 +6908,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D1564BA84B0A4CFDEAD5913C /* LibraryTagEditsSpec.swift in Sources */,
+				A7E3C91B2F4D5E6071829304 /* TagFilterSearchSpec.swift in Sources */,
 				61BC10102F01000100C0DE03 /* BrowserChallengeSpec.swift in Sources */,
 				61BC10102F01000100C0DE13 /* RetryDelaySpec.swift in Sources */,
 				6144B5E02A4AE49800914B3C /* TranslatorsControllerSpec.swift in Sources */,

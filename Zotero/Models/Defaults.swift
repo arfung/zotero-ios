@@ -332,6 +332,7 @@ final class Defaults {
         showItemsInSpotlight = true
         trashAutoEmptyThreshold = 30
         trashLastAutoEmptyDate = .distantPast
+        TagColorsSyncState.clearAll()
 
         #if MAINAPP
         itemsSortType = .default

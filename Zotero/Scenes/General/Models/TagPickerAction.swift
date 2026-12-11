@@ -14,4 +14,5 @@ enum TagPickerAction {
     case deselect(String)
     case search(String)
     case add(String)
+    case addMany([String])
 }

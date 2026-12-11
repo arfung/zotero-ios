@@ -117,7 +117,13 @@ struct ReadLibrariesDataDbRequest: DbResponseRequest {
                 .map({ DeleteBatch(libraryId: libraryId, object: .settings, version: version, keys: $0) })
         }
 
-        return collectionDeletions + searchDeletions + itemDeletions + lastReadDeletions
+        // Desktop deletes the setting when no tag has a color
+        var tagColorsDeletions: [DeleteBatch] = []
+        if TagColorsSyncState.pendingToken(for: libraryId) != nil, LibraryTagColors.entries(in: libraryId, database: database).isEmpty {
+            tagColorsDeletions = [DeleteBatch(libraryId: libraryId, object: .settings, version: version, keys: [TagColorsSyncState.settingKey])]
+        }
+
+        return collectionDeletions + searchDeletions + itemDeletions + lastReadDeletions + tagColorsDeletions
     }
 
     private func updates(for libraryId: LibraryIdentifier, version: Int, database: Realm) throws -> ([WriteBatch], Bool) {

@@ -435,6 +435,15 @@ final class ItemDetailViewController: UIViewController {
 }
 
 extension ItemDetailViewController: ItemDetailCollectionViewHandlerDelegate {
+    func confirmRemovingAllTags() {
+        let controller = UIAlertController(title: nil, message: L10n.Tags.removeAllQuestion, preferredStyle: .alert)
+        controller.addAction(UIAlertAction(title: L10n.Tags.remove, style: .destructive) { [weak self] _ in
+            self?.viewModel.process(action: .setTags([]))
+        })
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
+        present(controller, animated: true)
+    }
+
     func isDownloadingFromNavigationBar(for key: String) -> Bool {
         return downloadingViaNavigationBar && key == viewModel.state.mainAttachmentKey
     }

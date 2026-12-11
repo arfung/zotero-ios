@@ -17,7 +17,8 @@ struct CleanupUnusedTags: DbRequest {
         let toRemoveTyped = database.objects(RTypedTag.self).filter("item == nil")
         database.delete(toRemoveTyped)
 
-        let toRemoveBase = database.objects(RTag.self).filter("tags.@count == 0 and (color == \"\" or emojiGroup == nil)")
+        // Colored tags are kept without items, as on desktop, see `Predicates.baseTagsToDelete`.
+        let toRemoveBase = database.objects(RTag.self).filter("tags.@count == 0 and color == \"\"")
         database.delete(toRemoveBase)
     }
 }

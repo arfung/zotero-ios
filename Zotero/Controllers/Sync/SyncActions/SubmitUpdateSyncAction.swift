@@ -63,6 +63,10 @@ struct SubmitUpdateSyncAction: SyncAction {
                         requests.append(UpdateVersionsDbRequest(version: newVersion, libraryId: self.libraryId, type: .object(self.object)))
                     }
                     try self.dbStorage.perform(writeRequests: requests, on: self.queue)
+                    if self.parameters.contains(where: { $0[TagColorsSyncState.settingKey] != nil }),
+                       let token = self.changeUuids[TagColorsSyncState.settingKey]?.first {
+                        TagColorsSyncState.clear(libraryId: self.libraryId, token: token)
+                    }
 
                     return Single.just((newVersion, nil))
                 } catch let error {

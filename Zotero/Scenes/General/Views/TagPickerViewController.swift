@@ -12,13 +12,26 @@ import RxSwift
 
 final class TagPickerViewController: UIViewController {
     private enum Section: Hashable {
+        case current
         case tags
         case add
     }
 
     private enum Row: Hashable {
+        /// A tag in the section of tags selected when the picker opened. The tag is also listed with all tags.
+        case current(Tag)
         case tag(Tag)
         case add(String)
+
+        var tag: Tag? {
+            switch self {
+            case .current(let tag), .tag(let tag):
+                return tag
+
+            case .add:
+                return nil
+            }
+        }
     }
 
     private weak var tableView: UITableView!
@@ -76,7 +89,7 @@ final class TagPickerViewController: UIViewController {
             tableView.delegate = self
             dataSource = TableViewDiffableDataSource<Section, Row>(tableView: tableView) { tableView, indexPath, row in
                 switch row {
-                case .tag(let tag):
+                case .tag(let tag), .current(let tag):
                     let cell = tableView.dequeueReusableCell(withIdentifier: Self.tagCellId, for: indexPath)
                     if let cell = cell as? TagPickerCell {
                         cell.setup(with: tag)
@@ -90,8 +103,20 @@ final class TagPickerViewController: UIViewController {
                 }
             }
             dataSource.canEditRow = { [weak self] indexPath in
-                guard let row = self?.dataSource.itemIdentifier(for: indexPath), case .tag = row else { return false }
-                return true
+                return self?.dataSource.itemIdentifier(for: indexPath)?.tag != nil
+            }
+            dataSource.titleForHeader = { [weak self] section in
+                guard let self, dataSource.snapshot().sectionIdentifiers.contains(.current) else { return nil }
+                switch dataSource.snapshot().sectionIdentifiers[section] {
+                case .current:
+                    return L10n.Tags.Picker.current
+
+                case .tags:
+                    return L10n.Tags.Picker.all
+
+                case .add:
+                    return nil
+                }
             }
             tableView.allowsMultipleSelectionDuringEditing = true
             tableView.isEditing = true
@@ -122,6 +147,8 @@ final class TagPickerViewController: UIViewController {
                     self?.viewModel.process(action: .search(text ?? ""))
                 })
                 .disposed(by: disposeBag)
+
+            searchController.searchBar.rx.setDelegate(self).disposed(by: disposeBag)
 
             searchController.searchBar.rx.searchButtonClicked.observe(on: MainScheduler.instance)
                 .subscribe(onNext: { [weak self] in
@@ -173,6 +200,10 @@ final class TagPickerViewController: UIViewController {
 
     private func updateTags(to state: TagPickerState) {
         var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
+        if state.searchTerm.isEmpty && !state.initiallySelected.isEmpty {
+            snapshot.appendSections([.current])
+            snapshot.appendItems(state.initiallySelected.map({ .current($0) }), toSection: .current)
+        }
         snapshot.appendSections([.tags, .add])
         snapshot.appendItems(state.tags.map({ .tag($0) }), toSection: .tags)
         if state.showAddTagButton {
@@ -186,17 +217,66 @@ final class TagPickerViewController: UIViewController {
 
     private func selectTags(in state: TagPickerState) {
         for name in state.selectedTags {
-            guard let tag = state.tags.first(where: { $0.name == name }),
-                  let indexPath = dataSource.indexPath(for: .tag(tag)) else { continue }
-            tableView.selectRow(at: indexPath, animated: false, scrollPosition: (state.addedTagName == name ? .middle : .none))
+            guard let tag = state.tags.first(where: { $0.name == name }) else { continue }
+            if let indexPath = dataSource.indexPath(for: .tag(tag)) {
+                tableView.selectRow(at: indexPath, animated: false, scrollPosition: (state.addedTagName == name ? .middle : .none))
+            }
+            if let indexPath = dataSource.indexPath(for: .current(tag)) {
+                tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+            }
+        }
+    }
+
+    /// Selects or deselects the other row of a tag listed twice, in the current tags and with all tags.
+    private func setTwin(of row: Row, selected: Bool) {
+        let twin: Row
+        switch row {
+        case .current(let tag):
+            twin = .tag(tag)
+
+        case .tag(let tag):
+            twin = .current(tag)
+
+        case .add:
+            return
+        }
+        guard let indexPath = dataSource.indexPath(for: twin) else { return }
+        if selected {
+            tableView.selectRow(at: indexPath, animated: false, scrollPosition: .none)
+        } else {
+            tableView.deselectRow(at: indexPath, animated: false)
         }
     }
 
     private func addTagIfNeeded() {
         guard let searchController = navigationItem.searchController, !viewModel.state.searchTerm.isEmpty, let text = searchController.searchBar.text, !text.isEmpty else { return }
+        // Desktop's long tag fixer, before the tag is created rather than when it fails to sync
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).count > TagSplitterView.maxLength {
+            showSplitter(for: text, allowsKeepingWhole: false)
+            return
+        }
         viewModel.process(action: .add(text))
         searchController.searchBar.text = nil
         searchController.isActive = false
+    }
+
+    private func showSplitter(for text: String, allowsKeepingWhole: Bool) {
+        let delimiter = TagSplitterView.pasteDelimiter(in: text) ?? ";"
+        let view = TagSplitterView(tag: text, delimiter: delimiter, context: .newTag(allowsKeepingWhole: allowsKeepingWhole)) { [weak self] result in
+            guard let self else { return }
+            dismiss(animated: true)
+            guard case .tags(let names) = result else { return }
+            addTags(names)
+        }
+        presentTagEditingSheet(view)
+    }
+
+    private func addTags(_ names: [String]) {
+        viewModel.process(action: .addMany(names))
+        if let searchController = navigationItem.searchController {
+            searchController.searchBar.text = nil
+            searchController.isActive = false
+        }
     }
 
     private func save() {
@@ -229,17 +309,44 @@ extension TagPickerViewController: UITableViewDelegate {
         case .add:
             addTagIfNeeded()
 
-        case .tag(let tag):
+        case .tag(let tag), .current(let tag):
             viewModel.process(action: .select(tag.name))
+            setTwin(of: row, selected: true)
         }
     }
 
     func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
-        guard let row = dataSource.itemIdentifier(for: indexPath), case .tag(let tag) = row else { return }
+        guard let row = dataSource.itemIdentifier(for: indexPath), let tag = row.tag else { return }
         viewModel.process(action: .deselect(tag.name))
+        setTwin(of: row, selected: false)
     }
 
     func tableView(_ tableView: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
+        return true
+    }
+}
+
+extension TagPickerViewController: UISearchBarDelegate {
+    /// Pasted text is split into tags as desktop does: at line breaks, or at commas or semicolons after asking.
+    func searchBar(_ searchBar: UISearchBar, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        // Typing adds a character at a time, while pasting adds text
+        guard text.count > 1, let current = searchBar.text, let range = Range(range, in: current) else { return true }
+        let combined = current.replacingCharacters(in: range, with: text)
+
+        let lines = TagSplitterView.lines(in: combined)
+        if lines.count > 1 {
+            if lines.contains(where: { $0.count > TagSplitterView.maxLength }) {
+                showSplitter(for: combined, allowsKeepingWhole: false)
+            } else {
+                addTags(lines)
+            }
+            return false
+        }
+
+        if TagSplitterView.pasteDelimiter(in: combined) != nil || combined.trimmingCharacters(in: .whitespacesAndNewlines).count > TagSplitterView.maxLength {
+            showSplitter(for: combined, allowsKeepingWhole: true)
+            return false
+        }
         return true
     }
 }

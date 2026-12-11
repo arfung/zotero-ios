@@ -39,7 +39,8 @@ struct TagColorGenerator {
             return 1
         }
 
-        switch hex {
+        // Desktop writes colors in upper case
+        switch hex.lowercased() {
         case "#ff6666", "#ff8c19":
             return 0.65
 

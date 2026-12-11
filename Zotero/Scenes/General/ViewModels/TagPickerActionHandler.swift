@@ -45,6 +45,33 @@ struct TagPickerActionHandler: ViewModelActionHandler {
 
         case .add(let name):
             self.add(name: name, in: viewModel)
+
+        case .addMany(let names):
+            self.add(names: names, in: viewModel)
+        }
+    }
+
+    /// Adds and selects several tags, e.g. lines of pasted text, whether or not tags are being searched.
+    private func add(names: [String], in viewModel: ViewModel<TagPickerActionHandler>) {
+        let names = names.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).filter({ !$0.isEmpty })
+        guard !names.isEmpty else { return }
+        self.update(viewModel: viewModel) { state in
+            if let snapshot = state.snapshot {
+                state.tags = snapshot
+                state.snapshot = nil
+            }
+            for name in names {
+                if !state.tags.contains(where: { $0.name == name }) {
+                    let tag = Tag(name: name, color: "")
+                    let index = Array(state.tags).index(of: tag, sortedBy: { $0.name.caseInsensitiveCompare($1.name) == .orderedAscending })
+                    state.tags.insert(tag, at: index)
+                }
+                state.selectedTags.insert(name)
+            }
+            state.searchTerm = ""
+            state.addedTagName = names.last
+            state.showAddTagButton = false
+            state.changes = [.tags, .selection]
         }
     }
 
@@ -106,6 +133,8 @@ struct TagPickerActionHandler: ViewModelActionHandler {
             let tags = Array(colored.map(Tag.init)) + Array(emoji.map(Tag.init)) + Array(others.map(Tag.init))
             self.update(viewModel: viewModel) { state in
                 state.tags = OrderedSet(tags)
+                let selected = state.selectedTags
+                state.initiallySelected = tags.filter({ selected.contains($0.name) })
                 state.changes = [.tags, .selection]
             }
         } catch let error {

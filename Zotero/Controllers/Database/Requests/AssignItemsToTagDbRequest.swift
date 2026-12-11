@@ -19,7 +19,7 @@ struct AssignItemsToTagDbRequest: DbRequest {
     let tagName: String
 
     func process(in database: Realm) throws {
-        guard let tag = database.objects(RTag.self).filter(.name(self.tagName)).first else { return }
+        guard let tag = database.objects(RTag.self).filter(.name(self.tagName, in: self.libraryId)).first else { return }
 
         let items = database.objects(RItem.self).filter(.keys(self.keys, in: self.libraryId))
         for item in items {

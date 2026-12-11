@@ -79,6 +79,9 @@ import CocoaLumberjackSwift
     @objc optional func zoteroDownloadFiles(_ sender: Any?)
     @objc optional func zoteroRemoveDownloadedFiles(_ sender: Any?)
     @objc optional func zoteroRestoreToLibrary(_ sender: Any?)
+    /// Property list: position of the colored tag, from 0.
+    @objc optional func zoteroToggleColoredTag(_ sender: Any?)
+    @objc optional func zoteroRemoveColoredTags(_ sender: Any?)
     @objc optional func zoteroEmptyTrash(_ sender: Any?)
 
     // Tools
@@ -116,7 +119,9 @@ enum MainMenu {
         #selector(Actions.zoteroFirstPage(_:)),
         #selector(Actions.zoteroLastPage(_:)),
         #selector(Actions.zoteroPreviousPage(_:)),
-        #selector(Actions.zoteroNextPage(_:))
+        #selector(Actions.zoteroNextPage(_:)),
+        #selector(Actions.zoteroToggleColoredTag(_:)),
+        #selector(Actions.zoteroRemoveColoredTags(_:))
     ]
 
     /// Whether the first responder is a field or a view where text is typed.
@@ -184,6 +189,17 @@ enum MainMenu {
             // The shortcut goes to the command rather than to the system, e.g. Command-Plus to zooming rather than to the size of text.
             command.wantsPriorityOverSystemBehavior = true
             return command
+        }
+
+        /// Key command without modifiers, which doesn't take priority over typing.
+        func plainKeyCommand(_ title: String, _ action: Selector, input: String, propertyList: Any? = nil) -> UICommand {
+            actions.insert(action)
+            let shortcut = Shortcut(input: input, modifiers: [])
+            guard !usedShortcuts.contains(shortcut) else {
+                return command(title, action, propertyList: propertyList)
+            }
+            usedShortcuts.insert(shortcut)
+            return UIKeyCommand(title: title, action: action, input: input, modifierFlags: [], propertyList: propertyList)
         }
 
         func inline(_ children: [UIMenuElement], identifier: String? = nil) -> UIMenu {
@@ -356,6 +372,14 @@ enum MainMenu {
             ])
         ])
         builder.insertSibling(item, afterMenu: goIdentifier)
+
+        // Desktop's number keys of the items list: 1 to 9 add the colored tag at that position to the selected items, or remove it when all of them
+        // have it, 0 removes all colored tags. They are plain keys, which typing in a field keeps, see `textEditingConflicts`.
+        var coloredTagCommands: [UIMenuElement] = (1...TagColorsSyncState.maxColoredTags).map({ number in
+            plainKeyCommand(L10n.Tags.coloredTag(number), #selector(Actions.zoteroToggleColoredTag(_:)), input: "\(number)", propertyList: number - 1)
+        })
+        coloredTagCommands.append(inline([plainKeyCommand(L10n.Tags.removeColored, #selector(Actions.zoteroRemoveColoredTags(_:)), input: "0")]))
+        builder.insertChild(inline([UIMenu(title: L10n.Tags.coloredTagsMenu, image: UIImage(systemName: "tag"), children: coloredTagCommands)]), atEndOfMenu: itemIdentifier)
 
         // Tools
 

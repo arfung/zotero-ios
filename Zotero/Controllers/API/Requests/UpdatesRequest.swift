@@ -37,8 +37,10 @@ struct UpdatesRequest: ApiRequest {
     var parameters: [String: Any]? {
         switch self.objectType {
         case .settings:
-            // Settings don't support batched writes and they are not generated in batches, the array always contains 1 batch.
-            return self.params.first
+            // Settings are written as one JSON object whose keys are the settings, so the parameters of every changed setting are merged.
+            return self.params.reduce(into: [String: Any]()) { result, params in
+                result.merge(params, uniquingKeysWith: { _, new in new })
+            }
 
         default:
             return self.params.asParameters()

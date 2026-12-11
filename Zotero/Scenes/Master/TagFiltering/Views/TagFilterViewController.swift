@@ -300,12 +300,25 @@ extension TagFilterViewController: UICollectionViewDataSource {
 }
 
 extension TagFilterViewController: UICollectionViewDropDelegate {
+    /// Items dragged from the items list, or annotations dragged from the sidebar of a reader (in another window).
+    private func draggedKeys(in session: UIDropSession) -> (keys: Set<String>, libraryId: LibraryIdentifier)? {
+        switch session.localDragSession?.localContext {
+        case let context as DragDropController.LocalContext:
+            return context.keys.isEmpty ? nil : (context.keys, context.libraryIdentifier)
+
+        case let context as DragDropController.AnnotationsLocalContext:
+            return context.keys.isEmpty ? nil : (context.keys, context.libraryIdentifier)
+
+        default:
+            return nil
+        }
+    }
+
     func collectionView(_ collectionView: UICollectionView, dropSessionDidUpdate session: UIDropSession, withDestinationIndexPath destinationIndexPath: IndexPath?) -> UICollectionViewDropProposal {
         guard let library = delegate?.currentLibrary,
               library.metadataEditable,
-              let localContext = session.localDragSession?.localContext as? DragDropController.LocalContext,
-              localContext.libraryIdentifier == library.identifier,
-              !localContext.keys.isEmpty,
+              let dragged = draggedKeys(in: session),
+              dragged.libraryId == library.identifier,
               let destinationIndexPath,
               destinationIndexPath.row < viewModel.state.tags.count
         else { return UICollectionViewDropProposal(operation: .forbidden) }
@@ -316,8 +329,8 @@ extension TagFilterViewController: UICollectionViewDropDelegate {
         guard let indexPath = coordinator.destinationIndexPath, let tag = tag(for: indexPath) else { return }
         switch coordinator.proposal.operation {
         case .copy:
-            guard let localContext = coordinator.session.localDragSession?.localContext as? DragDropController.LocalContext, !localContext.keys.isEmpty else { break }
-            viewModel.process(action: .assignTag(name: tag.tag.name, toItemKeys: localContext.keys, libraryId: localContext.libraryIdentifier))
+            guard let dragged = draggedKeys(in: coordinator.session) else { break }
+            viewModel.process(action: .assignTag(name: tag.tag.name, toItemKeys: dragged.keys, libraryId: dragged.libraryId))
 
         default:
             break
@@ -338,6 +351,33 @@ extension TagFilterViewController: UICollectionViewDelegate {
         (collectionView.cellForItem(at: indexPath) as? TagFilterCell)?.set(selected: false)
     }
 
+    func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
+        guard indexPaths.count == 1,
+              let tag = tag(for: indexPaths[0])?.tag,
+              let library = delegate?.currentLibrary,
+              library.metadataEditable
+        else { return nil }
+        let libraryId = library.identifier
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            let assignColor = UIAction(title: L10n.Tags.assignColor, image: UIImage(systemName: "paintpalette")) { _ in
+                self?.showColorChooser(for: tag, libraryId: libraryId)
+            }
+            let rename = UIAction(title: L10n.Tags.rename, image: UIImage(systemName: "pencil")) { _ in
+                self?.showRenamePrompt(for: tag, libraryId: libraryId)
+            }
+            let split = UIAction(title: L10n.Tags.split, image: UIImage(systemName: "scissors")) { _ in
+                self?.showSplitter(for: tag, libraryId: libraryId)
+            }
+            let delete = UIAction(title: L10n.Tags.delete, image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                self?.showDeletePrompt(for: tag, libraryId: libraryId)
+            }
+            return UIMenu(children: [
+                UIMenu(options: .displayInline, children: [assignColor, rename, split]),
+                UIMenu(options: .displayInline, children: [delete])
+            ])
+        })
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard searchBarScrollEnabled else { return }
         searchBarTopConstraint.constant = Self.searchBarTopOffset - scrollView.contentOffset.y
@@ -350,6 +390,96 @@ extension TagFilterViewController: UICollectionViewDelegate {
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         snapSearchBarToAppropriatePosition(scrollView: scrollView)
+    }
+}
+
+// MARK: - Editing tags
+
+extension TagFilterViewController {
+    private func showColorChooser(for tag: Tag, libraryId: LibraryIdentifier) {
+        let colored = viewModel.state.coloredTags
+        let currentPosition = colored.firstIndex(where: { $0.name == tag.name })
+        if currentPosition == nil && colored.count >= TagColorsSyncState.maxColoredTags {
+            let controller = UIAlertController(title: nil, message: L10n.Tags.maxColored(TagColorsSyncState.maxColoredTags), preferredStyle: .alert)
+            controller.addAction(UIAlertAction(title: L10n.ok, style: .cancel))
+            present(controller, animated: true)
+            return
+        }
+        let view = TagColorChooserView(
+            tagName: tag.name,
+            currentColor: tag.color.isEmpty ? nil : tag.color,
+            currentPosition: currentPosition,
+            coloredCount: colored.count,
+            usedColors: colored.filter({ $0.name != tag.name }).map({ $0.color }),
+            completion: { [weak self] result in
+                guard let self else { return }
+                dismiss(animated: true)
+                switch result {
+                case .set(let color, let position):
+                    viewModel.process(action: .setTagColor(name: tag.name, color: color, position: position, libraryId: libraryId))
+
+                case .remove:
+                    viewModel.process(action: .setTagColor(name: tag.name, color: nil, position: nil, libraryId: libraryId))
+
+                case nil:
+                    break
+                }
+            }
+        )
+        presentTagEditingSheet(view, large: false)
+    }
+
+    private func showRenamePrompt(for tag: Tag, libraryId: LibraryIdentifier) {
+        let controller = UIAlertController(title: L10n.Tags.renameTitle, message: L10n.Tags.renameMessage, preferredStyle: .alert)
+        let save = UIAlertAction(title: L10n.save, style: .default) { [weak self, weak controller] _ in
+            guard let name = controller?.textFields?.first?.text else { return }
+            self?.viewModel.process(action: .renameTag(oldName: tag.name, newName: name, libraryId: libraryId))
+        }
+        controller.addTextField { textField in
+            textField.text = tag.name
+            textField.autocapitalizationType = .none
+            textField.clearButtonMode = .whileEditing
+            textField.addAction(UIAction { [weak textField, weak save] _ in
+                let name = textField?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                save?.isEnabled = !name.isEmpty && name.count <= TagSplitterView.maxLength
+            }, for: .editingChanged)
+        }
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
+        controller.addAction(save)
+        controller.preferredAction = save
+        present(controller, animated: true)
+    }
+
+    private func showDeletePrompt(for tag: Tag, libraryId: LibraryIdentifier) {
+        let controller = UIAlertController(title: L10n.Tags.deleteTitle, message: L10n.Tags.deleteMessage, preferredStyle: .alert)
+        controller.addAction(UIAlertAction(title: L10n.delete, style: .destructive) { [weak self] _ in
+            self?.viewModel.process(action: .deleteTag(name: tag.name, libraryId: libraryId))
+        })
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
+        present(controller, animated: true)
+    }
+
+    /// Desktop's "Split…", which is also its fixer for tags too long to sync.
+    private func showSplitter(for tag: Tag, libraryId: LibraryIdentifier) {
+        let delimiter = TagSplitterView.pasteDelimiter(in: tag.name) ?? ";"
+        let view = TagSplitterView(tag: tag.name, delimiter: delimiter, context: .libraryTag) { [weak self] result in
+            guard let self else { return }
+            dismiss(animated: true)
+            switch result {
+            case .tags(let names) where names.count == 1:
+                viewModel.process(action: .renameTag(oldName: tag.name, newName: names[0], libraryId: libraryId))
+
+            case .tags(let names):
+                viewModel.process(action: .splitTag(name: tag.name, newNames: names, libraryId: libraryId))
+
+            case .delete:
+                viewModel.process(action: .deleteTag(name: tag.name, libraryId: libraryId))
+
+            case nil:
+                break
+            }
+        }
+        presentTagEditingSheet(view)
     }
 }
 

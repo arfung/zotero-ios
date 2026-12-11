@@ -708,8 +708,75 @@ extension ItemsViewController {
         case #selector(zoteroAdvancedSearch(_:)):
             return !viewModel.state.collection.identifier.isTrash
 
+        case #selector(zoteroToggleColoredTag(_:)):
+            guard let position = (sender as? UICommand)?.propertyList as? Int else { return false }
+            return canEditTagsWithKeys && coloredTag(at: position) != nil
+
+        case #selector(zoteroRemoveColoredTags(_:)):
+            return canEditTagsWithKeys
+
         default:
             return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    override func validate(_ command: UICommand) {
+        super.validate(command)
+        guard command.action == #selector(zoteroToggleColoredTag(_:)), let position = command.propertyList as? Int else { return }
+        if let tag = coloredTag(at: position) {
+            command.title = L10n.Tags.toggleColored(tag.name)
+            command.attributes = []
+        } else {
+            command.attributes = .hidden
+        }
+    }
+
+    // MARK: - Colored tags
+
+    /// Items which the number keys tag: the selected ones, or the one shown when not selecting.
+    private var keyTaggedItemKeys: Set<String> {
+        if viewModel.state.isEditing {
+            return viewModel.state.selectedItems
+        }
+        guard let row = tableView.indexPathForSelectedRow?.row, let key = dataSource.object(at: row)?.key else { return [] }
+        return [key]
+    }
+
+    private var canEditTagsWithKeys: Bool {
+        return !MainMenu.isEditingText && viewModel.state.library.metadataEditable && !viewModel.state.collection.identifier.isTrash && !keyTaggedItemKeys.isEmpty
+    }
+
+    private func coloredTag(at position: Int) -> Tag? {
+        guard let dbStorage = controllers.userControllers?.dbStorage else { return nil }
+        var tag: Tag?
+        try? dbStorage.perform(on: .main) { coordinator in
+            let colored = try coordinator.perform(request: ReadColoredTagsDbRequest(libraryId: viewModel.state.library.identifier)).sorted(byKeyPath: "order")
+            if position < colored.count {
+                tag = Tag(tag: colored[position])
+            }
+        }
+        return tag
+    }
+
+    @objc func zoteroToggleColoredTag(_ sender: Any?) {
+        guard let position = (sender as? UICommand)?.propertyList as? Int,
+              let tag = coloredTag(at: position),
+              let dbStorage = controllers.userControllers?.dbStorage
+        else { return }
+        let request = ToggleTagOnItemsDbRequest(keys: keyTaggedItemKeys, libraryId: viewModel.state.library.identifier, tagName: tag.name)
+        perform(tagRequest: request, dbStorage: dbStorage)
+    }
+
+    @objc func zoteroRemoveColoredTags(_ sender: Any?) {
+        guard let dbStorage = controllers.userControllers?.dbStorage else { return }
+        perform(tagRequest: RemoveColoredTagsFromItemsDbRequest(keys: keyTaggedItemKeys, libraryId: viewModel.state.library.identifier), dbStorage: dbStorage)
+    }
+
+    private func perform<Request: DbRequest>(tagRequest: Request, dbStorage: DbStorage) {
+        do {
+            try dbStorage.perform(request: tagRequest, on: .main)
+        } catch let error {
+            DDLogError("ItemsViewController: can't change colored tags - \(error)")
         }
     }
 

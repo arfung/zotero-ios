@@ -21,6 +21,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
     private weak var toolbar: UIToolbar!
     private weak var deleteBarButton: UIBarButtonItem?
     private weak var mergeBarButton: UIBarButtonItem?
+    private weak var tagsBarButton: UIBarButtonItem?
     private var dataSource: TableViewDiffableDataSource<Int, String>!
     private var searchController: UISearchController!
     weak var coordinatorDelegate: ReaderSidebarCoordinatorDelegate?
@@ -106,6 +107,8 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             tableView.backgroundView?.backgroundColor = .systemGray6
             tableView.register(AnnotationCell.self, forCellReuseIdentifier: Self.cellId)
             tableView.allowsMultipleSelectionDuringEditing = true
+            // Annotations can be dragged onto a tag of the tag selector, in another window
+            tableView.dragDelegate = self
             view.addSubview(tableView)
             self.tableView = tableView
 
@@ -220,6 +223,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             if state.changes.contains(.sidebarEditingSelection) {
                 deleteBarButton?.isEnabled = state.deletionEnabled
                 mergeBarButton?.isEnabled = mergeableSelection(in: state) != nil
+                tagsBarButton?.isEnabled = !taggableSelection(in: state).isEmpty
             }
         }
 
@@ -415,6 +419,36 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         return Array(keys)
     }
 
+    /// Keys of the selected annotations whose tags can be edited.
+    private func taggableSelection(in state: HtmlEpubReaderState) -> [String] {
+        guard state.library.metadataEditable else { return [] }
+        return state.selectedAnnotationsDuringEditing.filter({ state.annotations[$0]?.isAuthor == true })
+    }
+
+    /// Adds tags to every selected annotation, as dropping annotations on a tag does on desktop.
+    private func addTagsToSelection() {
+        let state = viewModel.state
+        let keys = taggableSelection(in: state)
+        guard !keys.isEmpty else { return }
+        coordinatorDelegate?.showTagPicker(
+            libraryId: state.library.identifier,
+            selected: [],
+            userInterfaceStyle: state.settings.appearance.userInterfaceStyle,
+            picked: { [weak self] picked in
+                guard let self, !picked.isEmpty else { return }
+                for key in keys {
+                    guard let annotation = viewModel.state.annotations[key] else { continue }
+                    var tags = annotation.tags
+                    for tag in picked where !tags.contains(where: { $0.name == tag.name }) {
+                        tags.append(tag)
+                    }
+                    guard tags.count != annotation.tags.count else { continue }
+                    viewModel.process(action: .setTags(key: key, tags: tags))
+                }
+            }
+        )
+    }
+
     private func setupToolbar(filterEnabled: Bool, filterOn: Bool, editingEnabled: Bool, deletionEnabled: Bool) {
         guard !toolbarContainer.isHidden else { return }
 
@@ -444,11 +478,22 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             } else {
                 mergeBarButton = nil
             }
+            let tags = UIBarButtonItem(title: L10n.Tags.addToSelected, style: .plain, target: nil, action: nil)
+            tags.isEnabled = !taggableSelection(in: viewModel.state).isEmpty
+            tags.rx.tap
+                .subscribe(onNext: { [weak self] _ in
+                    guard let self, viewModel.state.sidebarEditingEnabled else { return }
+                    addTagsToSelection()
+                })
+                .disposed(by: disposeBag)
+            items.insert(tags, at: 0)
+            tagsBarButton = tags
             items.append(delete)
             deleteBarButton = delete
         } else if filterEnabled {
             deleteBarButton = nil
             mergeBarButton = nil
+            tagsBarButton = nil
 
             let filterImageName = filterOn ? "line.horizontal.3.decrease.circle.fill" : "line.horizontal.3.decrease.circle"
             let filter = UIBarButtonItem(image: UIImage(systemName: filterImageName), style: .plain, target: nil, action: nil)
@@ -529,5 +574,35 @@ extension HtmlEpubAnnotationsViewController: UITableViewDelegate {
     
     func tableView(_ tableView: UITableView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
         return tableView.isEditing
+    }
+}
+
+extension HtmlEpubAnnotationsViewController: UITableViewDragDelegate {
+    func tableView(_ tableView: UITableView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
+        let context = DragDropController.AnnotationsLocalContext(libraryIdentifier: viewModel.state.library.identifier)
+        session.localContext = context
+        return dragItems(at: indexPath, context: context)
+    }
+
+    func tableView(_ tableView: UITableView, itemsForAddingTo session: UIDragSession, at indexPath: IndexPath, point: CGPoint) -> [UIDragItem] {
+        guard let context = session.localContext as? DragDropController.AnnotationsLocalContext else { return [] }
+        return dragItems(at: indexPath, context: context)
+    }
+
+    /// Annotations whose tags can be edited, other than the selected one whose comment may be being edited. Other apps get the annotation's
+    /// text.
+    private func dragItems(at indexPath: IndexPath, context: DragDropController.AnnotationsLocalContext) -> [UIDragItem] {
+        let state = viewModel.state
+        guard state.library.metadataEditable,
+              let key = dataSource.itemIdentifier(for: indexPath),
+              key != state.selectedAnnotationKey,
+              let annotation = state.annotations[key],
+              annotation.isAuthor,
+              context.add(key: key)
+        else { return [] }
+        let text = [annotation.text, annotation.comment].compactMap({ $0 }).filter({ !$0.isEmpty }).joined(separator: "\n\n")
+        let item = UIDragItem(itemProvider: NSItemProvider(object: text as NSString))
+        item.localObject = key
+        return [item]
     }
 }

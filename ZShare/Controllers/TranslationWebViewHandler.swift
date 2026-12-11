@@ -41,15 +41,6 @@ final class TranslationWebViewHandler: WebViewHandler {
         case log = "logHandler"
     }
 
-    /// Appended to `ExtensionScript.js` to run it the way Safari does and return its result. Its `run` calls the completion function synchronously.
-    private static let runExtensionScript = """
-    (function () {
-        var result = null;
-        ExtensionPreprocessingJS.run({ completionFunction: function (data) { result = data; } });
-        return result;
-    })();
-    """
-
     enum Error: Swift.Error {
         case cantFindFile
         case incompatibleItem
@@ -102,7 +93,7 @@ final class TranslationWebViewHandler: WebViewHandler {
                     return .error(Error.webExtractionMissingJs)
                 }
                 DDLogInfo("TranslationWebViewHandler: call data extraction js")
-                return self.call(javascript: script + "\n" + Self.runExtensionScript)
+                return self.run(preprocessingScript: script)
             }
             .flatMap { data -> Single<ExtensionViewModel.State.RawAttachment> in
                 guard let payload = data as? [String: Any],

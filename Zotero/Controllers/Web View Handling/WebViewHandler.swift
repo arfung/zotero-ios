@@ -398,6 +398,32 @@ class WebViewHandler: NSObject {
         return webView.call(javascript: javascript)
     }
 
+    /// Appended to the share extension's preprocessing script to run it the way Safari does and return its result. The script reports its result once
+    /// it has drawn the page's canvases, so the result is awaited.
+    private static let awaitPreprocessingResult = "return await new Promise(resolve => ExtensionPreprocessingJS.run({ completionFunction: resolve }));"
+
+    /// Runs the share extension's preprocessing script (`ExtensionScript.js`) on the loaded page and returns what it reports, as Safari does when
+    /// a page is shared. The script runs as a function body, so it can run again on the same page.
+    func run(preprocessingScript script: String) -> Single<Any> {
+        guard let webView else {
+            DDLogError("WebViewHandler: web view is nil")
+            return .error(Error.webViewMissing)
+        }
+        return Single.create { subscriber in
+            webView.callAsyncJavaScript(script + "\n" + Self.awaitPreprocessingResult, arguments: [:], in: nil, in: .page) { result in
+                switch result {
+                case .success(let value):
+                    subscriber(.success(value))
+
+                case .failure(let error):
+                    DDLogError("WebViewHandler: preprocessing script failed - \(error)")
+                    subscriber(.failure(error))
+                }
+            }
+            return Disposables.create()
+        }
+    }
+
     func sendMessaging(response payload: [String: Any], for messageId: Int) {
         let script = "Zotero.Messaging.receiveResponse('\(messageId)', \(WebViewEncoder.encodeAsJSONForJavascript(payload)));"
         inMainThread { [weak self] in

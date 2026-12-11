@@ -27,6 +27,7 @@ enum ItemDetailAction {
     case openAttachment(String)
     case attachmentOpened(String)
     case reloadData
+    case saveSnapshot
     case processNoteSaveResult(note: Note)
     case setFieldValue(id: String, value: String)
     case setTags([Tag])

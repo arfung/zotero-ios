@@ -271,6 +271,8 @@
 "item_detail.add_tag" = "Add tag";
 "item_detail.attachments" = "Attachments";
 "item_detail.add_attachment" = "Add attachment";
+"item_detail.save_snapshot" = "Save snapshot of webpage";
+"item_detail.saving_snapshot" = "Saving snapshot…";
 "item_detail.split_name" = "Split name";
 "item_detail.merge_name" = "Merge name";
 "item_detail.untitled" = "Title";
@@ -608,6 +610,11 @@
 "errors.item_detail.cant_load_data" = "Could not load data. Please try again.";
 "errors.item_detail.cant_create_attachments_with_names" = "Could not create attachments: %@";
 "errors.item_detail.cant_create_attachments" = "Could not create attachments";
+"errors.item_detail.cant_save_snapshot_title" = "Could not save snapshot";
+"errors.item_detail.snapshot_not_webpage" = "The item’s URL leads to a file rather than a webpage.";
+"errors.item_detail.snapshot_bot_check" = "The site showed a check for robots instead of the page. Open the page in your browser and use the browser’s Share button to save it.";
+"errors.item_detail.snapshot_blank_page" = "The page came out blank, so no snapshot was saved. The site may block apps from loading it, or need you to sign in.";
+"errors.item_detail.snapshot_failed" = "The page could not be loaded or saved. Check your connection and try again.";
 "errors.item_detail.cant_save_note" = "Could not save note";
 "errors.item_detail.cant_save_changes" = "Could not save changes";
 "errors.item_detail.cant_trash_item" = "Could not move item to trash";

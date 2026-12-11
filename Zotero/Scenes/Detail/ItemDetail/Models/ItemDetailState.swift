@@ -272,6 +272,7 @@ struct ItemDetailState: ViewModelState {
     var attachmentToOpen: String?
     // Identifiers of items which are currently being processed in background and should be disabled in UI
     var backgroundProcessedItems: Set<String>
+    var isSavingSnapshot: Bool
     // Child key which should be initially shown on screen
     var preScrolledChildKey: String?
     var hideController: Bool
@@ -286,6 +287,13 @@ struct ItemDetailState: ViewModelState {
     var mainAttachmentKey: String? {
         let url = self.data.fields[FieldKeys.Item.url]?.value
         return AttachmentCreator.mainPdfAttachment(from: self.attachments, parentUrl: url)?.key
+    }
+
+    /// The webpage to save a snapshot of: the item's URL, if it's a webpage address.
+    var snapshotUrl: URL? {
+        guard !data.isAttachment, let value = data.fields[FieldKeys.Item.url]?.value.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: value), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil else { return nil }
+        return url
     }
 
     init(type: DetailType, libraryId: LibraryIdentifier, preScrolledChildKey: String?, userId: Int) {
@@ -312,6 +320,7 @@ struct ItemDetailState: ViewModelState {
         self.error = nil
         self.isSaving = false
         self.backgroundProcessedItems = []
+        self.isSavingSnapshot = false
         self.isLoadingData = true
         self.preScrolledChildKey = preScrolledChildKey
         self.hideController = false

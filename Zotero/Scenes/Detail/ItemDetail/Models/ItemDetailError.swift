@@ -15,6 +15,16 @@ enum ItemDetailError: Error, Equatable, Hashable {
         case allFailedCreation
     }
 
+    enum SnapshotError: Error, Equatable, Hashable {
+        /// The URL leads to a file, such as a PDF, rather than to a webpage.
+        case notWebpage
+        /// The site showed a bot check instead of the page.
+        case botCheck
+        /// The page has nothing to show without its own scripts.
+        case blankPage
+        case failed
+    }
+
     case typeNotSupported(String)
     case cantStoreChanges
     case droppedFields([String])
@@ -22,6 +32,7 @@ enum ItemDetailError: Error, Equatable, Hashable {
     case cantTrashItem
     case cantSaveNote
     case cantAddAttachments(AttachmentAddError)
+    case cantSaveSnapshot(SnapshotError)
     case cantSaveTags
     case cantRemoveItem
     case cantRemoveParent

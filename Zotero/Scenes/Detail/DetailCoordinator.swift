@@ -615,7 +615,8 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
     func showItemDetail(for type: ItemDetailState.DetailType, libraryId: LibraryIdentifier, scrolledToKey childKey: String?, animated: Bool) {
         guard let dbStorage = self.controllers.userControllers?.dbStorage,
               let fileDownloader = self.controllers.userControllers?.fileDownloader,
-              let fileCleanupController = self.controllers.userControllers?.fileCleanupController
+              let fileCleanupController = self.controllers.userControllers?.fileCleanupController,
+              let webpageSnapshotController = self.controllers.userControllers?.webpageSnapshotController
         else { return }
 
         switch type {
@@ -639,7 +640,8 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
             urlDetector: self.controllers.urlDetector,
             fileDownloader: fileDownloader,
             fileCleanupController: fileCleanupController,
-            htmlAttributedStringConverter: controllers.htmlAttributedStringConverter
+            htmlAttributedStringConverter: controllers.htmlAttributedStringConverter,
+            webpageSnapshotController: webpageSnapshotController
         )
         let viewModel = ViewModel(initialState: state, handler: handler)
 
@@ -1296,6 +1298,22 @@ extension DetailCoordinator: DetailItemDetailCoordinatorDelegate {
             case .allFailedCreation:
                 title = L10n.error
                 message = L10n.Errors.ItemDetail.cantCreateAttachments
+            }
+
+        case .cantSaveSnapshot(let error):
+            title = L10n.Errors.ItemDetail.cantSaveSnapshotTitle
+            switch error {
+            case .notWebpage:
+                message = L10n.Errors.ItemDetail.snapshotNotWebpage
+
+            case .botCheck:
+                message = L10n.Errors.ItemDetail.snapshotBotCheck
+
+            case .blankPage:
+                message = L10n.Errors.ItemDetail.snapshotBlankPage
+
+            case .failed:
+                message = L10n.Errors.ItemDetail.snapshotFailed
             }
 
         case .cantSaveNote:

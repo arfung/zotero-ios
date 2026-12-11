@@ -12,4 +12,6 @@ enum ExportAction {
     case setCopyAsHtml(Bool)
     case updateLocale(ExportLocale)
     case updateStyle(Style)
+    case updateExportFormat(ExportFormat)
+    case setNoteFormat(QuickCopyFormat.Note)
 }

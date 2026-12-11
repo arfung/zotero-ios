@@ -429,8 +429,15 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                     }
                     throw PDFWorkerSession.Error.invalidResult
                 }
-                try fileStorage.write(data, to: file, options: .atomic)
-                guard let fileMd5 = md5(from: file.createUrl()) else { throw PDFWorkerSession.Error.invalidResult }
+                // The new file replaces the original only together with its database changes. The original is kept aside and restored if they can't be stored,
+                // so that the file always matches the stored md5 and annotations.
+                let newFile = Files.temporaryFile(ext: file.ext)
+                let backupFile = Files.temporaryFile(ext: file.ext)
+                defer {
+                    try? fileStorage.remove(newFile)
+                }
+                try fileStorage.write(data, to: newFile, options: .atomic)
+                guard let fileMd5 = md5(from: newFile.createUrl()) else { throw PDFWorkerSession.Error.invalidResult }
                 let request = ModifyPdfPagesDbRequest(
                     attachmentKey: viewModel.state.key,
                     libraryId: library.identifier,
@@ -438,7 +445,16 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                     mtime: Int(round(Date().timeIntervalSince1970 * 1000)),
                     deletedPageIndexes: modification.deletedPageIndexes
                 )
-                try dbStorage.perform(request: request, on: .main)
+                try fileStorage.move(from: file, to: backupFile)
+                do {
+                    try fileStorage.move(from: newFile, to: file)
+                    try dbStorage.perform(request: request, on: .main)
+                } catch let error {
+                    try? fileStorage.remove(file)
+                    try? fileStorage.move(from: backupFile, to: file)
+                    throw error
+                }
+                try? fileStorage.remove(backupFile)
             } catch let error {
                 DDLogError("HtmlEpubReaderActionHandler: can't modify pages - \(error)")
                 update(viewModel: viewModel) { state in

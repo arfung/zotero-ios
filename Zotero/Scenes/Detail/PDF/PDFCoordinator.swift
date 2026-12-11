@@ -25,8 +25,13 @@ protocol PdfReaderCoordinatorDelegate: ReaderCoordinatorDelegate, ReaderSidebarC
     func showReader(document: PSPDFKit.Document, userInterfaceStyle: UIUserInterfaceStyle)
     /// Shows the structured text of the document in its own reader, continuing the state this reader is in.
     func showReadingMode(document: PSPDFKit.Document, userInterfaceStyle: UIUserInterfaceStyle, sourceContext: ReadingModeSourceContext)
-    func showCitation(for itemId: String, libraryId: LibraryIdentifier)
+    /// Opens the citation composer for the document's item, cited at `pageLabel`, offering to quote the document's annotations.
+    func showCitation(for itemId: String, libraryId: LibraryIdentifier, pageLabel: String?, attachmentKey: String)
+    /// Copies the selected text as a quotation followed by its citation at `pageLabel`.
+    func copyQuotation(using presenter: UIViewController, text: String, pageLabel: String?, itemId: String, libraryId: LibraryIdentifier)
+    func copyCitation(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
+    func showCiteExport(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func showFontSizePicker(sender: UIView, picked: @escaping (CGFloat) -> Void)
     func showDeleteAlertForAnnotation(sender: UIView, delete: @escaping () -> Void)
     func showDocumentChangedAlert(completed: @escaping () -> Void)
@@ -247,12 +252,31 @@ extension PDFCoordinator: PdfReaderCoordinatorDelegate {
         navigationController?.present(controller, animated: false, completion: nil)
     }
 
-    func showCitation(for itemId: String, libraryId: LibraryIdentifier) {
-        (parentCoordinator as? DetailCoordinator)?.showCitation(using: navigationController, for: Set([itemId]), libraryId: libraryId, delegate: self)
+    func showCitation(for itemId: String, libraryId: LibraryIdentifier, pageLabel: String?, attachmentKey: String) {
+        (parentCoordinator as? DetailCoordinator)?.showCitation(
+            using: navigationController,
+            for: [itemId],
+            libraryId: libraryId,
+            locator: pageLabel,
+            annotationsSource: CitationComposerState.AnnotationsSource(attachmentKey: attachmentKey, parentKey: itemId),
+            delegate: self
+        )
+    }
+
+    func copyQuotation(using presenter: UIViewController, text: String, pageLabel: String?, itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.copyQuotation(using: presenter, text: text, pageLabel: pageLabel, for: itemId, libraryId: libraryId, delegate: self)
+    }
+
+    func copyCitation(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.copyCitation(using: presenter, for: [itemId], libraryId: libraryId, delegate: self)
     }
 
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
-        (parentCoordinator as? DetailCoordinator)?.copyBibliography(using: presenter, for: Set([itemId]), libraryId: libraryId, delegate: self)
+        (parentCoordinator as? DetailCoordinator)?.copyBibliography(using: presenter, for: [itemId], libraryId: libraryId, delegate: self)
+    }
+
+    func showCiteExport(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.showCiteExport(using: presenter, for: [itemId], libraryId: libraryId)
     }
 
     func showFontSizePicker(sender: UIView, picked: @escaping (CGFloat) -> Void) {

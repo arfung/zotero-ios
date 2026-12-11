@@ -49,6 +49,16 @@ struct GeneralSettingsState: ViewModelState {
         }
     }
 
+    var showItemsInSpotlight: Bool {
+        get {
+            return Defaults.shared.showItemsInSpotlight
+        }
+
+        set {
+            Defaults.shared.showItemsInSpotlight = newValue
+        }
+    }
+
     var autoEmptyTrashThreshold: Int {
         get {
             return Defaults.shared.trashAutoEmptyThreshold

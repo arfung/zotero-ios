@@ -22,12 +22,17 @@ struct ItemAction {
         case retrieveMetadata
         case copyCitation
         case copyBibliography
+        case citeWithPage
+        case createBibliography
         case share
         case download
         case removeDownload
         case debugReader
         case removeFromRecentlyRead
         case getStructuredText
+        case export
+        case copyNotes
+        case generateReport
     }
 
     private enum Image {
@@ -52,7 +57,8 @@ struct ItemAction {
         case .delete, .trash, .removeFromRecentlyRead:
             return true
 
-        case .addToCollection, .duplicate, .removeFromCollection, .restore, .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .share, .download, .removeDownload, .debugReader, .getStructuredText:
+        case .addToCollection, .duplicate, .removeFromCollection, .restore, .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader, .getStructuredText,
+             .export, .copyNotes, .generateReport:
             return false
         }
     }
@@ -114,8 +120,21 @@ struct ItemAction {
             self._image = .system("doc.on.doc")
 
         case .copyBibliography:
-            self.title = L10n.Citation.copyBibliography
+            // Like desktop, when Quick Copy is set to an export format, Copy Bibliography copies in that format instead.
+            if let label = QuickCopyFormat.exportFormatLabel {
+                self.title = L10n.Export.copyAs(label)
+            } else {
+                self.title = L10n.Citation.copyBibliography
+            }
             self._image = .system("doc.on.doc")
+
+        case .citeWithPage:
+            self.title = L10n.Citation.citeWithPage
+            self._image = .system("number")
+
+        case .createBibliography:
+            self.title = L10n.Citation.createBibliographyMenu
+            self._image = .system("list.bullet.rectangle")
 
         case .share:
             self.title = L10n.share
@@ -140,6 +159,49 @@ struct ItemAction {
         case .getStructuredText:
             self.title = "Get Structured Text"
             self._image = .system("text.document")
+
+        case .export:
+            self.title = L10n.Export.menu
+            self._image = .system("square.and.arrow.up.on.square")
+
+        case .copyNotes:
+            self.title = L10n.Export.copyNote
+            self._image = .system("doc.on.doc")
+
+        case .generateReport:
+            self.title = L10n.Report.menu
+            self._image = .system("doc.text.magnifyingglass")
         }
+    }
+}
+
+extension ItemAction {
+    /// Commands that menus group under Cite.
+    static let citationKinds: Set<Kind> = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .generateReport, .export]
+
+    /// Commands of the Cite submenu, in order. When Quick Copy is set to an export format, Copy Citation isn't offered, as on desktop.
+    static var citeMenuKinds: [Kind] {
+        var kinds: [Kind] = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .generateReport, .export]
+        if QuickCopyFormat.exportFormatLabel != nil {
+            kinds.removeFirst()
+        }
+        return kinds
+    }
+
+    /// The Cite submenu of item and reader menus.
+    static func citeMenu(children: [UIMenuElement]) -> UIMenu {
+        return UIMenu(title: L10n.Citation.cite, image: UIImage(systemName: "quote.opening"), children: children)
+    }
+}
+
+extension ItemAction {
+    /// The Cite submenu with a handler for each command, for menus that aren't built from item actions, like the readers'.
+    /// - parameter includesExport: Whether it offers Export… and Generate Report…, which the readers leave out.
+    static func citeMenu(includesExport: Bool = false, handler: @escaping (Kind) -> Void) -> UIMenu {
+        let kinds = citeMenuKinds.filter({ includesExport || ($0 != .export && $0 != .generateReport) })
+        return citeMenu(children: kinds.map({ kind in
+            let action = ItemAction(type: kind)
+            return UIAction(title: action.title, image: action.image) { _ in handler(kind) }
+        }))
     }
 }

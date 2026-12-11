@@ -32,6 +32,8 @@ protocol HtmlEpubReaderContainerDelegate: AnyObject {
     /// Starts reading aloud at the text selection the action was invoked on, given as the source position the reader
     /// reported for it. Nil when there is no selection, in which case reading starts where the reader is.
     func startReadAloudFromSelection(sourcePosition: ReaderSourcePosition?)
+    /// Copies selected text as a quotation followed by the citation of the document's item at `pageLabel`.
+    func copyQuotation(text: String, pageLabel: String?)
 }
 
 /// Carried over from the reader which opened standalone reading mode, so that reading mode continues where that reader
@@ -185,13 +187,22 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             guard let self else { return }
 
             if let parentKey = viewModel.state.parentKey {
-                elements.append(UIAction(title: L10n.Citation.copyCitation, image: .init(systemName: "doc.on.doc")) { [weak self] _ in
-                    guard let self else { return }
-                    coordinatorDelegate?.showCitation(for: parentKey, libraryId: viewModel.state.library.identifier)
-                })
-                elements.append(UIAction(title: L10n.Citation.copyBibliography, image: .init(systemName: "doc.on.doc")) { [weak self] _ in
-                    guard let self else { return }
-                    coordinatorDelegate?.copyBibliography(using: self, for: parentKey, libraryId: viewModel.state.library.identifier)
+                elements.append(ItemAction.citeMenu { [weak self] kind in
+                    guard let self, let coordinatorDelegate else { return }
+                    let libraryId = viewModel.state.library.identifier
+                    switch kind {
+                    case .copyCitation:
+                        coordinatorDelegate.copyCitation(using: self, for: parentKey, libraryId: libraryId)
+
+                    case .copyBibliography:
+                        coordinatorDelegate.copyBibliography(using: self, for: parentKey, libraryId: libraryId)
+
+                    case .citeWithPage:
+                        coordinatorDelegate.showCitation(for: parentKey, libraryId: libraryId, pageLabel: viewModel.state.currentPage?.label, attachmentKey: viewModel.state.key)
+
+                    default:
+                        coordinatorDelegate.showCiteExport(using: self, for: parentKey, libraryId: libraryId)
+                    }
                 })
             }
 
@@ -524,6 +535,9 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
             case "html", "htm":
                 kind = .html(libraryId: viewModel.state.library.identifier, key: viewModel.state.key)
+
+            case "pdf":
+                kind = .pdf(libraryId: viewModel.state.library.identifier, key: viewModel.state.key)
 
             default:
                 return
@@ -1186,6 +1200,11 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
         coordinatorDelegate?.show(url: url)
     }
 
+    func copyQuotation(text: String, pageLabel: String?) {
+        guard let parentKey = viewModel.state.parentKey else { return }
+        coordinatorDelegate?.copyQuotation(using: self, text: text, pageLabel: pageLabel, itemId: parentKey, libraryId: viewModel.state.library.identifier)
+    }
+
     func startReadAloudFromSelection(sourcePosition: ReaderSourcePosition?) {
         guard let readAloudHandler else { return }
         if let sourcePosition {
@@ -1378,8 +1397,9 @@ extension HtmlEpubReaderViewController: SpeechManagerDelegate {
     }
 
     var documentPassword: String? {
-        if let pdfKitController {
-            return pdfKitController.enteredPassword
+        // The password entered in the reader for a locked PDF, whether PDFKit or the web reader displays it.
+        if let password = documentController?.enteredPassword {
+            return password
         }
         // HTML/EPUB documents are never locked/encrypted. The source document of standalone reading mode (a PDF) can be.
         return sourceContext?.documentPassword
@@ -1649,7 +1669,14 @@ extension HtmlEpubReaderViewController: MainMenuActions {
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         let state = viewModel.state
         switch action {
-        case MainMenu.performClose, #selector(toggleSidebar(_:)), #selector(zoteroZoomIn(_:)), #selector(zoteroZoomOut(_:)):
+        case MainMenu.performClose:
+            // `performClose(_:)` is only overridden on iOS 26, where the File menu has Close.
+            if #available(iOS 26.0, *) {
+                return true
+            }
+            return super.canPerformAction(action, withSender: sender)
+
+        case #selector(toggleSidebar(_:)), #selector(zoteroZoomIn(_:)), #selector(zoteroZoomOut(_:)):
             return true
 
         case MainMenu.undo:
@@ -1721,7 +1748,9 @@ extension HtmlEpubReaderViewController: MainMenuActions {
         super.validate(command)
         switch command.action {
         case MainMenu.performClose:
-            command.title = L10n.Menu.File.closeDocument
+            if #available(iOS 26.0, *) {
+                command.title = L10n.Menu.File.closeDocument
+            }
 
         case #selector(toggleSidebar(_:)):
             command.title = isSidebarVisible ? L10n.Menu.View.hideSidebar : L10n.Menu.View.showSidebar
@@ -1778,7 +1807,7 @@ extension HtmlEpubReaderViewController: MainMenuActions {
 
     @objc func zoteroCopyCitation(_ sender: Any?) {
         guard let parentKey = viewModel.state.parentKey else { return }
-        coordinatorDelegate?.showCitation(for: parentKey, libraryId: viewModel.state.library.identifier)
+        coordinatorDelegate?.copyCitation(using: self, for: parentKey, libraryId: viewModel.state.library.identifier)
     }
 
     @objc func zoteroCopyBibliography(_ sender: Any?) {

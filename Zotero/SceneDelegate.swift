@@ -71,6 +71,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         coordinator.showScreen(for: urlContext, animated: (UIApplication.shared.applicationState == .active))
     }
 
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        guard let url = userActivity.spotlightItemURL else { return }
+        DDLogInfo("SceneDelegate: app opened from Spotlight - \(url.absoluteString)")
+        coordinator.showScreen(for: url, sourceApp: "Spotlight", animated: (UIApplication.shared.applicationState == .active))
+    }
+
+    /// Shows the item a `zotero://select` link points to, e.g. for an App Intent that opens an item.
+    @discardableResult
+    func showScreen(for url: URL) -> Bool {
+        return coordinator?.showScreen(for: url, sourceApp: "App Intent", animated: true) ?? false
+    }
+
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
         if shortcutItem.type == NSUserActivity.mainId {
             completionHandler(coordinator.showMainScreen(with: .myLibrary(), session: windowScene.session))

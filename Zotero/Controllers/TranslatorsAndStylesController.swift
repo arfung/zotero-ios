@@ -9,6 +9,7 @@
 import Foundation
 
 import CocoaLumberjackSwift
+import RealmSwift
 import RxCocoa
 import RxSwift
 import ZIPFoundation
@@ -525,6 +526,48 @@ final class TranslatorsAndStylesController {
         }
     }
 
+    /// Removes every installed style, including ones the user added, and installs the bundled styles again. The Quick Copy and
+    /// bibliography styles go back to the default style when theirs was removed.
+    /// - parameter completion: Called on the main queue, with the error if the styles couldn't be restored.
+    func resetStylesToBundle(completion: @escaping (Swift.Error?) -> Void) {
+        queue.async(flags: .barrier) { [weak self] in
+            guard let self else { return }
+            do {
+                DDLogInfo("TranslatorsAndStylesController: reset styles to bundle")
+                try dbQueue.sync {
+                    try self.dbStorage.perform(request: DeleteAllStylesDbRequest(), on: self.dbQueue)
+                }
+                if fileStorage.has(Files.styles) {
+                    try fileStorage.remove(Files.styles)
+                }
+                try fileStorage.createDirectories(for: Files.styles)
+                try syncStylesWithBundledData()
+                lastStylesCommitHash = try loadLastStylesCommitHash()
+
+                let installedIds: Set<String> = try dbQueue.sync {
+                    let styles = try self.dbStorage.perform(request: ReadInstalledStylesDbRequest(), on: self.dbQueue)
+                    let ids = Set(styles.map({ $0.identifier }))
+                    styles.realm?.invalidate()
+                    return ids
+                }
+                inMainThread {
+                    if !installedIds.contains(Defaults.shared.quickCopyStyleId) {
+                        Defaults.shared.quickCopyStyleId = Defaults.defaultStyleId
+                    }
+                    if !installedIds.contains(Defaults.shared.exportStyleId) {
+                        Defaults.shared.exportStyleId = Defaults.defaultStyleId
+                    }
+                    completion(nil)
+                }
+            } catch let error {
+                DDLogError("TranslatorsAndStylesController: can't reset styles to bundle - \(error)")
+                inMainThread {
+                    completion(error)
+                }
+            }
+        }
+    }
+
     /// Reset local translators to match bundled translators.
     private func _resetToBundle() throws {
         // Load bundled data
@@ -584,7 +627,10 @@ final class TranslatorsAndStylesController {
 
                 var loadedUuids: Set<String> = []
                 let allUuids = try self.fileStorage.contentsOfDirectory(at: Files.translators).compactMap({ $0.fileName })
-                let translators = self.loadTranslatorsWithDependencies(for: Set(allUuids), matching: url, types: types, loadedUuids: &loadedUuids)
+                var translators = self.loadTranslatorsWithDependencies(for: Set(allUuids), matching: url, types: types, loadedUuids: &loadedUuids)
+                if types == .export {
+                    translators = self.addingBundledDisplayOptions(to: translators)
+                }
 
                 DDLogInfo("TranslatorsAndStylesController: found \(translators.count) translators")
 
@@ -596,6 +642,45 @@ final class TranslatorsAndStylesController {
 
             return Disposables.create()
         }
+    }
+
+    /// Export translators updated from the repo used to be saved without their display options (Export Notes and the like, with their defaults),
+    /// which the repo sends in a separate element. Those come from the bundled copy of the translator, which has its original header.
+    private func addingBundledDisplayOptions(to translators: [RawTranslator]) -> [RawTranslator] {
+        let missing = Set(translators.filter({ $0["displayOptions"] == nil }).compactMap({ $0["translatorID"] as? String }))
+        guard !missing.isEmpty else { return translators }
+        let bundled = bundledHeaders(for: missing)
+        return translators.map { translator in
+            guard translator["displayOptions"] == nil,
+                  let id = translator["translatorID"] as? String,
+                  let displayOptions = bundled[id]?["displayOptions"]
+            else { return translator }
+            var translator = translator
+            translator["displayOptions"] = displayOptions
+            return translator
+        }
+    }
+
+    /// Metadata headers of the bundled translators with the given ids.
+    private func bundledHeaders(for ids: Set<String>) -> [String: [String: Any]] {
+        guard let index = try? loadIndex(),
+              let zipUrl = bundle.path(forResource: "Bundled/translators/translators", ofType: "zip").flatMap({ URL(fileURLWithPath: $0) }),
+              let archive = try? Archive(url: zipUrl, accessMode: .read, pathEncoding: nil)
+        else { return [:] }
+
+        var headers: [String: [String: Any]] = [:]
+        for metadata in index where ids.contains(metadata.id) {
+            guard let entry = archive[metadata.filename] else { continue }
+            var data = Data()
+            guard (try? archive.extract(entry, consumer: { data.append($0) })) != nil,
+                  let string = String(data: data, encoding: .utf8),
+                  let end = metadataIndex(from: string),
+                  let headerData = string[string.startIndex..<end].data(using: .utf8),
+                  let header = (try? JSONSerialization.jsonObject(with: headerData)) as? [String: Any]
+            else { continue }
+            headers[metadata.id] = header
+        }
+        return headers
     }
 
     private func loadTranslatorsWithDependencies(for uuids: Set<String>, matching url: String?, types: Types, loadedUuids: inout Set<String>) -> [RawTranslator] {
@@ -931,5 +1016,14 @@ final class TranslatorsAndStylesController {
         lastTimestamp = timestamp
         lastTranslatorCommitHash = hash
         lastTranslatorDeleted = deleted
+    }
+}
+
+/// Deletes every style, installed or not, so that the bundled styles can be installed again.
+private struct DeleteAllStylesDbRequest: DbRequest {
+    var needsWrite: Bool { return true }
+
+    func process(in database: Realm) throws {
+        database.delete(database.objects(RStyle.self))
     }
 }

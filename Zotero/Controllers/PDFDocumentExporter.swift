@@ -62,6 +62,7 @@ final class PDFWorkerSession: NSObject {
         case workerMissing
         case invalidResult
         case closed
+        case timedOut
     }
 
     private static let hostPage = """
@@ -70,6 +71,16 @@ final class PDFWorkerSession: NSObject {
     let worker = new Worker('worker.js');
     let lastId = 0;
     let waiting = {};
+
+    // The worker failed to load or threw, it won't answer the actions waiting for it.
+    worker.onerror = function (e) {
+      let error = new Error(e.message || 'worker failed');
+      for (let id of Object.keys(waiting)) {
+        let promise = waiting[id];
+        delete waiting[id];
+        promise.reject(error);
+      }
+    };
 
     worker.onmessage = async function (e) {
       let message = e.data;
@@ -122,6 +133,8 @@ final class PDFWorkerSession: NSObject {
 
     private let directory: File
     private let webView: WKWebView
+    /// Time after which an action fails if the worker didn't answer, so that a worker which never answers doesn't keep it waiting forever.
+    private let timeout: TimeInterval
     private var isLoaded = false
     private var isClosed = false
     private var pending: [() -> Void] = []
@@ -145,6 +158,9 @@ final class PDFWorkerSession: NSObject {
             throw error
         }
         self.directory = directory
+        // Large documents take longer to process, so the timeout grows with the size of the document (1 s per MB).
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.doubleValue ?? 0
+        timeout = 120 + size / 1_000_000
 
         let configuration = WKWebViewConfiguration()
         configuration.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
@@ -190,6 +206,11 @@ final class PDFWorkerSession: NSObject {
             work()
         } else {
             pending.append(work)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
+            guard let self, let completion = completions.removeValue(forKey: id) else { return }
+            DDLogError("PDFWorkerSession: \(action) timed out")
+            completion(.failure(Error.timedOut))
         }
     }
 

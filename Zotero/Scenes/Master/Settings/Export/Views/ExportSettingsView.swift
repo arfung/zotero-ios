@@ -19,21 +19,35 @@ struct ExportSettingsView: View {
                 Button {
                     self.coordinatorDelegate?.showStylePicker(picked: { style in
                         self.viewModel.process(action: .updateStyle(style))
+                    }, pickedExportFormat: { format in
+                        self.viewModel.process(action: .updateExportFormat(format))
                     })
                 } label: {
-                    SettingsListButtonRow(text: L10n.Settings.Export.defaultFormat, detailText: self.viewModel.state.selectedStyle, enabled: true)
+                    SettingsListButtonRow(text: L10n.Settings.Export.itemFormat, detailText: self.viewModel.state.exportFormatLabel ?? self.viewModel.state.selectedStyle, enabled: true)
                 }
 
-                Button {
-                    self.coordinatorDelegate?.showLocalePicker(picked: { locale in
-                        self.viewModel.process(action: .updateLocale(locale))
-                    })
-                } label: {
-                    SettingsListButtonRow(text: L10n.Settings.Export.language, detailText: self.viewModel.state.selectedLanguage, enabled: self.viewModel.state.languagePickerEnabled)
-                }
-                .disabled(!self.viewModel.state.languagePickerEnabled)
+                // As in desktop, the language and HTML apply only to citation styles
+                if self.viewModel.state.exportFormatLabel == nil {
+                    Button {
+                        self.coordinatorDelegate?.showLocalePicker(picked: { locale in
+                            self.viewModel.process(action: .updateLocale(locale))
+                        })
+                    } label: {
+                        SettingsListButtonRow(text: L10n.Settings.Export.language, detailText: self.viewModel.state.selectedLanguage, enabled: self.viewModel.state.languagePickerEnabled)
+                    }
+                    .disabled(!self.viewModel.state.languagePickerEnabled)
 
-                ToggleRow(title: L10n.Settings.Export.copyAsHtml, isOn: self.viewModel.binding(keyPath: \.copyAsHtml, action: { .setCopyAsHtml($0) }))
+                    ToggleRow(title: L10n.Settings.Export.copyAsHtml, isOn: self.viewModel.binding(keyPath: \.copyAsHtml, action: { .setCopyAsHtml($0) }))
+                }
+            }
+
+            Section {
+                Picker(L10n.Settings.Export.noteFormat, selection: self.viewModel.binding(keyPath: \.noteFormat, action: { .setNoteFormat($0) })) {
+                    ForEach(QuickCopyFormat.Note.allCases, id: \.self) { format in
+                        Text(format.title).tag(format)
+                    }
+                }
+                .pickerStyle(.menu)
             }
         }
         .navigationTitle(Text(L10n.Settings.Export.title))

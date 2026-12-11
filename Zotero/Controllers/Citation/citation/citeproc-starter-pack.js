@@ -1,6 +1,7 @@
 /* global CSL */
 
-function getCiteproc(itemsCSL, styleXML, localeXML, lang, format) {
+// `options.automaticJournalAbbreviations`: supply journal abbreviations (see abbreviations-lookup.js).
+function getCiteproc(itemsCSL, styleXML, localeXML, lang, format, options = {}) {
 	const retrieveLocale = () => localeXML;
 	const itemsLookup = itemsCSL.reduce((acc, item) => { acc[item.id] = item; return acc }, {});
 	const retrieveItem = itemId => itemsLookup[itemId];
@@ -11,31 +12,41 @@ function getCiteproc(itemsCSL, styleXML, localeXML, lang, format) {
 		throw new Error("Only independent styles are supported");
 	}
 
-	const citeproc = new CSL.Engine(
-		{ retrieveLocale, retrieveItem, uppercase_subtitles: styleMeta.isUppercaseSubtitlesStyle },
-		styleXML, lang
-	);
+	const sys = { retrieveLocale, retrieveItem, uppercase_subtitles: styleMeta.isUppercaseSubtitlesStyle };
+	if (options.automaticJournalAbbreviations) {
+		sys.getAbbreviation = getAbbreviation;
+	}
+	const citeproc = new CSL.Engine(sys, styleXML, lang);
     citeproc.setOutputFormat(format);
+	// Same engine options as desktop's Zotero.Style.prototype.getCiteProc: link URLs and DOIs, and don't re-parse
+	// names, which itemToCSLJSON has already split.
+	citeproc.opt.development_extensions.wrap_url_and_doi = true;
+	citeproc.opt.development_extensions.parse_names = false;
 	citeproc.updateItems(itemsCSL.map(item => item.id));
 
 	return { citeproc, styleMeta };
 }
 
-function getCitation(citationItems, itemsCSL, styleXML, localeXML, lang, format) { //eslint-disable-line no-unused-vars
-	const { citeproc } = getCiteproc(itemsCSL, styleXML, localeXML, lang, format);
-    const citation = { citationItems, properties: {} };
+function getCitation(citationItems, itemsCSL, styleXML, localeXML, lang, format, options, properties) { //eslint-disable-line no-unused-vars
+	const { citeproc } = getCiteproc(itemsCSL, styleXML, localeXML, lang, format, options);
+    const citation = { citationItems, properties: properties || {} };
 	return citeproc.previewCitationCluster(citation, [], [], format);
 }
 
 /* Entry function that produced bibliography based on the inputs provided */
-function getBibliography(itemsCSL, styleXML, localeXML, lang, format) { //eslint-disable-line no-unused-vars
-	const { citeproc, styleMeta } = getCiteproc(itemsCSL, styleXML, localeXML, lang, format);
+function getBibliography(itemsCSL, styleXML, localeXML, lang, format, options) { //eslint-disable-line no-unused-vars
+	const { citeproc, styleMeta } = getCiteproc(itemsCSL, styleXML, localeXML, lang, format, options);
 
 	if(styleMeta.hasBibliography) {
 		const bib = citeproc.makeBibliography();
-		return format === 'html' ?
-			formatBib(bib) :
-			bib[0].bibstart+bib[1].join('')+bib[0].bibend;
+		switch (format) {
+			case 'html':
+				return formatBib(bib);
+			case 'rtf':
+				return formatRtfBib(bib);
+			default:
+				return bib[0].bibstart+bib[1].join('')+bib[0].bibend;
+		}
 	} else {
 		// It is possible for style not include bibliography. Both Zbib and Zotero generates a
 		// fallback in a form of a formatted list of citations in that case.
@@ -58,9 +69,11 @@ function getBibliography(itemsCSL, styleXML, localeXML, lang, format) { //eslint
 /* Three functions below parse style XML to extract some vital info, namely: if style depends on
  another (parent) style and if style matches a few hardcoded APA-like styles that need extra
  treatment.*/
+// Short style ID ("apa" for http://www.zotero.org/styles/apa), as desktop's Zotero.Style.prototype.getCiteProc
+// takes it. Returning the whole URL meant the APA check below never matched.
 function getStyleId(styleURL) {
-	const matches = styleURL.match(/https?:\/\/www\.zotero\.org\/styles\/([\w-]*)/i);
-	return matches[0];
+	const matches = styleURL.match(/\/?([^/]+)$/);
+	return matches ? matches[1] : styleURL;
 }
 
 // Sentence-case styles that capitalize subtitles like APA
@@ -91,6 +104,34 @@ function parseStyle(citationStyleXml) {
 /* Finally function below formats bibliography according to rules provided by citproc */
 // adapted from: https://github.com/zotero/zotero/blob/553d2b00d86f852e051a9d76474993cd0575f7cd/chrome/content/zotero/xpcom/cite.js#L140-L274
 // zbib version: https://github.com/zotero/bib-web/blob/c6ee3d59a3c8f40247f466e94f5b26d88bc1846b/src/js/cite.js
+// RTF bibliography with the style's hanging indent, line and entry spacing, as desktop's
+// Zotero.Cite.makeFormattedBibliography and getBibliographyFormatParameters make it.
+function formatRtfBib(bib) {
+	const params = bib[0];
+	let indent = 0;
+	let firstLineIndent = 0;
+	let tabStops = [];
+	if (params.hangingindent) {
+		indent = 720; // 720 twips = 0.5 in
+		firstLineIndent = -720;
+	} else if (params['second-field-align']) {
+		// Desktop's approximation, which works for first fields such as "[1]" and "1."
+		const alignAt = 24 + params.maxoffset * 120;
+		firstLineIndent = -alignAt;
+		if (params['second-field-align'] == 'margin') {
+			tabStops = [0];
+		} else {
+			indent = alignAt;
+			tabStops = [alignAt];
+		}
+	}
+	let preamble = tabStops.length ? '\\tx' + tabStops.join(' \\tx') + ' ' : '';
+	preamble += '\\li' + indent + ' \\fi' + firstLineIndent + ' '
+		+ '\\sl' + (240 * params.linespacing) + ' \\slmult1 '
+		+ '\\sa' + (240 * params.entryspacing) + ' ';
+	return params.bibstart + preamble + bib[1].join('\\\r\n') + '\\\r\n' + params.bibend;
+}
+
 function formatBib(bib) {
 	var output = [
 		bib[0].bibstart,

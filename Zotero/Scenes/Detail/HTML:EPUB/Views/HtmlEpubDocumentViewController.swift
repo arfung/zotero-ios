@@ -148,6 +148,15 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
                     self?.deselectText()
                 }
                 var menuActions = [highlightAction, underlineAction]
+                if viewModel.state.parentKey != nil {
+                    menuActions.append(UIAction(title: L10n.Citation.copyWithCitation) { [weak self] _ in
+                        guard let self, let annotation = viewModel.state.selectedTextParams?["annotation"] as? [String: Any],
+                              let text = annotation["text"] as? String, !text.isEmpty
+                        else { return }
+                        let pageLabel = (annotation["pageLabel"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+                        parentDelegate?.copyQuotation(text: text, pageLabel: pageLabel)
+                    })
+                }
                 if parentDelegate?.isReadAloudAvailable == true {
                     menuActions.append(UIAction(title: L10n.Speech.speak) { [weak self] _ in
                         guard let self else { return }
@@ -347,6 +356,8 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
     private func viewCreated() {
         viewGeneration += 1
         didCreateView = true
+        // The reader can't apply the insets before it has a view, the new view needs them.
+        applyContainerInsetsIfInitialized()
         switch sdtPackState {
         case .none:
             break
@@ -954,8 +965,9 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
         inkCanvasView.drawing = PKDrawing(strokes: Array(strokes.dropFirst(removed)))
     }
 
+    /// Sends the insets once the reader has a view, which applies the content top inset. Calls made before it fail part way.
     private func applyContainerInsetsIfInitialized() {
-        guard let containerInsets, isReaderInitialized else { return }
+        guard let containerInsets, isReaderInitialized, didCreateView else { return }
         let javascript = "setContainerInsets({ top: \(containerInsets.top), contentTop: \(contentTopInset), right: \(containerInsets.trailing), bottom: \(containerInsets.bottom), left: \(containerInsets.leading) });"
         webViewHandler.call(javascript: javascript)
             .observe(on: MainScheduler.instance)
@@ -981,7 +993,6 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
             switch event {
             case "onInitialized":
                 isReaderInitialized = true
-                applyContainerInsetsIfInitialized()
                 viewModel.process(action: .loadDocument)
 
             case "onSaveAnnotations":

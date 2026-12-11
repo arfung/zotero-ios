@@ -19,8 +19,13 @@ protocol HtmlEpubReaderCoordinatorDelegate: ReaderCoordinatorDelegate, ReaderSid
     func show(error: PDFDocumentExporter.Error)
     func share(url: URL, barButton: UIBarButtonItem)
     func showReadingMode(userInterfaceStyle: UIUserInterfaceStyle, sourceContext: ReadingModeSourceContext)
-    func showCitation(for itemId: String, libraryId: LibraryIdentifier)
+    /// Opens the citation composer for the document's item, cited at `pageLabel`, offering to quote the document's annotations.
+    func showCitation(for itemId: String, libraryId: LibraryIdentifier, pageLabel: String?, attachmentKey: String)
+    /// Copies the selected text as a quotation followed by its citation at `pageLabel`.
+    func copyQuotation(using presenter: UIViewController, text: String, pageLabel: String?, itemId: String, libraryId: LibraryIdentifier)
+    func copyCitation(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
+    func showCiteExport(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func showSearch(
         viewModel: ViewModel<HtmlEpubReaderActionHandler>,
         documentController: ReaderDocumentViewController,
@@ -220,12 +225,31 @@ extension HtmlEpubCoordinator: HtmlEpubReaderCoordinatorDelegate {
         navigationController?.present(controller, animated: false, completion: nil)
     }
 
-    func showCitation(for itemId: String, libraryId: LibraryIdentifier) {
-        (parentCoordinator as? DetailCoordinator)?.showCitation(using: navigationController, for: Set([itemId]), libraryId: libraryId, delegate: self)
+    func showCitation(for itemId: String, libraryId: LibraryIdentifier, pageLabel: String?, attachmentKey: String) {
+        (parentCoordinator as? DetailCoordinator)?.showCitation(
+            using: navigationController,
+            for: [itemId],
+            libraryId: libraryId,
+            locator: pageLabel,
+            annotationsSource: CitationComposerState.AnnotationsSource(attachmentKey: attachmentKey, parentKey: itemId),
+            delegate: self
+        )
+    }
+
+    func copyQuotation(using presenter: UIViewController, text: String, pageLabel: String?, itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.copyQuotation(using: presenter, text: text, pageLabel: pageLabel, for: itemId, libraryId: libraryId, delegate: self)
+    }
+
+    func copyCitation(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.copyCitation(using: presenter, for: [itemId], libraryId: libraryId, delegate: self)
     }
 
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
-        (parentCoordinator as? DetailCoordinator)?.copyBibliography(using: presenter, for: Set([itemId]), libraryId: libraryId, delegate: self)
+        (parentCoordinator as? DetailCoordinator)?.copyBibliography(using: presenter, for: [itemId], libraryId: libraryId, delegate: self)
+    }
+
+    func showCiteExport(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.showCiteExport(using: presenter, for: [itemId], libraryId: libraryId)
     }
 }
 

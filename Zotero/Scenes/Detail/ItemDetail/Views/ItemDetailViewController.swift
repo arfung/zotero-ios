@@ -377,6 +377,10 @@ final class ItemDetailViewController: UIViewController {
                     buttons.append(button)
                 }
                 buttons.append(contentsOf: attachmentButtonItems(for: attachmentButtonState))
+                // Last, so that the attachment items keep their index (see above)
+                if let cite = citeButtonItem() {
+                    buttons.append(cite)
+                }
 
                 navigationItem.rightBarButtonItems = buttons
                 navigationItem.leftBarButtonItem = nil
@@ -530,11 +534,42 @@ extension ItemDetailViewController: MainMenuActions {
 
     @objc func zoteroCopyCitation(_ sender: Any?) {
         guard let key = citableItemKey, let delegate = coordinatorDelegate as? DetailItemsCoordinatorDelegate else { return }
-        delegate.showCitation(using: nil, for: [key], libraryId: viewModel.state.library.identifier, delegate: nil)
+        delegate.copyCitation(using: self, for: [key], libraryId: viewModel.state.library.identifier)
     }
 
     @objc func zoteroCopyBibliography(_ sender: Any?) {
         guard let key = citableItemKey, let delegate = coordinatorDelegate as? DetailItemsCoordinatorDelegate else { return }
         delegate.copyBibliography(using: self, for: [key], libraryId: viewModel.state.library.identifier, delegate: nil)
+    }
+
+    /// The Cite menu of the shown item, if it can be cited.
+    fileprivate func citeButtonItem() -> UIBarButtonItem? {
+        guard citableItemKey != nil, coordinatorDelegate is DetailItemsCoordinatorDelegate else { return nil }
+        let menu = ItemAction.citeMenu(includesExport: true) { [weak self] kind in
+            guard let self, let key = citableItemKey, let delegate = coordinatorDelegate as? DetailItemsCoordinatorDelegate else { return }
+            let libraryId = viewModel.state.library.identifier
+            switch kind {
+            case .copyCitation:
+                delegate.copyCitation(using: self, for: [key], libraryId: libraryId)
+
+            case .copyBibliography:
+                delegate.copyBibliography(using: self, for: [key], libraryId: libraryId, delegate: nil)
+
+            case .citeWithPage:
+                delegate.showCitation(using: self, for: [key], libraryId: libraryId, locator: nil, annotationsSource: nil, delegate: nil)
+
+            case .export:
+                delegate.showExport(using: self, for: [key], libraryId: libraryId)
+
+            case .generateReport:
+                delegate.showReport(using: self, for: [key], libraryId: libraryId)
+
+            default:
+                delegate.showCiteExport(for: [key], libraryId: libraryId)
+            }
+        }
+        let item = UIBarButtonItem(image: menu.image, menu: menu)
+        item.accessibilityLabel = L10n.Citation.cite
+        return item
     }
 }

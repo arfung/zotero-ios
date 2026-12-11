@@ -94,6 +94,22 @@ extension RItemsTableViewDataSource: ItemsTableViewDataSource {
         return snapshot?[index]
     }
 
+    /// Returns `keys` in the order the list shows them, for citations and bibliographies that follow the user's order.
+    /// Keys that aren't in the list (e.g. hidden by a search) go last.
+    func orderedKeys(_ keys: Set<String>) -> [String] {
+        guard keys.count > 1, let snapshot else { return Array(keys) }
+        var ordered: [String] = []
+        ordered.reserveCapacity(keys.count)
+        for item in snapshot where keys.contains(item.key) {
+            ordered.append(item.key)
+            if ordered.count == keys.count { break }
+        }
+        if ordered.count < keys.count {
+            ordered.append(contentsOf: keys.subtracting(ordered).sorted())
+        }
+        return ordered
+    }
+
     func tapAction(for indexPath: IndexPath) -> ItemsTableViewHandler.TapAction? {
         guard let item = item(at: indexPath.row) else { return nil }
 
@@ -142,7 +158,13 @@ extension RItemsTableViewDataSource: ItemsTableViewDataSource {
 
         // Add citation for valid types
         if !CitationController.invalidItemTypes.contains(item.rawType) {
-            actions.append(contentsOf: [ItemAction(type: .copyCitation), ItemAction(type: .copyBibliography), ItemAction(type: .share)])
+            actions.append(contentsOf: ItemAction.citeMenuKinds.map({ ItemAction(type: $0) }))
+        } else {
+            // Notes are copied in the note format, and exported with the note formats, as on desktop.
+            if item.rawType == ItemTypes.note {
+                actions.append(ItemAction(type: .copyNotes))
+            }
+            actions.append(ItemAction(type: .export))
         }
 
         let attachment = accessory(forKey: item.key)?.attachment

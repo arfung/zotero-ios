@@ -925,9 +925,22 @@ extension PDFDocumentViewController: PDFViewControllerDelegate {
             case .standardEdit:
                 switch action.identifier {
                 case .PSPDFKit.copy:
-                    return action.replacing(title: L10n.copy, handler: { _ in
+                    let copy = action.replacing(title: L10n.copy, handler: { _ in
                         UIPasteboard.general.string = TextConverter.convertTextForCopying(from: glyphs.text)
                     })
+                    guard let parentKey = viewModel.state.parentKey else { return copy }
+                    let copyWithCitation = UIAction(title: L10n.Citation.copyWithCitation) { [weak self] _ in
+                        guard let self else { return }
+                        let pageLabel = viewModel.state.document.pageLabelForPage(at: pageView.pageIndex, substituteWithPlainLabel: true)
+                        coordinatorDelegate?.copyQuotation(
+                            using: self,
+                            text: TextConverter.convertTextForCopying(from: glyphs.text),
+                            pageLabel: pageLabel,
+                            itemId: parentKey,
+                            libraryId: viewModel.state.library.identifier
+                        )
+                    }
+                    return UIMenu(options: .displayInline, children: [copy, copyWithCitation])
 
                 default:
                     return action

@@ -134,9 +134,10 @@ final class CollectionsActionHandler: ViewModelActionHandler, BackgroundDbProces
     private func loadItemKeysForBibliography(collection: Collection, in viewModel: ViewModel<CollectionsActionHandler>) {
         do {
             let items = try dbStorage.perform(request: ReadItemsDbRequest(collectionId: collection.identifier, libraryId: viewModel.state.library.identifier), on: .main)
-            let keys = Set(items.map({ $0.key }))
+            // Oldest first, like desktop, so styles without a bibliography sort number items predictably.
+            let keys = Array(items.sorted(byKeyPath: "dateAdded").map({ $0.key }))
             update(viewModel: viewModel) { state in
-                state.itemKeysForBibliography = .success(keys)
+                state.itemKeysForBibliography = .success((keys, collection.name))
             }
         } catch let error {
             DDLogError("CollectionsActionHandler: can't load bibliography items - \(error)")

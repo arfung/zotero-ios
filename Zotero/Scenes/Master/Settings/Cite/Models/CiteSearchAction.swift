@@ -11,4 +11,5 @@ import Foundation
 enum CiteSearchAction {
     case load
     case search(String)
+    case loadPreview(RemoteStyle)
 }

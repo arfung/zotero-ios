@@ -30,6 +30,9 @@ struct CiteSearchActionHandler: ViewModelActionHandler {
 
         case .search(let term):
             self.filter(with: term, in: viewModel)
+
+        case .loadPreview(let style):
+            loadPreview(of: style, in: viewModel)
         }
     }
 
@@ -56,6 +59,33 @@ struct CiteSearchActionHandler: ViewModelActionHandler {
                            }
                        })
                        .disposed(by: self.disposeBag)
+    }
+
+    private func loadPreview(of style: RemoteStyle, in viewModel: ViewModel<CiteSearchActionHandler>) {
+        guard viewModel.state.previews[style.id] == nil && !viewModel.state.loadingPreviewIds.contains(style.id) else { return }
+        update(viewModel: viewModel) { state in
+            state.loadingPreviewIds.insert(style.id)
+        }
+
+        apiClient.send(request: StylePreviewRequest(style: style))
+            .map({ $0.0.text })
+            .observe(on: MainScheduler.instance)
+            .subscribe(with: viewModel, onSuccess: { viewModel, text in
+                finish(text: text, in: viewModel)
+            }, onFailure: { viewModel, error in
+                DDLogWarn("CiteSearchActionHandler: can't load preview of \(style.name) - \(error)")
+                finish(text: "", in: viewModel)
+            })
+            .disposed(by: disposeBag)
+
+        func finish(text: String, in viewModel: ViewModel<CiteSearchActionHandler>) {
+            update(viewModel: viewModel) { state in
+                state.loadingPreviewIds.remove(style.id)
+                state.previews[style.id] = text
+                state.updatedPreviewId = style.id
+                state.changes = .preview
+            }
+        }
     }
 
     private func filter(with string: String, in viewModel: ViewModel<CiteSearchActionHandler>) {

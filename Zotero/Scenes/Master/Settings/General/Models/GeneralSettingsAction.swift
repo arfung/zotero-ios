@@ -13,5 +13,6 @@ enum GeneralSettingsAction {
     case setShowCollectionItemCounts(Bool)
     case setOpenLinksInExternalBrowser(Bool)
     case setAutoRecognizeFiles(Bool)
+    case setShowItemsInSpotlight(Bool)
     case setAutoEmptyTrashThreshold(Int)
 }

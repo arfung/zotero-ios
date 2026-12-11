@@ -9,7 +9,16 @@
 import UIKit
 
 struct CopyBibliographyState: ViewModelState {
-    let itemIds: Set<String>
+    /// What gets copied: Quick Copy's citation (⇧⌘A) or bibliography (⇧⌘C).
+    enum Kind {
+        case citation
+        case bibliography
+        /// Selected text in quotation marks, followed by the citation of its item at the page it's on.
+        case quotation(text: String, pageLabel: String?)
+    }
+
+    let kind: Kind
+    let itemIds: [String]
     let libraryId: LibraryIdentifier
     let styleId: String
     let localeId: String
@@ -17,9 +26,11 @@ struct CopyBibliographyState: ViewModelState {
 
     var citationSession: CitationController.Session?
     var processingBibliography = false
+    var copied = false
     var error: Error?
 
-    init(itemIds: Set<String>, libraryId: LibraryIdentifier, styleId: String, localeId: String, exportAsHtml: Bool) {
+    init(kind: Kind, itemIds: [String], libraryId: LibraryIdentifier, styleId: String, localeId: String, exportAsHtml: Bool) {
+        self.kind = kind
         self.itemIds = itemIds
         self.libraryId = libraryId
         self.styleId = styleId

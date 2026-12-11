@@ -353,13 +353,24 @@ final class SyncToolbarController {
     private func setToolbar(hidden: Bool, animated: Bool) {
         toolbarBottom.constant = hidden ? -((viewController.splitViewController?.view.safeAreaInsets.bottom ?? viewController.view.safeAreaInsets.bottom) + toolbar.frame.height) : 0
 
+        // Moved below the bottom edge, the toolbar can still lie over the edge of the parent's views, like the handle of the tag filter at the
+        // bottom of the sidebar, so it's hidden from touches while it's not shown. Shown, it's above those views.
+        if !hidden {
+            toolbar.isHidden = false
+            viewController.view.bringSubviewToFront(toolbar)
+        }
+
         if !animated {
             viewController.view.layoutIfNeeded()
+            toolbar.isHidden = hidden
             return
         }
 
         UIView.animate(withDuration: 0.15, delay: 0, options: [.curveEaseOut], animations: { [weak self] in
             self?.viewController.view.layoutIfNeeded()
+        }, completion: { [weak self] _ in
+            guard let self, toolbarIsHidden else { return }
+            toolbar.isHidden = true
         })
     }
 

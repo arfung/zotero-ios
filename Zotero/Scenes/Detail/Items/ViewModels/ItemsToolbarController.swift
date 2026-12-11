@@ -97,7 +97,7 @@ final class ItemsToolbarController {
     private var isCompact: Bool {
         let traitCollection = delegate?.traitCollection ?? viewController.traitCollection
         // Without the tag filter in the sidebar, like in a narrow or low window, the filters are in the toolbar
-        return traitCollection.horizontalSizeClass == .compact || !traitCollection.showsTagFilterInSidebar
+        return traitCollection.showsItemsControlsInToolbar
     }
 
     /// With Liquid Glass in a roomy window, like on an iPad or an unfolded iPhone Duo, the filter and sort buttons are at the leading side of the
@@ -171,7 +171,8 @@ final class ItemsToolbarController {
                 case .addToCollection, .trash, .delete, .removeFromCollection, .restore, .share, .download, .removeDownload, .removeFromRecentlyRead:
                     item.tag = ToolbarItem.empty.tag
 
-                case .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .duplicate, .debugReader, .getStructuredText:
+                case .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .duplicate, .debugReader, .getStructuredText,
+                     .export, .copyNotes, .generateReport:
                     break
                 }
                 switch action.type {
@@ -202,7 +203,8 @@ final class ItemsToolbarController {
                 case .removeFromRecentlyRead:
                     item.accessibilityLabel = L10n.Accessibility.Items.removeFromRecentlyRead
 
-                case .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .duplicate, .debugReader, .getStructuredText:
+                case .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .duplicate, .debugReader, .getStructuredText,
+                     .export, .copyNotes, .generateReport:
                     break
                 }
                 item.rx.tap.subscribe(onNext: { [weak self] _ in

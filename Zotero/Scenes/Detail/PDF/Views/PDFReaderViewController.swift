@@ -110,16 +110,24 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
             guard let self else { return }
 
             if let parentKey = viewModel.state.parentKey {
-                let copyCitationAction = UIAction(title: L10n.Citation.copyCitation, image: .init(systemName: "doc.on.doc")) { [weak self] _ in
+                elements.append(ItemAction.citeMenu { [weak self] kind in
                     guard let self, let coordinatorDelegate else { return }
-                    coordinatorDelegate.showCitation(for: parentKey, libraryId: viewModel.state.library.identifier)
-                }
-                elements.append(copyCitationAction)
-                let copyBibliographyAction = UIAction(title: L10n.Citation.copyBibliography, image: .init(systemName: "doc.on.doc")) { [weak self] _ in
-                    guard let self, let coordinatorDelegate else { return }
-                    coordinatorDelegate.copyBibliography(using: self, for: parentKey, libraryId: viewModel.state.library.identifier)
-                }
-                elements.append(copyBibliographyAction)
+                    let libraryId = viewModel.state.library.identifier
+                    switch kind {
+                    case .copyCitation:
+                        coordinatorDelegate.copyCitation(using: self, for: parentKey, libraryId: libraryId)
+
+                    case .copyBibliography:
+                        coordinatorDelegate.copyBibliography(using: self, for: parentKey, libraryId: libraryId)
+
+                    case .citeWithPage:
+                        let pageLabel = viewModel.state.document.pageLabelForPage(at: PageIndex(viewModel.state.visiblePage), substituteWithPlainLabel: true)
+                        coordinatorDelegate.showCitation(for: parentKey, libraryId: libraryId, pageLabel: pageLabel, attachmentKey: viewModel.state.key)
+
+                    default:
+                        coordinatorDelegate.showCiteExport(using: self, for: parentKey, libraryId: libraryId)
+                    }
+                })
             }
 
             let exportAttributes: UIMenuElement.Attributes = viewModel.state.document.isLocked ? [.disabled] : []

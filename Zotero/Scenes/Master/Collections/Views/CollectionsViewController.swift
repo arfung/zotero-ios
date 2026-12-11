@@ -69,6 +69,12 @@ final class CollectionsViewController: UICollectionViewController {
             viewModel: self.viewModel,
             splitDelegate: self
         )
+        self.collectionViewHandler.exportAction = { [weak self] scope, name in
+            self?.coordinatorDelegate?.showExport(scope: scope, name: name)
+        }
+        self.collectionViewHandler.reportAction = { [weak self] scope, name in
+            self?.coordinatorDelegate?.showReport(scope: scope, name: name)
+        }
         self.collectionViewHandler.update(with: self.viewModel.state.collectionTree, selectedId: self.viewModel.state.selectedCollectionId, animated: false)
 
         self.viewModel.stateObservable
@@ -130,8 +136,8 @@ final class CollectionsViewController: UICollectionViewController {
 
         if let result = state.itemKeysForBibliography {
             switch result {
-            case .success(let keys):
-                self.coordinatorDelegate?.showCiteExport(for: keys, libraryId: state.library.identifier)
+            case .success(let result):
+                self.coordinatorDelegate?.showCiteExport(for: result.keys, libraryId: state.library.identifier, title: result.title)
 
             case .failure:
                 self.coordinatorDelegate?.showCiteExportError()
@@ -263,8 +269,11 @@ extension CollectionsViewController: MainMenuActions {
             guard library.metadataEditable, case .collection = selectedCollection?.identifier else { return false }
             return true
 
-        case #selector(zoteroCreateBibliographyFromCollection(_:)):
+        case #selector(zoteroCreateBibliographyFromCollection(_:)), #selector(zoteroGenerateReportFromCollection(_:)), #selector(zoteroExportCollection(_:)):
             guard case .collection = selectedCollection?.identifier else { return false }
+            return true
+
+        case #selector(zoteroExportLibrary(_:)):
             return true
 
         case #selector(zoteroExpandAllCollections(_:)):
@@ -312,6 +321,21 @@ extension CollectionsViewController: MainMenuActions {
     @objc func zoteroCreateBibliographyFromCollection(_ sender: Any?) {
         guard let selectedCollection else { return }
         viewModel.process(action: .loadItemKeysForBibliography(selectedCollection))
+    }
+
+    @objc func zoteroGenerateReportFromCollection(_ sender: Any?) {
+        guard let selectedCollection, case .collection(let key) = selectedCollection.identifier else { return }
+        coordinatorDelegate?.showReport(scope: .collection(key: key, libraryId: viewModel.state.library.identifier), name: selectedCollection.name)
+    }
+
+    @objc func zoteroExportCollection(_ sender: Any?) {
+        guard let selectedCollection, case .collection(let key) = selectedCollection.identifier else { return }
+        coordinatorDelegate?.showExport(scope: .collection(key: key, libraryId: viewModel.state.library.identifier), name: selectedCollection.name)
+    }
+
+    @objc func zoteroExportLibrary(_ sender: Any?) {
+        let library = viewModel.state.library
+        coordinatorDelegate?.showExport(scope: .library(library.identifier), name: library.name)
     }
 
     @objc func zoteroExpandAllCollections(_ sender: Any?) {

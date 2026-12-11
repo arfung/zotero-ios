@@ -355,7 +355,48 @@ final class ItemsViewController: BaseItemsViewController {
 
         case .share:
             guard !selectedKeys.isEmpty else { return }
-            coordinatorDelegate?.showCiteExport(for: selectedKeys, libraryId: library.identifier)
+            coordinatorDelegate?.showShare(using: self, button: button, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
+            completed = true
+
+        case .createBibliography:
+            guard !selectedKeys.isEmpty else { return }
+            coordinatorDelegate?.showCiteExport(for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
+            completed = true
+
+        case .export:
+            guard !selectedKeys.isEmpty else { return }
+            var presenter: UIViewController = self
+            if let searchController = navigationItem.searchController, searchController.isActive {
+                presenter = searchController
+            }
+            coordinatorDelegate?.showExport(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
+            completed = true
+
+        case .generateReport:
+            guard !selectedKeys.isEmpty else { return }
+            var presenter: UIViewController = self
+            if let searchController = navigationItem.searchController, searchController.isActive {
+                presenter = searchController
+            }
+            coordinatorDelegate?.showReport(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
+            completed = true
+
+        case .copyNotes:
+            guard !selectedKeys.isEmpty else { return }
+            var presenter: UIViewController = self
+            if let searchController = navigationItem.searchController, searchController.isActive {
+                presenter = searchController
+            }
+            coordinatorDelegate?.copyNotes(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
+            completed = true
+
+        case .citeWithPage:
+            guard !selectedKeys.isEmpty else { return }
+            var presenter: UIViewController = self
+            if let searchController = navigationItem.searchController, searchController.isActive {
+                presenter = searchController
+            }
+            coordinatorDelegate?.showCitation(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier, locator: nil, annotationsSource: nil, delegate: nil)
             completed = true
 
         case .copyBibliography:
@@ -364,12 +405,16 @@ final class ItemsViewController: BaseItemsViewController {
             if let searchController = navigationItem.searchController, searchController.isActive {
                 presenter = searchController
             }
-            coordinatorDelegate?.copyBibliography(using: presenter, for: selectedKeys, libraryId: library.identifier, delegate: nil)
+            coordinatorDelegate?.copyBibliography(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier, delegate: nil)
             completed = true
 
         case .copyCitation:
             guard !selectedKeys.isEmpty else { return }
-            coordinatorDelegate?.showCitation(using: nil, for: selectedKeys, libraryId: library.identifier, delegate: nil)
+            var presenter: UIViewController = self
+            if let searchController = navigationItem.searchController, searchController.isActive {
+                presenter = searchController
+            }
+            coordinatorDelegate?.copyCitation(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
             completed = true
 
         case .download:

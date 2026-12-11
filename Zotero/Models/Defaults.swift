@@ -10,6 +10,8 @@ import Foundation
 
 final class Defaults {
     static let shared = Defaults()
+    /// Desktop's default Quick Copy and bibliography style. The old default, `chicago-note-bibliography`, was renamed to this.
+    static let defaultStyleId = "http://www.zotero.org/styles/chicago-shortened-notes-bibliography"
 
     static let jsonEncoder = JSONEncoder()
     static let jsonDecoder = JSONDecoder()
@@ -65,6 +67,10 @@ final class Defaults {
     @UserDefault(key: "ShowSubcollectionItems", defaultValue: false, defaults: .standard, didChangeNotificationName: .showSubcollectionItemsChanged)
     var showSubcollectionItems: Bool
 
+    /// Whether items of the user's libraries can be found in Spotlight search.
+    @UserDefault(key: "ShowItemsInSpotlight", defaultValue: true, defaults: .standard, didChangeNotificationName: .showItemsInSpotlightChanged)
+    var showItemsInSpotlight: Bool
+
     @UserDefault(key: "ShowCollectionItemCounts", defaultValue: true, defaults: .standard)
     var showCollectionItemCounts: Bool
 
@@ -74,7 +80,7 @@ final class Defaults {
     @UserDefault(key: "OpenLinksInExternalBrowser", defaultValue: false, defaults: .standard)
     var openLinksInExternalBrowser: Bool
 
-    @UserDefault(key: "QuickCopyStyleId", defaultValue: "http://www.zotero.org/styles/chicago-note-bibliography", defaults: .standard)
+    @UserDefault(key: "QuickCopyStyleId", defaultValue: Defaults.defaultStyleId, defaults: .standard)
     var quickCopyStyleId: String
 
     // Proper default value is set up in AppDelegate.setupExportDefaults().
@@ -196,20 +202,62 @@ final class Defaults {
 
     // MARK: - Citation / Bibliography Export
 
-    @UserDefault(key: "exportStyleId", defaultValue: "http://www.zotero.org/styles/chicago-note-bibliography", defaults: .standard)
+    @UserDefault(key: "exportStyleId", defaultValue: Defaults.defaultStyleId, defaults: .standard)
     var exportStyleId: String
 
     // Proper default value is set up in AppDelegate.setupExportDefaults().
     @UserDefault(key: "exportLocaleId", defaultValue: "en-US", defaults: .standard)
     var exportLocaleId: String
 
-    #if MAINAPP
-    @CodableUserDefault(key: "ExportOutputMethod", defaultValue: .copy, encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder)
-    var exportOutputMethod: CitationBibliographyExportState.OutputMethod
+    /// Desktop: `export.citePaperJournalArticleURL`. When off, citations of journal, magazine and newspaper articles with pages omit the URL.
+    @UserDefault(key: "CiteIncludePaperArticleURLs", defaultValue: false, defaults: .standard)
+    var citeIncludePaperArticleURLs: Bool
 
+    /// Desktop applies `cite.automaticJournalAbbreviations` only to word-processor documents; its Quick Copy and Create Bibliography
+    /// never abbreviate. Off by default so output matches desktop; on, it supplies abbreviated journal titles to styles that use them.
+    @UserDefault(key: "CiteAutomaticJournalAbbreviations", defaultValue: false, defaults: .standard)
+    var citeAutomaticJournalAbbreviations: Bool
+
+    #if MAINAPP
     @CodableUserDefault(key: "ExportOutputMode", defaultValue: .bibliography, encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder)
     var exportOutputMode: CitationBibliographyExportState.OutputMode
+
+    /// Styles last used in the bibliography sheet, most recent first. Its Style menu offers them before "More Styles…".
+    @UserDefault(key: "RecentExportStyleIds", defaultValue: [], defaults: .standard)
+    var recentExportStyleIds: [String]
+
+    /// Desktop: `export.lastTranslator`. The format last used in the Export sheet for items.
+    @UserDefault(key: "ExportLastTranslatorId", defaultValue: ExportFormat.zoteroRdfId, defaults: .standard)
+    var exportLastTranslatorId: String
+
+    /// Desktop: `export.lastNoteTranslator`. The format last used in the Export sheet for notes alone.
+    @UserDefault(key: "ExportLastNoteTranslatorId", defaultValue: ExportFormat.noteMarkdownId, defaults: .standard)
+    var exportLastNoteTranslatorId: String
+
+    /// Desktop: `export.translatorSettings`. The Export sheet's last options for items, as JSON.
+    @UserDefault(key: "ExportTranslatorSettings", defaultValue: "", defaults: .standard)
+    var exportTranslatorSettings: String
+
+    /// Desktop: `export.noteTranslatorSettings`. The Export sheet's last options for notes alone, as JSON.
+    @UserDefault(key: "ExportNoteTranslatorSettings", defaultValue: "", defaults: .standard)
+    var exportNoteTranslatorSettings: String
+
+    /// Formats last used in the Export sheet, most recent first.
+    @UserDefault(key: "RecentExportTranslatorIds", defaultValue: [], defaults: .standard)
+    var recentExportTranslatorIds: [String]
     #endif
+
+    /// Desktop: `export.quickCopy.setting` in `export=` mode. When set, Copy uses this export format (e.g. BibTeX) instead of a style.
+    @UserDefault(key: "QuickCopyExportTranslatorId", defaultValue: "", defaults: .standard)
+    var quickCopyExportTranslatorId: String
+
+    /// Name of the export format in `quickCopyExportTranslatorId`, for menus, which are built before translators load.
+    @UserDefault(key: "QuickCopyExportTranslatorLabel", defaultValue: "", defaults: .standard)
+    var quickCopyExportTranslatorLabel: String
+
+    /// Desktop: `export.noteQuickCopy.setting`. Format notes are copied in: Markdown + Rich Text, Markdown or HTML.
+    @UserDefault(key: "NoteQuickCopyFormat", defaultValue: "markdownRichText", defaults: .standard)
+    var noteQuickCopyFormat: String
 
     // MARK: - Tag picker
 
@@ -276,15 +324,24 @@ final class Defaults {
         webDavVerified = false
         quickCopyLocaleId = "en-US"
         quickCopyAsHtml = false
-        quickCopyStyleId = "http://www.zotero.org/styles/chicago-note-bibliography"
+        quickCopyStyleId = Defaults.defaultStyleId
+        quickCopyExportTranslatorId = ""
+        quickCopyExportTranslatorLabel = ""
+        noteQuickCopyFormat = "markdownRichText"
         showSubcollectionItems = false
+        showItemsInSpotlight = true
         trashAutoEmptyThreshold = 30
         trashLastAutoEmptyDate = .distantPast
 
         #if MAINAPP
         itemsSortType = .default
-        exportOutputMethod = .copy
         exportOutputMode = .bibliography
+        recentExportStyleIds = []
+        exportLastTranslatorId = ExportFormat.zoteroRdfId
+        exportLastNoteTranslatorId = ExportFormat.noteMarkdownId
+        exportTranslatorSettings = ""
+        exportNoteTranslatorSettings = ""
+        recentExportTranslatorIds = []
         activeLineWidth = 1
         inkColorHex = AnnotationsConfig.defaultActiveColor
         squareColorHex = AnnotationsConfig.defaultActiveColor

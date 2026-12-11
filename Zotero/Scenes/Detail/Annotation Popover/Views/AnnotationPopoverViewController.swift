@@ -63,6 +63,25 @@ final class AnnotationPopoverViewController: UIViewController {
         updatePreferredContentSize()
     }
 
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        updateDoneButton()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            self?.updateDoneButton()
+        }
+    }
+
+    override func willTransition(to newCollection: UITraitCollection, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.willTransition(to: newCollection, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            self?.updateDoneButton()
+        }
+    }
+
     deinit {
         DDLogInfo("AnnotationPopoverViewController: deinitialized")
         coordinatorDelegate?.didFinish()
@@ -74,6 +93,25 @@ final class AnnotationPopoverViewController: UIViewController {
     }
 
     // MARK: - Actions
+
+    /// A popover adapts to a sheet where the window has no room for it, e.g. when the window is made narrow in Stage Manager, and a sheet needs a
+    /// Done button to be closed. A popover doesn't.
+    private func updateDoneButton() {
+        guard let header, let presentationController = navigationController?.presentationController else { return }
+        let showsDoneButton: Bool
+        if presentationController.presentationStyle == .popover {
+            let style = presentationController.adaptivePresentationStyle(for: presentationController.presentingViewController.traitCollection)
+            showsDoneButton = style != .none && style != .popover
+        } else {
+            showsDoneButton = true
+        }
+        guard showsDoneButton != header.layout.showDoneButton, let index = containerStackView.arrangedSubviews.firstIndex(of: header) else { return }
+        let newHeader = createHeader(showsDoneButton: showsDoneButton)
+        header.removeFromSuperview()
+        containerStackView.insertArrangedSubview(newHeader, at: index)
+        self.header = newHeader
+        updatePreferredContentSize()
+    }
 
     private func updatePreferredContentSize() {
         guard var size = containerStackView?.systemLayoutSizeFitting(CGSize(width: AnnotationPopoverLayout.width, height: .greatestFiniteMagnitude)) else { return }
@@ -153,35 +191,11 @@ final class AnnotationPopoverViewController: UIViewController {
     // MARK: - Setups
 
     private func setupViews() {
-        var layout = AnnotationPopoverLayout.annotationLayout
-        // Shown as a sheet, where the window has no room for a popover, it needs a Done button
-        layout.showDoneButton = navigationController?.modalPresentationStyle != .popover
+        let layout = AnnotationPopoverLayout.annotationLayout
 
-        // Setup header
-        let header = AnnotationViewHeader(layout: layout)
-        header.setup(
-            type: viewModel.state.type,
-            authorName: viewModel.state.author,
-            pageLabel: viewModel.state.pageLabel,
-            colorHex: viewModel.state.color,
-            shareMenuProvider: { [weak coordinatorDelegate] button in
-                coordinatorDelegate?.createShareAnnotationMenu(sender: button)
-            },
-            isEditable: viewModel.state.isEditable,
-            showsLock: !viewModel.state.isEditable,
-            accessibilityType: .view
-        )
-        header.menuTap
-              .subscribe(with: self, onNext: { `self`, _ in
-                  self.showSettings()
-              })
-              .disposed(by: disposeBag)
-        if let tap = header.doneTap {
-            tap.subscribe(with: self, onNext: { `self`, _ in
-                self.presentingViewController?.dismiss(animated: true, completion: nil)
-            })
-            .disposed(by: disposeBag)
-        }
+        // Setup header. Shown as a sheet, where the window has no room for a popover, it needs a Done button. It's updated in
+        // `updateDoneButton()` once the presentation is known.
+        let header = createHeader(showsDoneButton: navigationController?.modalPresentationStyle != .popover)
         self.header = header
 
         containerStackView.addArrangedSubview(header)
@@ -307,6 +321,36 @@ final class AnnotationPopoverViewController: UIViewController {
 
             containerStackView.addArrangedSubview(button)
         }
+    }
+
+    private func createHeader(showsDoneButton: Bool) -> AnnotationViewHeader {
+        var layout = AnnotationPopoverLayout.annotationLayout
+        layout.showDoneButton = showsDoneButton
+        let header = AnnotationViewHeader(layout: layout)
+        header.setup(
+            type: viewModel.state.type,
+            authorName: viewModel.state.author,
+            pageLabel: viewModel.state.pageLabel,
+            colorHex: viewModel.state.color,
+            shareMenuProvider: { [weak coordinatorDelegate] button in
+                coordinatorDelegate?.createShareAnnotationMenu(sender: button)
+            },
+            isEditable: viewModel.state.isEditable,
+            showsLock: !viewModel.state.isEditable,
+            accessibilityType: .view
+        )
+        header.menuTap
+              .subscribe(with: self, onNext: { `self`, _ in
+                  self.showSettings()
+              })
+              .disposed(by: disposeBag)
+        if let tap = header.doneTap {
+            tap.subscribe(with: self, onNext: { `self`, _ in
+                self.presentingViewController?.dismiss(animated: true, completion: nil)
+            })
+            .disposed(by: disposeBag)
+        }
+        return header
     }
 }
 

@@ -101,6 +101,10 @@ struct StoreItemDbRequest: DbResponseRequest {
             }
         }
 
+        // A local file which wasn't uploaded yet (e.g. a PDF with rotated or deleted pages) has its own `md5` and `mtime`. When newer remote changes of the item
+        // still report the file which was last synced, the remote file didn't change, so the local values and the pending upload are kept until the upload finishes.
+        let pendingFileFields = self.preferRemoteData ? self.pendingFileFields(of: item) : nil
+
         if self.preferRemoteData {
             DDLogInfo("StoreItemDbRequest: reset item (\(response.key)) internal flags")
             item.deleted = false
@@ -116,7 +120,7 @@ struct StoreItemDbRequest: DbResponseRequest {
             }
         }
 
-        return try StoreItemDbRequest.update(
+        let result = try StoreItemDbRequest.update(
             item: item,
             libraryId: libraryId,
             with: self.response,
@@ -125,6 +129,32 @@ struct StoreItemDbRequest: DbResponseRequest {
             dateParser: self.dateParser,
             database: database
         )
+
+        if let pendingFileFields {
+            DDLogInfo("StoreItemDbRequest: keeping local file of \(response.key) which wasn't uploaded yet")
+            for (key, value) in pendingFileFields {
+                item.fields.filter(.key(key)).first?.value = value
+            }
+            item.attachmentNeedsSync = true
+        }
+
+        return result
+    }
+
+    /// Returns local `md5` and `mtime` of an attachment whose changed file waits for upload, if the response is a newer version of the item which reports the same
+    /// remote file as the last sync.
+    private func pendingFileFields(of item: RItem) -> [String: String]? {
+        guard item.attachmentNeedsSync,
+              self.response.version > item.version,
+              !item.backendMd5.isEmpty,
+              let remoteMd5 = self.response.fields[KeyBaseKeyPair(key: FieldKeys.Item.Attachment.md5, baseKey: nil)],
+              remoteMd5 == item.backendMd5,
+              let md5 = item.fields.filter(.key(FieldKeys.Item.Attachment.md5)).first?.value,
+              let mtime = item.fields.filter(.key(FieldKeys.Item.Attachment.mtime)).first?.value,
+              !md5.isEmpty,
+              md5 != remoteMd5
+        else { return nil }
+        return [FieldKeys.Item.Attachment.md5: md5, FieldKeys.Item.Attachment.mtime: mtime]
     }
 
     static func update(

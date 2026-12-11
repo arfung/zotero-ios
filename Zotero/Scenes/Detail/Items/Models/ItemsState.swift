@@ -99,6 +99,8 @@ struct ItemsState: ViewModelState {
 
     var library: Library
     var libraryToken: NotificationToken?
+    /// Observes the library's items while an advanced search filters the results, so that the search runs again when they change.
+    var advancedSearchToken: NotificationToken?
     var sortType: ItemsSortType
     var searchTerm: String?
     var results: Results<RItem>?

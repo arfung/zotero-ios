@@ -308,6 +308,11 @@ struct AttachmentCreator {
         let webDavEnabled = Defaults.shared.webDavEnabled
 
         if fileStorage.has(file) || (webDavEnabled && fileStorage.has(file.copy(withExt: "zip"))) {
+            // A file changed here (e.g. a PDF with rotated or deleted pages) differs from the last synced one until it's uploaded. It's the newest
+            // version, so it isn't replaced by the remote one.
+            if item.attachmentNeedsSync {
+                return .local
+            }
             if !item.backendMd5.isEmpty, let md5 = cachedMD5(from: file.createUrl(), using: fileStorage.fileManager), item.backendMd5 != md5 {
                 return .localAndChangedRemotely
             } else {

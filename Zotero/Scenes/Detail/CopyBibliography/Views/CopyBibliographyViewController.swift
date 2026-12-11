@@ -29,6 +29,8 @@ class CopyBibliographyViewController: UIViewController {
     private let disposeBag = DisposeBag()
 
     weak var coordinatorDelegate: DetailCopyBibliographyCoordinatorDelegate?
+    /// Called after the result is on the pasteboard and this overlay is gone.
+    var copied: (() -> Void)?
 
     // MARK: - Object Lifecycle
     init(viewModel: ViewModel<CopyBibliographyActionHandler>) {
@@ -83,7 +85,7 @@ class CopyBibliographyViewController: UIViewController {
             stackView.addArrangedSubview(overlayErrorIcon)
 
             let overlayText = UILabel()
-            overlayText.text = L10n.Items.generatingBib
+            overlayText.text = processingMessage
             overlayText.textColor = .white
             overlayText.font = .preferredFont(forTextStyle: .body)
             overlayText.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -113,6 +115,16 @@ class CopyBibliographyViewController: UIViewController {
         }
     }
 
+    private var processingMessage: String {
+        switch viewModel.state.kind {
+        case .citation, .quotation:
+            return L10n.Citation.generatingCitation
+
+        case .bibliography:
+            return L10n.Items.generatingBib
+        }
+    }
+
     // MARK: - Actions
     private func update(state: CopyBibliographyState) {
         if state.processingBibliography {
@@ -123,19 +135,30 @@ class CopyBibliographyViewController: UIViewController {
                     self.coordinatorDelegate?.showMissingStyleError(using: nil)
                 }
             } else {
-                showOverlay(state: .error(L10n.Errors.Items.generatingBib))
+                let message: String
+                switch state.kind {
+                case .citation, .quotation:
+                    message = L10n.Errors.Citation.generateCitation
+
+                case .bibliography:
+                    message = L10n.Errors.Items.generatingBib
+                }
+                showOverlay(state: .error(message))
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1500)) {
                     self.dismiss(animated: true)
                 }
             }
-        } else {
-            dismiss(animated: true)
+        } else if state.copied {
+            let copied = copied
+            dismiss(animated: true) {
+                copied?()
+            }
         }
 
         func showOverlay(state: OverlayState) {
             switch state {
             case .processing:
-                overlayText.text = L10n.Items.generatingBib
+                overlayText.text = processingMessage
                 overlayActivityIndicator.isHidden = false
                 overlayActivityIndicator.startAnimating()
                 overlayErrorIcon.isHidden = true

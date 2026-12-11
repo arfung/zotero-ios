@@ -37,6 +37,12 @@ struct GeneralSettingsView: View {
                 value: viewModel.binding(keyPath: \.autoRecognizeFiles, action: { .setAutoRecognizeFiles($0) })
             )
 
+            SettingsToggleRow(
+                title: L10n.Settings.General.showItemsInSpotlight,
+                subtitle: L10n.Settings.General.showItemsInSpotlightSubtitle,
+                value: viewModel.binding(keyPath: \.showItemsInSpotlight, action: { .setShowItemsInSpotlight($0) })
+            )
+
             Picker(L10n.Settings.General.autoemptyTitle, selection: viewModel.binding(get: \.autoEmptyTrashThreshold, action: { .setAutoEmptyTrashThreshold($0) })) {
                 Text(L10n.Settings.General.afterXDays(1)).tag(1)
                 Text(L10n.Settings.General.afterXDays(7)).tag(7)

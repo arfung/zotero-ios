@@ -25,6 +25,7 @@ final class Controllers {
     let debugLogging: DebugLogging
     let bundledDataStorage: DbStorage
     let translatorsAndStylesController: TranslatorsAndStylesController
+    let styleImporter: StyleImporter
     let annotationPreviewController: AnnotationPreviewController
     let pdfThumbnailController: PDFThumbnailController
     let documentPreviewController: DocumentPreviewController
@@ -99,6 +100,7 @@ final class Controllers {
         self.crashReporter = crashReporter
         self.debugLogging = debugLogging
         self.translatorsAndStylesController = translatorsAndStylesController
+        styleImporter = StyleImporter(apiClient: apiClient, bundledDataStorage: bundledDataStorage, fileStorage: fileStorage)
         annotationPreviewController = AnnotationPreviewController(previewSize: previewSize, fileStorage: fileStorage)
         pdfThumbnailController = PDFThumbnailController(fileStorage: fileStorage)
         documentPreviewController = DocumentPreviewController(fileStorage: fileStorage)
@@ -337,6 +339,8 @@ final class Controllers {
         userControllers?.recognizerController.cancellAllTasks()
         // Cancel all document workers
         userControllers?.documentWorkerController.cancellAllWorks()
+        // Remove the user's items from Spotlight
+        userControllers?.spotlightIndexer.removeAll()
         // Clear user controllers
         let dbStorage = userControllers?.dbStorage
         userControllers = nil
@@ -370,11 +374,13 @@ final class UserControllers {
     let webSocketController: APIWebSocketController
     let fileCleanupController: AttachmentFileCleanupController
     let citationController: CitationController
+    let exportController: ExportController
     let dragDropController: DragDropController
     let webDavController: WebDavController
     let customUrlController: CustomURLController
     let fullSyncDebugger: FullSyncDebugger
     let lastReadWatcher: LastReadWatcher
+    let spotlightIndexer: SpotlightIndexer
     private let isFirstLaunch: Bool
     private let lastBuildNumber: Int?
     private unowned let translatorsAndStylesController: TranslatorsAndStylesController
@@ -473,11 +479,13 @@ final class UserControllers {
         self.fileCleanupController = fileCleanupController
         citationController = CitationController(fileStorage: controllers.fileStorage, dbStorage: dbStorage, bundledDataStorage: controllers.bundledDataStorage)
         dragDropController = DragDropController(citationController: citationController)
+        exportController = ExportController(dbStorage: dbStorage, translatorsController: controllers.translatorsAndStylesController)
         translatorsAndStylesController = controllers.translatorsAndStylesController
         fullSyncDebugger = FullSyncDebugger(syncScheduler: syncScheduler, debugLogging: controllers.debugLogging, sessionController: controllers.sessionController)
         idleTimerController = controllers.idleTimerController
         customUrlController = CustomURLController(dbStorage: dbStorage, fileStorage: controllers.fileStorage)
         lastReadWatcher = LastReadWatcher(dbStorage: dbStorage)
+        spotlightIndexer = SpotlightIndexer(dbStorage: dbStorage, schemaController: controllers.schemaController, userId: userId)
         lastBuildNumber = controllers.lastBuildNumber
         disposeBag = DisposeBag()
     }
@@ -486,6 +494,8 @@ final class UserControllers {
     fileprivate func enableSync(apiKey: String) {
         itemLocaleController.loadLocale()
         autoEmptyController.autoEmptyIfNeeded()
+        // Items changed while offline or before Spotlight indexing existed are indexed without waiting for a sync.
+        spotlightIndexer.update()
 
         // Reset Defaults.shared.didPerformFullSyncFix if needed
         DDLogInfo("Controllers: performFullSyncGuard: \(Defaults.shared.performFullSyncGuard); currentPerformFullSyncGuard: \(Defaults.currentPerformFullSyncGuard)")
@@ -518,6 +528,7 @@ final class UserControllers {
 
                 case .finished:
                     idleTimerController.stopCustomIdleTimer()
+                    spotlightIndexer.update()
 
                 case .aborted(let error):
                     idleTimerController.stopCustomIdleTimer()

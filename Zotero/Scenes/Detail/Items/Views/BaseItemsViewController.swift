@@ -374,13 +374,13 @@ class BaseItemsViewController: UIViewController {
         updateSearchBarPlacement()
     }
 
-    /// On a narrow phone screen the search field would take a row of its own above the items, so it's shown as a button until it's used. With
-    /// Liquid Glass that button sits in the bottom toolbar, within reach of the thumb, as in the system's apps.
+    /// On a narrow or low phone screen the search field would take a row of its own above the items, so it's shown as a button until it's used.
+    /// With Liquid Glass that button sits in the bottom toolbar with the filter and sort buttons, within reach of the thumb, as in the system's apps.
     private func updateSearchBarPlacement() {
         guard #available(iOS 26, *) else { return }
-        let isCompact = traitCollection.horizontalSizeClass == .compact
-        let placement: UINavigationItem.SearchBarPlacement = isCompact ? .integratedButton : .automatic
-        navigationItem.searchBarPlacementAllowsToolbarIntegration = isCompact
+        let inToolbar = traitCollection.showsItemsControlsInToolbar
+        let placement: UINavigationItem.SearchBarPlacement = inToolbar ? .integratedButton : .automatic
+        navigationItem.searchBarPlacementAllowsToolbarIntegration = inToolbar
         guard navigationItem.preferredSearchBarPlacement != placement else { return }
         navigationItem.preferredSearchBarPlacement = placement
     }
@@ -467,7 +467,9 @@ extension BaseItemsViewController: MainMenuActions {
     private static let itemActions: [Selector: ItemAction.Kind] = [
         #selector(Actions.zoteroCopyCitation(_:)): .copyCitation,
         #selector(Actions.zoteroCopyBibliography(_:)): .copyBibliography,
-        #selector(Actions.zoteroCreateBibliographyFromItems(_:)): .share,
+        #selector(Actions.zoteroCreateBibliographyFromItems(_:)): .createBibliography,
+        #selector(Actions.zoteroGenerateReportFromItems(_:)): .generateReport,
+        #selector(Actions.zoteroExportItems(_:)): .export,
         #selector(Actions.zoteroAddToCollection(_:)): .addToCollection,
         #selector(Actions.zoteroRemoveFromCollection(_:)): .removeFromCollection,
         #selector(Actions.zoteroRemoveFromRecentlyRead(_:)): .removeFromRecentlyRead,
@@ -487,8 +489,9 @@ extension BaseItemsViewController: MainMenuActions {
             return Set(contextMenuActions(at: row).map({ $0.type }))
         }
         var actions = Set(toolbarController?.editingActions.map({ $0.type }) ?? [])
+        // The toolbar's Share creates a bibliography, so the other citation commands apply too
         if actions.contains(.share) {
-            actions.formUnion([.copyCitation, .copyBibliography])
+            actions.formUnion(ItemAction.citeMenuKinds)
         }
         return actions
     }
@@ -499,6 +502,11 @@ extension BaseItemsViewController: MainMenuActions {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        // ⇧⌘C copies notes in the note format, as on desktop
+        if action == #selector(zoteroCopyBibliography(_:)) {
+            let actions = availableItemActions
+            return actions.contains(.copyBibliography) || actions.contains(.copyNotes)
+        }
         if let kind = Self.itemActions[action] {
             return availableItemActions.contains(kind)
         }
@@ -527,6 +535,14 @@ extension BaseItemsViewController: MainMenuActions {
     override func validate(_ command: UICommand) {
         super.validate(command)
         switch command.action {
+        case #selector(zoteroCopyBibliography(_:)):
+            let actions = availableItemActions
+            if !actions.contains(.copyBibliography) && actions.contains(.copyNotes) {
+                command.title = L10n.Export.copyNote
+            } else {
+                command.title = ItemAction(type: .copyBibliography).title
+            }
+
         case #selector(zoteroMoveToTrash(_:)):
             command.title = collection.identifier.isTrash ? L10n.Menu.Edit.deletePermanently : L10n.moveToTrash
 
@@ -560,8 +576,17 @@ extension BaseItemsViewController: MainMenuActions {
     }
 
     @objc func zoteroCopyCitation(_ sender: Any?) { performItemAction(for: #selector(zoteroCopyCitation(_:))) }
-    @objc func zoteroCopyBibliography(_ sender: Any?) { performItemAction(for: #selector(zoteroCopyBibliography(_:))) }
+    @objc func zoteroCopyBibliography(_ sender: Any?) {
+        let actions = availableItemActions
+        if !actions.contains(.copyBibliography) && actions.contains(.copyNotes) {
+            perform(itemAction: .copyNotes)
+            return
+        }
+        performItemAction(for: #selector(zoteroCopyBibliography(_:)))
+    }
+    @objc func zoteroExportItems(_ sender: Any?) { performItemAction(for: #selector(zoteroExportItems(_:))) }
     @objc func zoteroCreateBibliographyFromItems(_ sender: Any?) { performItemAction(for: #selector(zoteroCreateBibliographyFromItems(_:))) }
+    @objc func zoteroGenerateReportFromItems(_ sender: Any?) { performItemAction(for: #selector(zoteroGenerateReportFromItems(_:))) }
     @objc func zoteroAddToCollection(_ sender: Any?) { performItemAction(for: #selector(zoteroAddToCollection(_:))) }
     @objc func zoteroRemoveFromCollection(_ sender: Any?) { performItemAction(for: #selector(zoteroRemoveFromCollection(_:))) }
     @objc func zoteroRemoveFromRecentlyRead(_ sender: Any?) { performItemAction(for: #selector(zoteroRemoveFromRecentlyRead(_:))) }

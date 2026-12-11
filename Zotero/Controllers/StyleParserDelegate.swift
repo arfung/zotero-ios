@@ -114,7 +114,11 @@ final class StyleParserDelegate: NSObject, XMLParserDelegate {
             DDLogError("Style \"\(self.identifier ?? "unknown id")\"; \"\(self.filename ?? self.href?.lastPathComponent ?? "unknown filename")\" doesn't support citation")
             return
         }
-        guard let identifier = self.identifier, let title = self.title, let updated = self.updated, let href = self.href else { return }
+        // Styles from the repository always have a self link and an update date; a style someone wrote themselves may not, so
+        // its identifier stands in for the link and the time it's read for the date, as in desktop's `Zotero.Styles.install`.
+        guard let identifier = self.identifier, !identifier.isEmpty, let title = self.title, !title.isEmpty,
+              let href = self.href ?? URL(string: identifier) ?? URL(string: identifier.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "") else { return }
+        let updated = self.updated ?? Date()
         self.style = Style(identifier: identifier, dependencyId: self.dependencyHref, title: title, updated: updated, href: href, filename: (self.filename ?? href.lastPathComponent),
                            supportsBibliography: self.supportsBibliography, isNoteStyle: self.isNoteStyle, defaultLocale: self.defaultLocale)
     }

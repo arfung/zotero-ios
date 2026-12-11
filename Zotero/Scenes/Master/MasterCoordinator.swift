@@ -24,8 +24,10 @@ protocol MasterLibrariesCoordinatorDelegate: AnyObject {
 
 protocol MasterCollectionsCoordinatorDelegate: MainCoordinatorDelegate {
     func showEditView(for data: CollectionStateEditingData, library: Library)
-    func showCiteExport(for itemIds: Set<String>, libraryId: LibraryIdentifier)
+    func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier, title: String?)
     func showCiteExportError()
+    func showExport(scope: ExportController.Scope, name: String)
+    func showReport(scope: ReportGenerator.Scope, name: String)
     func showSearch(for state: CollectionsState, in controller: UIViewController, selectAction: @escaping (Collection) -> Void)
     func showDefaultCollection()
 }
@@ -57,6 +59,7 @@ final class MasterCoordinator: NSObject, Coordinator {
         let librariesController = createLibrariesViewController(dbStorage: userControllers.dbStorage, syncScheduler: userControllers.syncScheduler)
         userControllers.identifierLookupController.webViewProvider = librariesController
         userControllers.citationController.webViewProvider = librariesController
+        userControllers.exportController.webViewProvider = librariesController
         userControllers.recognizerController.webViewProvider = librariesController
         userControllers.documentWorkerController.webViewProvider = librariesController
         let collectionsController = createCollectionsViewController(
@@ -269,16 +272,19 @@ extension MasterCoordinator: MasterCollectionsCoordinatorDelegate {
         mainCoordinatorDelegate.showItems(for: collection, in: libraryId)
     }
 
-    func showCiteExport(for itemIds: Set<String>, libraryId: LibraryIdentifier) {
+    func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier, title: String?) {
         guard let navigationController else { return }
-        let exportNavigationController = NavigationViewController()
-        let containerController = ContainerViewController(rootViewController: exportNavigationController)
-        let coordinator = CitationBibliographyExportCoordinator(itemIds: itemIds, libraryId: libraryId, navigationController: exportNavigationController, controllers: controllers)
-        coordinator.parentCoordinator = self
-        childCoordinators.append(coordinator)
-        coordinator.start(animated: false)
+        CitationBibliographyExportCoordinator.present(from: navigationController, itemIds: itemIds, libraryId: libraryId, title: title, controllers: controllers, parent: self)
+    }
 
-        navigationController.present(containerController, animated: true, completion: nil)
+    func showExport(scope: ExportController.Scope, name: String) {
+        guard let navigationController else { return }
+        ExportCoordinator.present(from: navigationController, scope: scope, name: name, controllers: controllers, parent: self)
+    }
+
+    func showReport(scope: ReportGenerator.Scope, name: String) {
+        guard let navigationController else { return }
+        ReportViewController.present(from: navigationController, scope: scope, name: name, controllers: controllers)
     }
 
     func showCiteExportError() {

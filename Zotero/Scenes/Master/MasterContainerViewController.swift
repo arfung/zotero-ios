@@ -387,12 +387,15 @@ final class MasterContainerViewController: UINavigationController {
         return super.separateSecondaryViewController(for: splitViewController)
     }
 
-    /// A toolbar is added to the view after the bottom container. Even when hidden, it lies over the bottom edge and takes touches meant for the handle
-    /// of a collapsed bottom sheet, so the container is kept above it.
+    /// The navigation controller's own toolbar can be added to the view after the bottom container. Even when hidden, it lies over the bottom edge
+    /// and takes touches meant for the handle of a collapsed bottom sheet, so the container is kept above it. The sync toolbar, which is also added
+    /// to this view, stays above the container: it's only shown to report sync progress and errors, and is hidden from touches otherwise.
     private func keepBottomContainerAboveToolbar() {
         guard let bottomContainer,
+              let toolbar,
               let containerIndex = view.subviews.firstIndex(of: bottomContainer),
-              let toolbar = view.subviews[(containerIndex + 1)...].last(where: { $0 is UIToolbar })
+              let toolbarIndex = view.subviews.firstIndex(of: toolbar),
+              toolbarIndex > containerIndex
         else { return }
         view.insertSubview(bottomContainer, aboveSubview: toolbar)
     }
@@ -474,5 +477,11 @@ extension UITraitCollection {
     /// width in landscape too, but they are too low for it.
     var showsTagFilterInSidebar: Bool {
         return horizontalSizeClass == .regular && verticalSizeClass == .regular
+    }
+
+    /// Whether the items' filter, sort and search buttons are in the bottom toolbar: in a narrow window, or one too low for the tag filter in
+    /// the sidebar, like a phone in landscape. Otherwise they're in the navigation bar.
+    var showsItemsControlsInToolbar: Bool {
+        return horizontalSizeClass == .compact || !showsTagFilterInSidebar
     }
 }

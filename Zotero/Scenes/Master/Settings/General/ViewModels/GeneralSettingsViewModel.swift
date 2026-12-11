@@ -34,6 +34,11 @@ struct GeneralSettingsActionHandler: ViewModelActionHandler {
                 state.autoRecognizeFiles = value
             }
 
+        case .setShowItemsInSpotlight(let value):
+            update(viewModel: viewModel) { state in
+                state.showItemsInSpotlight = value
+            }
+
         case .setAutoEmptyTrashThreshold(let value):
             update(viewModel: viewModel) { state in
                 state.autoEmptyTrashThreshold = value

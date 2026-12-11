@@ -20,6 +20,8 @@ protocol SettingsCoordinatorDelegate: AnyObject {
     func showSupport()
     func showCitationSettings()
     func showCitationStyleManagement(viewModel: ViewModel<CiteActionHandler>)
+    func showStyleFilePicker(viewModel: ViewModel<CiteActionHandler>)
+    func confirmRestoreDefaultStyles(viewModel: ViewModel<CiteActionHandler>)
     func showExportSettings()
     func showStorageSettings()
     func showDebugging()
@@ -39,7 +41,7 @@ protocol CitationStyleSearchSettingsCoordinatorDelegate: AnyObject {
 }
 
 protocol ExportSettingsCoordinatorDelegate: AnyObject {
-    func showStylePicker(picked: @escaping (Style) -> Void)
+    func showStylePicker(picked: @escaping (Style) -> Void, pickedExportFormat: @escaping (ExportFormat) -> Void)
     func showLocalePicker(picked: @escaping (ExportLocale) -> Void)
 }
 
@@ -72,6 +74,8 @@ final class SettingsCoordinator: NSObject, Coordinator {
     private var searchController: UISearchController?
     private var transitionDelegate: EmptyTransitioningDelegate?
     private var safariDidFinish: (() -> Void)?
+    /// Settings ▸ Cite, reloaded after a style is added from a file.
+    private weak var styleFilePickerViewModel: ViewModel<CiteActionHandler>?
 
     init(navigationController: NavigationViewController, controllers: Controllers, initialScreen: InitialScreen? = nil) {
         self.navigationController = navigationController
@@ -129,7 +133,14 @@ final class SettingsCoordinator: NSObject, Coordinator {
             language = Locale.current.localizedString(forLanguageCode: localeId) ?? localeId
         }
 
-        let state = ExportState(style: (style?.title ?? L10n.unknown), language: language, languagePickerEnabled: (style?.defaultLocale.isEmpty ?? true), copyAsHtml: Defaults.shared.quickCopyAsHtml)
+        let state = ExportState(
+            style: (style?.title ?? L10n.unknown),
+            language: language,
+            languagePickerEnabled: (style?.defaultLocale.isEmpty ?? true),
+            copyAsHtml: Defaults.shared.quickCopyAsHtml,
+            exportFormatLabel: QuickCopyFormat.exportFormatLabel,
+            noteFormat: QuickCopyFormat.note
+        )
         let handler = ExportActionHandler()
         let viewModel = ViewModel(initialState: state, handler: handler)
         var view = ExportSettingsView()
@@ -279,6 +290,29 @@ extension SettingsCoordinator: SettingsCoordinatorDelegate {
         self.navigationController?.pushViewController(controller, animated: true)
     }
 
+    func showStyleFilePicker(viewModel: ViewModel<CiteActionHandler>) {
+        styleFilePickerViewModel = viewModel
+        let controller = UIDocumentPickerViewController(forOpeningContentTypes: [StyleImporter.contentType], asCopy: true)
+        controller.allowsMultipleSelection = false
+        controller.delegate = self
+        navigationController?.present(controller, animated: true)
+    }
+
+    func confirmRestoreDefaultStyles(viewModel: ViewModel<CiteActionHandler>) {
+        let controller = UIAlertController(title: L10n.Settings.Cite.restoreDefaults, message: L10n.Settings.Cite.restoreDefaultsMessage, preferredStyle: .alert)
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
+        controller.addAction(UIAlertAction(title: L10n.restore, style: .destructive, handler: { [weak self, weak viewModel] _ in
+            self?.controllers.translatorsAndStylesController.resetStylesToBundle { [weak self, weak viewModel] error in
+                viewModel?.process(action: .load)
+                guard error != nil else { return }
+                let alert = UIAlertController(title: L10n.error, message: L10n.Settings.Cite.restoreDefaultsFailed, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: L10n.ok, style: .cancel))
+                self?.navigationController?.present(alert, animated: true)
+            }
+        }))
+        navigationController?.present(controller, animated: true)
+    }
+
     func showExportSettings() {
         let controller = self.createExportController()
         self.navigationController?.pushViewController(controller, animated: true)
@@ -388,6 +422,15 @@ extension SettingsCoordinator: SettingsCoordinatorDelegate {
     }
 }
 
+extension SettingsCoordinator: UIDocumentPickerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first, let presenter = navigationController else { return }
+        controllers.styleImporter.importStyle(from: url, confirm: false, presenter: presenter) { [weak self] _ in
+            self?.styleFilePickerViewModel?.process(action: .load)
+        }
+    }
+}
+
 extension SettingsCoordinator: SFSafariViewControllerDelegate {
     func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
         self.safariDidFinish?()
@@ -409,12 +452,19 @@ extension SettingsCoordinator: CitationStyleSearchSettingsCoordinatorDelegate {
 }
 
 extension SettingsCoordinator: ExportSettingsCoordinatorDelegate {
-    func showStylePicker(picked: @escaping (Style) -> Void) {
-        let handler = StylePickerActionHandler(dbStorage: self.controllers.bundledDataStorage)
-        let state = StylePickerState(selected: Defaults.shared.quickCopyStyleId)
+    func showStylePicker(picked: @escaping (Style) -> Void, pickedExportFormat: @escaping (ExportFormat) -> Void) {
+        let handler = StylePickerActionHandler(
+            dbStorage: self.controllers.bundledDataStorage,
+            exportController: controllers.userControllers?.exportController,
+            citationController: controllers.userControllers?.citationController,
+            preview: .init(itemKey: nil, libraryId: nil, localeId: Defaults.shared.quickCopyLocaleId)
+        )
+        let exportFormatId = QuickCopyFormat.exportFormatLabel != nil ? Defaults.shared.quickCopyExportTranslatorId : nil
+        let state = StylePickerState(selected: exportFormatId == nil ? Defaults.shared.quickCopyStyleId : "", selectedExportFormatId: exportFormatId)
         let viewModel = ViewModel(initialState: state, handler: handler)
 
-        let view = StylePickerView(picked: picked)
+        var view = StylePickerView(picked: picked)
+        view.pickedExportFormat = pickedExportFormat
         let controller = UIHostingController(rootView: view.environmentObject(viewModel))
         controller.preferredContentSize = SettingsCoordinator.defaultSize
         self.navigationController?.pushViewController(controller, animated: true)

@@ -19,6 +19,8 @@ protocol AppDelegateCoordinatorDelegate: AnyObject {
     func didRotate(to size: CGSize)
     @discardableResult
     func showScreen(for urlContext: UIOpenURLContext, animated: Bool) -> Bool
+    @discardableResult
+    func showScreen(for url: URL, sourceApp: String, animated: Bool) -> Bool
     func showMainScreen(with data: RestoredStateData, session: UISceneSession) -> Bool
 }
 
@@ -112,6 +114,7 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
         guard let window else { return }
         let viewController: UIViewController
         var urlContext: UIOpenURLContext?
+        var spotlightURL: URL?
         var data: RestoredStateData?
         if !isLoggedIn {
             let loginHandler = LoginActionHandler(apiClient: controllers.apiClient, sessionController: controllers.sessionController)
@@ -125,6 +128,7 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
             controllers.userControllers?.syncScheduler.syncController.set(coordinator: nil)
         } else {
             (urlContext, data) = preprocess(connectionOptions: options, session: session)
+            spotlightURL = options.userActivities.lazy.compactMap({ $0.spotlightItemURL }).first
             let controller = MainViewController(controllers: controllers)
             viewController = controller
 
@@ -135,7 +139,7 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
 
         DDLogInfo("AppCoordinator: show main screen logged \(isLoggedIn ? "in" : "out"); animated=\(animated)")
         show(viewController: viewController, in: window, animated: animated) {
-            process(urlContext: urlContext, data: data)
+            process(urlContext: urlContext, spotlightURL: spotlightURL, data: data)
         }
 
         func show(viewController: UIViewController?, in window: UIWindow, animated: Bool = false, completion: @escaping () -> Void) {
@@ -157,7 +161,9 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
                 userActivity = .mainActivity()
                 data = .myLibrary()
             } else {
-                userActivity = connectionOptions.userActivities.first ?? session.stateRestorationActivity
+                // An item opened from Spotlight is shown over the restored state, as a URL is.
+                let activity = connectionOptions.userActivities.first(where: { $0.spotlightItemURL == nil })
+                userActivity = activity ?? session.stateRestorationActivity
                 data = userActivity?.restoredStateData
             }
             if let data {
@@ -169,9 +175,12 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
             return (urlContext, data)
         }
 
-        func process(urlContext: UIOpenURLContext?, data: RestoredStateData?) {
+        func process(urlContext: UIOpenURLContext?, spotlightURL: URL?, data: RestoredStateData?) {
             if let urlContext, showScreen(for: urlContext, animated: false) {
                  return
+            }
+            if let spotlightURL, showScreen(for: spotlightURL, sourceApp: "Spotlight", animated: false) {
+                return
             }
 
             if let data {
@@ -293,6 +302,21 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
         }
     }
 
+    /// Adds the citation style in a CSL file opened in Zotero from Files, Mail or Safari, after asking.
+    private func importStyle(from url: URL) {
+        // Give a launch or a restored screen time to appear, so the question is shown on top of it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, let presenter = viewController else { return }
+            DDLogInfo("AppCoordinator: add style from \(url.lastPathComponent)")
+            controllers.styleImporter.importStyle(from: url, confirm: true, presenter: presenter)
+            // The style was read already. iOS puts files opened in Zotero in Documents/Inbox, which is left empty.
+            let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("Inbox", isDirectory: true)
+            if let inbox, url.standardizedFileURL.path.hasPrefix(inbox.standardizedFileURL.path) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
     func didRotate(to size: CGSize) {
         guard let debugWindow else { return }
         let xPos = debugWindow.frame.minX == AppCoordinator.debugButtonOffset ? debugWindow.frame.minX : size.width - AppCoordinator.debugButtonSize.width - AppCoordinator.debugButtonOffset
@@ -301,13 +325,22 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
 
     @discardableResult
     func showScreen(for urlContext: UIOpenURLContext, animated: Bool) -> Bool {
-        let sourceApp = urlContext.options.sourceApplication ?? "unknown"
-        DDLogInfo("AppCoordinator: show screen for \(urlContext.url.absoluteString) from \(sourceApp)")
+        return showScreen(for: urlContext.url, sourceApp: urlContext.options.sourceApplication ?? "unknown", animated: animated)
+    }
+
+    @discardableResult
+    func showScreen(for url: URL, sourceApp: String, animated: Bool) -> Bool {
+        DDLogInfo("AppCoordinator: show screen for \(url.absoluteString) from \(sourceApp)")
         guard let window, let mainController = window.rootViewController as? MainViewController else {
             DDLogWarn("AppCoordinator: show screen aborted - invalid root view controller")
             return false
         }
-        guard let urlController = controllers.userControllers?.customUrlController, let kind = urlController.process(url: urlContext.url) else { return false }
+        if StyleImporter.isStyleFile(url) {
+            importStyle(from: url)
+            // Adding a style shows no screen, so on launch the restored state is still shown.
+            return false
+        }
+        guard let urlController = controllers.userControllers?.customUrlController, let kind = urlController.process(url: url) else { return false }
 
         switch kind {
         case .itemDetail(let key, let libraryId, let preselectedChildKey):

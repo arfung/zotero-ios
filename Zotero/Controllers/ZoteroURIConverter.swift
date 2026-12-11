@@ -25,4 +25,15 @@ final class ZoteroURIConverter {
             return nil
         }
     }
+
+    /// The URI desktop Zotero gives an item, e.g. in the citations of notes.
+    func uri(for key: String, libraryId: LibraryIdentifier) -> String {
+        switch libraryId {
+        case .custom:
+            return "http://zotero.org/users/\(Defaults.shared.userId)/items/\(key)"
+
+        case .group(let groupId):
+            return "http://zotero.org/groups/\(groupId)/items/\(key)"
+        }
+    }
 }

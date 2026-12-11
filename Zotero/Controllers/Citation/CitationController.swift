@@ -16,11 +16,13 @@ private struct StyleData {
     let filename: String
     let defaultLocaleId: String?
     let supportsBibliography: Bool
+    let isNoteStyle: Bool
 
     init(style: RStyle) {
         filename = style.dependency?.filename ?? style.filename
         defaultLocaleId = style.defaultLocale.isEmpty ? nil : style.defaultLocale
         supportsBibliography = style.supportsBibliography
+        isNoteStyle = style.isNoteStyle
     }
 }
 
@@ -36,9 +38,52 @@ class CitationController: NSObject {
         let styleLocaleId: String
         let localeXML: String
         let supportsBibliography: Bool
+        /// Note styles cite in footnotes, so a citation copied with a quotation is put in parentheses.
+        let isNoteStyle: Bool
         /// Options passed to citeproc-js, matching desktop's `Zotero.Style.getCiteProc`.
         let engineOptions: String
         var itemsCSL: String
+    }
+
+    /// One source of a citation, with what desktop's citation dialog sets for it.
+    struct CitedItem: Hashable {
+        let key: String
+        var label: String
+        var locator: String
+        var prefix: String
+        var suffix: String
+        var omitAuthor: Bool
+
+        init(key: String, label: String = CitedItem.locatorLabels[0], locator: String = "", prefix: String = "", suffix: String = "", omitAuthor: Bool = false) {
+            self.key = key
+            self.label = label
+            self.locator = locator
+            self.prefix = prefix
+            self.suffix = suffix
+            self.omitAuthor = omitAuthor
+        }
+
+        /// CSL locator labels, as desktop offers them.
+        static let locatorLabels: [String] = [
+            "page", "book", "chapter", "column", "figure", "folio", "issue", "line", "note", "opus", "paragraph", "part", "section", "sub verbo", "verse", "volume"
+        ]
+
+        /// The citation item citeproc-js takes.
+        var cslCitationItem: [String: Any] {
+            var data: [String: Any] = ["id": CitationController.cslId(for: key), "suppress-author": omitAuthor]
+            let locator = locator.trimmingCharacters(in: .whitespaces)
+            if !locator.isEmpty {
+                data["locator"] = locator
+                data["label"] = label
+            }
+            if !prefix.isEmpty {
+                data["prefix"] = prefix
+            }
+            if !suffix.isEmpty {
+                data["suffix"] = suffix
+            }
+            return data
+        }
     }
 
     enum Format {
@@ -131,20 +176,22 @@ class CitationController: NSObject {
             return .error(Error.webViewNotProvided)
         }
         let citationWebViewHandler = CitationWebViewHandler(webView: webView)
+        var isNoteStyle = false
         return loadStyleData(controller: self, for: styleId)
             .subscribe(on: backgroundScheduler)
             .observe(on: backgroundScheduler)
             .flatMap { [weak self] styleData -> Single<(String, String, String, Bool)> in
                 guard let self else { return .error(Error.deinitialized) }
                 let styleLocaleId = styleData.defaultLocaleId ?? localeId
+                isNoteStyle = styleData.isNoteStyle
                 return loadEncodedXmls(controller: self, styleFilename: styleData.filename, localeId: styleLocaleId).flatMap { .just(($0.0, styleLocaleId, $0.1, styleData.supportsBibliography)) }
             }
             .flatMap { styleXML, styleLocaleId, localeXML, supportsBibliography -> Single<(String, String, String, Bool, String, String)> in
-                return loadBundledFiles().flatMap { .just((styleXML, styleLocaleId, localeXML, supportsBibliography, $0, $1)) }
+                return Self.loadBundledFiles().flatMap { .just((styleXML, styleLocaleId, localeXML, supportsBibliography, $0, $1)) }
             }
             .flatMap { [weak self] styleXML, styleLocaleId, localeXML, supportsBibliography, schema, dateFormats -> Single<(String, String, String, Bool, String, String, String)> in
                 guard let self else { return .error(Error.deinitialized) }
-                return loadItemJsons(controller: self, for: itemIds, libraryId: libraryId)
+                return Self.loadItemJsons(controller: self, for: itemIds, libraryId: libraryId)
                     .flatMap { .just((styleXML, styleLocaleId, localeXML, supportsBibliography, schema, dateFormats, $0)) }
             }
             .flatMap { styleXML, styleLocaleId, localeXML, supportsBibliography, schema, dateFormats, itemJsons -> Single<(String, String, String, Bool, String)> in
@@ -159,6 +206,7 @@ class CitationController: NSObject {
                     styleLocaleId: styleLocaleId,
                     localeXML: localeXML,
                     supportsBibliography: supportsBibliography,
+                    isNoteStyle: isNoteStyle,
                     engineOptions: WebViewEncoder.encodeAsJSONForJavascript(["automaticJournalAbbreviations": Defaults.shared.citeAutomaticJournalAbbreviations]),
                     itemsCSL: itemCSL
                 )
@@ -210,129 +258,223 @@ class CitationController: NSObject {
                 return Disposables.create()
             }
         }
+    }
 
-        func loadBundledFiles() -> Single<(String, String)> {
-            return .create { subscriber in
-                guard let schemaPath = Bundle.main.path(forResource: "citation/utilities/resource/schema/global/schema", ofType: "json"),
-                      let schemaData = try? Data(contentsOf: URL(fileURLWithPath: schemaPath))
-                else {
-                    subscriber(.failure(Error.cantFindFile))
-                    return Disposables.create()
-                }
-                guard let dateFormatsPath = Bundle.main.path(forResource: "citation/utilities/resource/dateFormats", ofType: "json"),
-                      let dateFormatsData = try? Data(contentsOf: URL(fileURLWithPath: dateFormatsPath))
-                else {
-                    subscriber(.failure(Error.cantFindFile))
-                    return Disposables.create()
-                }
-
-                let encodedSchema = WebViewEncoder.encodeForJavascript(schemaData)
-                let encodedFormats = WebViewEncoder.encodeForJavascript(dateFormatsData)
-                subscriber(.success((encodedSchema, encodedFormats)))
+    private static func loadBundledFiles() -> Single<(String, String)> {
+        return .create { subscriber in
+            guard let schemaPath = Bundle.main.path(forResource: "citation/utilities/resource/schema/global/schema", ofType: "json"),
+                  let schemaData = try? Data(contentsOf: URL(fileURLWithPath: schemaPath))
+            else {
+                subscriber(.failure(Error.cantFindFile))
                 return Disposables.create()
             }
+            guard let dateFormatsPath = Bundle.main.path(forResource: "citation/utilities/resource/dateFormats", ofType: "json"),
+                  let dateFormatsData = try? Data(contentsOf: URL(fileURLWithPath: dateFormatsPath))
+            else {
+                subscriber(.failure(Error.cantFindFile))
+                return Disposables.create()
+            }
+
+            let encodedSchema = WebViewEncoder.encodeForJavascript(schemaData)
+            let encodedFormats = WebViewEncoder.encodeForJavascript(dateFormatsData)
+            subscriber(.success((encodedSchema, encodedFormats)))
+            return Disposables.create()
+        }
+    }
+
+    private static func loadItemJsons(controller: CitationController, for keys: [String], libraryId: LibraryIdentifier) -> Single<String> {
+        return .create { [weak controller] subscriber in
+            guard let controller else { return Disposables.create() }
+            do {
+                let items = try controller.dbStorage.perform(request: ReadItemsWithKeysDbRequest(keys: Set(keys), libraryId: libraryId), on: controller.backgroundQueue)
+                    .filter(.item(notTypeIn: CitationController.invalidItemTypes))
+
+                if items.isEmpty {
+                    subscriber(.failure(Error.invalidItemTypes))
+                    return Disposables.create()
+                }
+
+                // Keep the requested order: citeproc numbers unsorted bibliographies in the order items are registered.
+                let positions = Dictionary(keys.enumerated().map({ ($0.element, $0.offset) }), uniquingKeysWith: { first, _ in first })
+                let includePaperArticleURLs = Defaults.shared.citeIncludePaperArticleURLs
+                let data = items
+                    .sorted(by: { (positions[$0.key] ?? Int.max) < (positions[$1.key] ?? Int.max) })
+                    .map({ data(for: $0, includePaperArticleURLs: includePaperArticleURLs) })
+
+                items.first?.realm?.invalidate()
+
+                subscriber(.success(WebViewEncoder.encodeAsJSONForJavascript(data)))
+            } catch let error {
+                DDLogError("CitationController: can't read items - \(error)")
+                subscriber(.failure(error))
+            }
+
+            return Disposables.create()
         }
 
-        func loadItemJsons(controller: CitationController, for keys: [String], libraryId: LibraryIdentifier) -> Single<String> {
-            return .create { [weak controller] subscriber in
-                guard let controller else { return Disposables.create() }
-                do {
-                    let items = try controller.dbStorage.perform(request: ReadItemsWithKeysDbRequest(keys: Set(keys), libraryId: libraryId), on: controller.backgroundQueue)
-                        .filter(.item(notTypeIn: CitationController.invalidItemTypes))
+        func data(for item: RItem, includePaperArticleURLs: Bool) -> [String: Any] {
+            var data: [String: Any] = [:]
 
-                    if items.isEmpty {
-                        subscriber(.failure(Error.invalidItemTypes))
-                        return Disposables.create()
-                    }
-
-                    // Keep the requested order: citeproc numbers unsorted bibliographies in the order items are registered.
-                    let positions = Dictionary(keys.enumerated().map({ ($0.element, $0.offset) }), uniquingKeysWith: { first, _ in first })
-                    let includePaperArticleURLs = Defaults.shared.citeIncludePaperArticleURLs
-                    let data = items
-                        .sorted(by: { (positions[$0.key] ?? Int.max) < (positions[$1.key] ?? Int.max) })
-                        .map({ data(for: $0, includePaperArticleURLs: includePaperArticleURLs) })
-
-                    items.first?.realm?.invalidate()
-
-                    subscriber(.success(WebViewEncoder.encodeAsJSONForJavascript(data)))
-                } catch let error {
-                    DDLogError("CitationController: can't read items - \(error)")
-                    subscriber(.failure(error))
-                }
-
-                return Disposables.create()
+            // Add all fields
+            for field in item.fields {
+                data[field.key] = field.value
             }
 
-            func data(for item: RItem, includePaperArticleURLs: Bool) -> [String: Any] {
-                var data: [String: Any] = [:]
-
-                // Add all fields
-                for field in item.fields {
-                    data[field.key] = field.value
-                }
-
-                // Like desktop (`Zotero.Cite.System.retrieveItem`), leave out the URL and access date of printed articles that have pages,
-                // unless the user asked for them in Cite settings.
-                if !includePaperArticleURLs,
-                   CitationController.paperArticleTypes.contains(item.rawType),
-                   let pages = data[FieldKeys.Item.pages] as? String, !pages.isEmpty {
-                    data[FieldKeys.Item.url] = nil
-                    data[FieldKeys.Item.accessDate] = nil
-                }
-
-                // Add creators
-                var creators: [[String: Any]] = []
-                for rCreator in item.creators.sorted(byKeyPath: "orderId") {
-                    var creator: [String: Any] = ["creatorType": rCreator.rawType]
-                    if !rCreator.name.isEmpty {
-                        creator["name"] = rCreator.name
-                    } else {
-                        creator["firstName"] = rCreator.firstName
-                        creator["lastName"] = rCreator.lastName
-                    }
-                    creators.append(creator)
-                }
-                data["creators"] = creators
-
-                // Add relations
-                var relations: [[String: Any]] = []
-                for rRelation in item.relations {
-                    guard !rRelation.urlString.isEmpty else { continue }
-
-                    let urls = rRelation.urlString.components(separatedBy: ";").filter({ !$0.isEmpty })
-                    var relation: [String: Any] = [:]
-
-                    if urls.count == 1, let url = urls.first {
-                        relation[rRelation.type] = url
-                    } else {
-                        relation[rRelation.type] = urls
-                    }
-                    relations.append(relation)
-                }
-                data["relations"] = relations
-
-                // Add remaining data
-                data["key"] = item.key
-                data["itemType"] = item.rawType
-                data["version"] = item.version
-                if let key = item.parent?.key {
-                    data["parentItem"] = key
-                }
-                data["dateAdded"] = Formatter.iso8601.string(from: item.dateAdded)
-                data["dateModified"] = Formatter.iso8601.string(from: item.dateModified)
-                data["uri"] = "https://www.zotero.org/\(item.key)"
-                data["inPublications"] = item.inPublications
-                data["collections"] = [] as [Any]
-                data["tags"] = [] as [Any]
-
-                return data
+            // Like desktop (`Zotero.Cite.System.retrieveItem`), leave out the URL and access date of printed articles that have pages,
+            // unless the user asked for them in Cite settings.
+            if !includePaperArticleURLs,
+               CitationController.paperArticleTypes.contains(item.rawType),
+               let pages = data[FieldKeys.Item.pages] as? String, !pages.isEmpty {
+                data[FieldKeys.Item.url] = nil
+                data[FieldKeys.Item.accessDate] = nil
             }
+
+            // Add creators
+            var creators: [[String: Any]] = []
+            for rCreator in item.creators.sorted(byKeyPath: "orderId") {
+                var creator: [String: Any] = ["creatorType": rCreator.rawType]
+                if !rCreator.name.isEmpty {
+                    creator["name"] = rCreator.name
+                } else {
+                    creator["firstName"] = rCreator.firstName
+                    creator["lastName"] = rCreator.lastName
+                }
+                creators.append(creator)
+            }
+            data["creators"] = creators
+
+            // Add relations
+            var relations: [[String: Any]] = []
+            for rRelation in item.relations {
+                guard !rRelation.urlString.isEmpty else { continue }
+
+                let urls = rRelation.urlString.components(separatedBy: ";").filter({ !$0.isEmpty })
+                var relation: [String: Any] = [:]
+
+                if urls.count == 1, let url = urls.first {
+                    relation[rRelation.type] = url
+                } else {
+                    relation[rRelation.type] = urls
+                }
+                relations.append(relation)
+            }
+            data["relations"] = relations
+
+            // Add remaining data
+            data["key"] = item.key
+            data["itemType"] = item.rawType
+            data["version"] = item.version
+            if let key = item.parent?.key {
+                data["parentItem"] = key
+            }
+            data["dateAdded"] = Formatter.iso8601.string(from: item.dateAdded)
+            data["dateModified"] = Formatter.iso8601.string(from: item.dateModified)
+            data["uri"] = "https://www.zotero.org/\(item.key)"
+            data["inPublications"] = item.inPublications
+            data["collections"] = [] as [Any]
+            data["tags"] = [] as [Any]
+
+            return data
         }
     }
 
     /// Cleans up after citeproc-js is finished. Should be called when all requests are called.
     func endSession(_ session: Session) {
         citationWebViewHandlerBySession.removeValue(forKey: session)?.removeFromSuperviewAsynchronously()
+    }
+
+    /// Changes the items of a session, keeping its style and web view, e.g. when a source is added to a citation.
+    /// - returns: Single with the new session, which replaces the given one.
+    func updateSession(_ session: Session, itemIds: [String]) -> Single<Session> {
+        guard let citationWebViewHandler = citationWebViewHandlerBySession[session] else { return .error(Error.invalidSession) }
+        return Self.loadBundledFiles()
+            .subscribe(on: backgroundScheduler)
+            .observe(on: backgroundScheduler)
+            .flatMap { [weak self] schema, dateFormats -> Single<String> in
+                guard let self else { return .error(Error.deinitialized) }
+                return Self.loadItemJsons(controller: self, for: itemIds, libraryId: session.libraryId)
+                    .flatMap { citationWebViewHandler.getItemsCSL(from: $0, schema: schema, dateFormats: dateFormats) }
+            }
+            .observe(on: MainScheduler.instance)
+            .map { [weak self] itemsCSL -> Session in
+                let newSession = Session(
+                    itemIds: itemIds,
+                    libraryId: session.libraryId,
+                    styleXML: session.styleXML,
+                    styleLocaleId: session.styleLocaleId,
+                    localeXML: session.localeXML,
+                    supportsBibliography: session.supportsBibliography,
+                    isNoteStyle: session.isNoteStyle,
+                    engineOptions: session.engineOptions,
+                    itemsCSL: itemsCSL
+                )
+                if let self, let handler = citationWebViewHandlerBySession.removeValue(forKey: session) {
+                    citationWebViewHandlerBySession[newSession] = handler
+                }
+                return newSession
+            }
+    }
+
+    /// CSL JSON of the session's items by item key, as notes store it with their citations.
+    func cslItems(for session: Session) -> [String: [String: Any]] {
+        var encoded = session.itemsCSL
+        if encoded.hasPrefix("'") && encoded.hasSuffix("'") && encoded.count >= 2 {
+            encoded = String(encoded.dropFirst().dropLast())
+        }
+        guard let data = Data(base64Encoded: encoded, options: .ignoreUnknownCharacters),
+              let items = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]]
+        else { return [:] }
+        var result: [String: [String: Any]] = [:]
+        for item in items {
+            guard let id = item["id"] as? String, let key = id.split(separator: "/").last else { continue }
+            result[String(key)] = item
+        }
+        return result
+    }
+
+    /// Id under which citeproc-js knows an item.
+    static func cslId(for key: String) -> String {
+        return "https://www.zotero.org/\(key)"
+    }
+
+    /// Generates a citation of the given sources, each with its own locator, prefix and suffix.
+    /// - parameter keepSorted: Whether the style may sort the sources, as desktop's "Keep Sources Sorted" does. Otherwise they keep the given order.
+    func citation(for session: Session, items: [CitedItem], keepSorted: Bool, format: Format, showInWebView: Bool) -> Single<String> {
+        guard let citationWebViewHandler = citationWebViewHandlerBySession[session] else { return .error(Error.invalidSession) }
+        let citation: [String: Any] = [
+            "citationItems": items.map({ $0.cslCitationItem }),
+            "properties": ["unsorted": !keepSorted]
+        ]
+        return citationWebViewHandler.getCitation(
+            itemsCSL: session.itemsCSL,
+            itemsData: WebViewEncoder.encodeAsJSONForJavascript(citation),
+            styleXML: session.styleXML,
+            localeId: session.styleLocaleId,
+            localeXML: session.localeXML,
+            engineOptions: session.engineOptions,
+            format: format.rawValue,
+            showInWebView: showInWebView
+        )
+        .flatMap({ .just(format.formatted(result: $0)) })
+    }
+
+    /// A quotation followed by its citation, as "Copy with Citation" puts it on the pasteboard. Note styles cite in footnotes, which
+    /// plain text can't have, so their citation goes in parentheses instead, without its closing period.
+    static func quotation(text: String, citation: String, isNoteStyle: Bool, format: Format) -> String {
+        var citation = citation.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isNoteStyle {
+            // Drops the note's closing period, which may come before a closing quote or closing tags, e.g. `“Title.”`
+            citation = citation.replacingOccurrences(of: #"\.((?:[”’"']|</[a-z]+>)*)$"#, with: "$1", options: .regularExpression)
+            citation = "(\(citation))"
+        }
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch format {
+        case .html:
+            return "“\(text.htmlEscaped)” \(citation)"
+
+        case .rtf, .text:
+            return "“\(text)” \(citation)"
+        }
     }
 
     /// Generates citation preview for given citation session, in given format. Has to be called after session has started.
@@ -363,7 +505,7 @@ class CitationController: NSObject {
         func itemsData(for itemIds: [String], label: String?, locator: String?, omitAuthor: Bool) -> String {
             var itemsData: [[String: Any]] = []
             for key in itemIds {
-                var data: [String: Any] = ["id": "https://www.zotero.org/\(key)", "suppress-author": omitAuthor]
+                var data: [String: Any] = ["id": Self.cslId(for: key), "suppress-author": omitAuthor]
                 if let value = label {
                     data["label"] = value
                 }

@@ -387,7 +387,7 @@ final class ItemsViewController: BaseItemsViewController {
             if let searchController = navigationItem.searchController, searchController.isActive {
                 presenter = searchController
             }
-            coordinatorDelegate?.showCitation(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier, delegate: nil)
+            coordinatorDelegate?.showCitation(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier, locator: nil, annotationsSource: nil, delegate: nil)
             completed = true
 
         case .copyBibliography:

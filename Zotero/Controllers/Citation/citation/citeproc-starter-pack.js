@@ -27,9 +27,9 @@ function getCiteproc(itemsCSL, styleXML, localeXML, lang, format, options = {}) 
 	return { citeproc, styleMeta };
 }
 
-function getCitation(citationItems, itemsCSL, styleXML, localeXML, lang, format, options) { //eslint-disable-line no-unused-vars
+function getCitation(citationItems, itemsCSL, styleXML, localeXML, lang, format, options, properties) { //eslint-disable-line no-unused-vars
 	const { citeproc } = getCiteproc(itemsCSL, styleXML, localeXML, lang, format, options);
-    const citation = { citationItems, properties: {} };
+    const citation = { citationItems, properties: properties || {} };
 	return citeproc.previewCitationCluster(citation, [], [], format);
 }
 

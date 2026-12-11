@@ -556,7 +556,7 @@ extension ItemDetailViewController: MainMenuActions {
                 delegate.copyBibliography(using: self, for: [key], libraryId: libraryId, delegate: nil)
 
             case .citeWithPage:
-                delegate.showCitation(using: self, for: [key], libraryId: libraryId, delegate: nil)
+                delegate.showCitation(using: self, for: [key], libraryId: libraryId, locator: nil, annotationsSource: nil, delegate: nil)
 
             case .export:
                 delegate.showExport(using: self, for: [key], libraryId: libraryId)

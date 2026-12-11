@@ -79,6 +79,11 @@ struct CopyBibliographyActionHandler: ViewModelActionHandler {
 
                 case .bibliography:
                     return citationController.bibliography(for: session, format: format)
+
+                case .quotation(let text, let pageLabel):
+                    let items = session.itemIds.map({ CitationController.CitedItem(key: $0, locator: pageLabel ?? "") })
+                    return citationController.citation(for: session, items: items, keepSorted: true, format: format, showInWebView: false)
+                        .map({ CitationController.quotation(text: text, citation: $0, isNoteStyle: session.isNoteStyle, format: format) })
                 }
             }
         }

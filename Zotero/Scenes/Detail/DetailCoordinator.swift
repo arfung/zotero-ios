@@ -53,7 +53,14 @@ protocol DetailItemsCoordinatorDelegate: AnyObject {
     func show(doi: String)
     func showDeletionQuestion(count: Int, confirmAction: @escaping () -> Void, cancelAction: @escaping () -> Void)
     func showRemoveFromCollectionQuestion(count: Int, cancelAction: @escaping () -> Void, confirmAction: @escaping () -> Void)
-    func showCitation(using presenter: UIViewController?, for itemIds: [String], libraryId: LibraryIdentifier, delegate: DetailCitationCoordinatorDelegate?)
+    func showCitation(
+        using presenter: UIViewController?,
+        for itemIds: [String],
+        libraryId: LibraryIdentifier,
+        locator: String?,
+        annotationsSource: CitationComposerState.AnnotationsSource?,
+        delegate: DetailCitationCoordinatorDelegate?
+    )
     func copyBibliography(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier, delegate: DetailCopyBibliographyCoordinatorDelegate?)
     func copyCitation(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier)
     func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier)
@@ -688,26 +695,70 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         navigationController.present(controller, animated: true, completion: nil)
     }
 
-    func showCitation(using presenter: UIViewController?, for itemIds: [String], libraryId: LibraryIdentifier, delegate: DetailCitationCoordinatorDelegate?) {
-        guard let resolvedPresenter = presenter ?? navigationController else { return }
-        guard let citationController = controllers.userControllers?.citationController else { return }
+    /// Opens the citation composer with the given items, to copy their citation.
+    /// - parameter locator: Page to cite each item at, e.g. the page a reader shows.
+    /// - parameter annotationsSource: The document whose annotations the composer can quote, when it's opened from a reader.
+    func showCitation(
+        using presenter: UIViewController?,
+        for itemIds: [String],
+        libraryId: LibraryIdentifier,
+        locator: String?,
+        annotationsSource: CitationComposerState.AnnotationsSource?,
+        delegate: DetailCitationCoordinatorDelegate?
+    ) {
+        DDLogInfo("DetailCoordinator: show citation composer for \(itemIds)")
+        let sources = itemIds.map({ CitationController.CitedItem(key: $0, locator: locator ?? "") })
+        guard let controller = citationComposer(sources: sources, libraryId: libraryId, mode: .copy, suggestedKeys: itemIds, annotationsSource: annotationsSource) else { return }
+        controller.coordinatorDelegate = delegate ?? self
+        presentCitationComposer(controller, using: presenter)
+    }
 
-        DDLogInfo("DetailCoordinator: show citation popup for \(itemIds)")
+    /// Opens the citation composer for the note editor, which inserts the citation it gives, or replaces the one being edited.
+    func showCitationComposer(
+        using presenter: UIViewController,
+        sources: [CitationController.CitedItem],
+        libraryId: LibraryIdentifier,
+        suggestedKeys: [String],
+        inserted: @escaping (CitationComposerState.Insertion) -> Void,
+        cancelled: @escaping () -> Void
+    ) {
+        DDLogInfo("DetailCoordinator: show citation composer for a note")
+        guard let controller = citationComposer(sources: sources, libraryId: libraryId, mode: .insert, suggestedKeys: suggestedKeys, annotationsSource: nil) else {
+            cancelled()
+            return
+        }
+        controller.coordinatorDelegate = self
+        controller.inserted = inserted
+        controller.cancelled = cancelled
+        presentCitationComposer(controller, using: presenter)
+    }
 
-        let state = SingleCitationState(
-            itemIds: itemIds,
+    private func citationComposer(
+        sources: [CitationController.CitedItem],
+        libraryId: LibraryIdentifier,
+        mode: CitationComposerState.Mode,
+        suggestedKeys: [String],
+        annotationsSource: CitationComposerState.AnnotationsSource?
+    ) -> CitationComposerViewController? {
+        guard let citationController = controllers.userControllers?.citationController, let dbStorage = controllers.userControllers?.dbStorage else { return nil }
+        let state = CitationComposerState(
+            sources: sources,
             libraryId: libraryId,
             styleId: Defaults.shared.quickCopyStyleId,
             localeId: Defaults.shared.quickCopyLocaleId,
-            exportAsHtml: Defaults.shared.quickCopyAsHtml
+            exportAsHtml: Defaults.shared.quickCopyAsHtml,
+            mode: mode,
+            suggestedKeys: suggestedKeys,
+            annotationsSource: annotationsSource
         )
-        let handler = SingleCitationActionHandler(citationController: citationController)
-        let viewModel = ViewModel(initialState: state, handler: handler)
+        let handler = CitationComposerActionHandler(citationController: citationController, dbStorage: dbStorage)
+        return CitationComposerViewController(viewModel: ViewModel(initialState: state, handler: handler))
+    }
 
-        let controller = SingleCitationViewController(viewModel: viewModel)
-        controller.coordinatorDelegate = delegate ?? self
+    private func presentCitationComposer(_ controller: CitationComposerViewController, using presenter: UIViewController?) {
+        guard let resolvedPresenter = presenter ?? navigationController else { return }
         let navigationController = UINavigationController(rootViewController: controller)
-        // A form sheet sized to the content in a regular width (the controller sets its preferred size), a half-height sheet in a compact one
+        // A form sheet in a regular width, a sheet which can grow to full height in a compact one
         navigationController.modalPresentationStyle = .formSheet
         if (resolvedPresenter.view.window ?? resolvedPresenter.view).traitCollection.horizontalSizeClass == .compact, let sheet = navigationController.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
@@ -744,8 +795,24 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         quickCopy(.citation, using: presenter, for: itemIds, libraryId: libraryId, delegate: delegate) { [weak self, weak presenter, weak delegate] in
             guard let presenter, let window = presenter.view.window else { return }
             CopyConfirmationBanner.show(in: window, message: L10n.Citation.citationCopied, actionTitle: L10n.Citation.addPage) { [weak self, weak presenter, weak delegate] in
-                self?.showCitation(using: presenter, for: itemIds, libraryId: libraryId, delegate: delegate)
+                self?.showCitation(using: presenter, for: itemIds, libraryId: libraryId, locator: nil, annotationsSource: nil, delegate: delegate)
             }
+        }
+    }
+
+    /// Copies text selected in a reader in quotation marks, followed by the Quick Copy citation of its item at the page it's on.
+    func copyQuotation(
+        using presenter: UIViewController,
+        text: String,
+        pageLabel: String?,
+        for itemId: String,
+        libraryId: LibraryIdentifier,
+        delegate: DetailCopyBibliographyCoordinatorDelegate?
+    ) {
+        DDLogInfo("DetailCoordinator: copy quotation for \(itemId)")
+        quickCopy(.quotation(text: text, pageLabel: pageLabel), using: presenter, for: [itemId], libraryId: libraryId, delegate: delegate) { [weak presenter] in
+            guard let window = presenter?.view.window else { return }
+            CopyConfirmationBanner.show(in: window, message: L10n.Citation.quotationCopied)
         }
     }
 

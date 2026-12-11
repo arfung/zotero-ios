@@ -145,6 +145,14 @@ extension String {
         return str
     }
 
+    /// Text which can be put into HTML as it is.
+    var htmlEscaped: String {
+        return replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
     var replacingAppName: String {
         return self.replacingOccurrences(of: "{ -app-name }", with: "Zotero")
     }

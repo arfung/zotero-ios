@@ -148,6 +148,15 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
                     self?.deselectText()
                 }
                 var menuActions = [highlightAction, underlineAction]
+                if viewModel.state.parentKey != nil {
+                    menuActions.append(UIAction(title: L10n.Citation.copyWithCitation) { [weak self] _ in
+                        guard let self, let annotation = viewModel.state.selectedTextParams?["annotation"] as? [String: Any],
+                              let text = annotation["text"] as? String, !text.isEmpty
+                        else { return }
+                        let pageLabel = (annotation["pageLabel"] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+                        parentDelegate?.copyQuotation(text: text, pageLabel: pageLabel)
+                    })
+                }
                 if parentDelegate?.isReadAloudAvailable == true {
                     menuActions.append(UIAction(title: L10n.Speech.speak) { [weak self] _ in
                         guard let self else { return }

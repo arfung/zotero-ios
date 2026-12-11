@@ -117,7 +117,7 @@ class CopyBibliographyViewController: UIViewController {
 
     private var processingMessage: String {
         switch viewModel.state.kind {
-        case .citation:
+        case .citation, .quotation:
             return L10n.Citation.generatingCitation
 
         case .bibliography:
@@ -135,7 +135,15 @@ class CopyBibliographyViewController: UIViewController {
                     self.coordinatorDelegate?.showMissingStyleError(using: nil)
                 }
             } else {
-                showOverlay(state: .error(state.kind == .citation ? L10n.Errors.Citation.generateCitation : L10n.Errors.Items.generatingBib))
+                let message: String
+                switch state.kind {
+                case .citation, .quotation:
+                    message = L10n.Errors.Citation.generateCitation
+
+                case .bibliography:
+                    message = L10n.Errors.Items.generatingBib
+                }
+                showOverlay(state: .error(message))
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1500)) {
                     self.dismiss(animated: true)
                 }

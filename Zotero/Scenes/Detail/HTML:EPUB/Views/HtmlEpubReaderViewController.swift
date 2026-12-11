@@ -32,6 +32,8 @@ protocol HtmlEpubReaderContainerDelegate: AnyObject {
     /// Starts reading aloud at the text selection the action was invoked on, given as the source position the reader
     /// reported for it. Nil when there is no selection, in which case reading starts where the reader is.
     func startReadAloudFromSelection(sourcePosition: ReaderSourcePosition?)
+    /// Copies selected text as a quotation followed by the citation of the document's item at `pageLabel`.
+    func copyQuotation(text: String, pageLabel: String?)
 }
 
 /// Carried over from the reader which opened standalone reading mode, so that reading mode continues where that reader
@@ -196,7 +198,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                         coordinatorDelegate.copyBibliography(using: self, for: parentKey, libraryId: libraryId)
 
                     case .citeWithPage:
-                        coordinatorDelegate.showCitation(for: parentKey, libraryId: libraryId)
+                        coordinatorDelegate.showCitation(for: parentKey, libraryId: libraryId, pageLabel: viewModel.state.currentPage?.label, attachmentKey: viewModel.state.key)
 
                     default:
                         coordinatorDelegate.showCiteExport(using: self, for: parentKey, libraryId: libraryId)
@@ -1196,6 +1198,11 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
 
     func show(url: URL) {
         coordinatorDelegate?.show(url: url)
+    }
+
+    func copyQuotation(text: String, pageLabel: String?) {
+        guard let parentKey = viewModel.state.parentKey else { return }
+        coordinatorDelegate?.copyQuotation(using: self, text: text, pageLabel: pageLabel, itemId: parentKey, libraryId: viewModel.state.library.identifier)
     }
 
     func startReadAloudFromSelection(sourcePosition: ReaderSourcePosition?) {

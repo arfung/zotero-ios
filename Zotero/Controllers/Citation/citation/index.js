@@ -16,7 +16,9 @@ async function getCit(encodedItemsCsl, encodedItemsData, encodedStyleXml, locale
     const itemsData = JSON.parse(decodeBase64(encodedItemsData));
     const itemsCsl = JSON.parse(decodeBase64(encodedItemsCsl));
     const options = await engineOptions(encodedOptions, styleXml);
-    const citation = getCitation(itemsData, itemsCsl, styleXml, localeXml, localeId, format, options);
+    // Either the citation items alone, or a whole citation with its properties (e.g. `unsorted`)
+    const cluster = Array.isArray(itemsData) ? { citationItems: itemsData, properties: {} } : itemsData;
+    const citation = getCitation(cluster.citationItems, itemsCsl, styleXml, localeXml, localeId, format, options, cluster.properties);
     if (setToBody) {
         document.body.innerHTML = citation;
         window.webkit.messageHandlers.heightHandler.postMessage(document.body.scrollHeight);

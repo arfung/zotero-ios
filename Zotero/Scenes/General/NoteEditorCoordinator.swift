@@ -18,6 +18,13 @@ protocol NoteEditorCoordinatorDelegate: AnyObject {
     func showPdf(withPreview preview: AnnotationPreview)
     func showPdf(withCitation citation: CitationMetadata)
     func showItemDetail(withCitation citation: CitationMetadata)
+    func showCitationComposer(
+        sources: [CitationController.CitedItem],
+        libraryId: LibraryIdentifier,
+        suggestedKeys: [String],
+        inserted: @escaping (CitationComposerState.Insertion) -> Void,
+        cancelled: @escaping () -> Void
+    )
 }
 
 final class NoteEditorCoordinator: NSObject, Coordinator {
@@ -134,6 +141,27 @@ extension NoteEditorCoordinator: NoteEditorCoordinatorDelegate {
         guard let coordinator = (parentCoordinator as? DetailCoordinator) else { return }
         coordinator.showItemDetail(for: .preview(key: citation.parentKey), libraryId: citation.libraryId, scrolledToKey: nil, animated: false)
         navigationController?.dismiss(animated: true)
+    }
+
+    func showCitationComposer(
+        sources: [CitationController.CitedItem],
+        libraryId: LibraryIdentifier,
+        suggestedKeys: [String],
+        inserted: @escaping (CitationComposerState.Insertion) -> Void,
+        cancelled: @escaping () -> Void
+    ) {
+        guard let detailCoordinator = parentCoordinator as? DetailCoordinator, let navigationController else {
+            cancelled()
+            return
+        }
+        detailCoordinator.showCitationComposer(
+            using: navigationController,
+            sources: sources,
+            libraryId: libraryId,
+            suggestedKeys: suggestedKeys,
+            inserted: inserted,
+            cancelled: cancelled
+        )
     }
 
     private func showPdf(key: String, libraryId: LibraryIdentifier, page: Int, rects: [CGRect]?) {

@@ -18,11 +18,24 @@ import RxSwift
 private final class AnnotatingPDFView: PDFView {
     var highlightSelection: (() -> Void)?
     var underlineSelection: (() -> Void)?
+    /// Copies the selection as a quotation with its citation. Nil when the document has no parent item to cite.
+    var copySelectionWithCitation: (() -> Void)?
     var canAnnotate: Bool = true
 
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
-        guard canAnnotate, currentSelection?.string?.isEmpty == false else { return }
+        guard currentSelection?.string?.isEmpty == false else { return }
+        if let copySelectionWithCitation {
+            let copy = UIAction(title: L10n.Citation.copyWithCitation, image: UIImage(systemName: "quote.opening")) { _ in copySelectionWithCitation() }
+            // Right after Copy, so that it shows in the edit menu's first row rather than only in its overflow
+            builder.replaceChildren(ofMenu: .standardEdit) { children in
+                var children = children
+                let copyIndex = children.firstIndex(where: { ($0 as? UICommand)?.action == #selector(UIResponderStandardEditActions.copy(_:)) })
+                children.insert(copy, at: copyIndex.map({ $0 + 1 }) ?? children.count)
+                return children
+            }
+        }
+        guard canAnnotate else { return }
         let highlight = UIAction(title: L10n.Pdf.highlight) { [weak self] _ in self?.highlightSelection?() }
         let underline = UIAction(title: L10n.Pdf.underline) { [weak self] _ in self?.underlineSelection?() }
         builder.insertSibling(UIMenu(title: "", options: .displayInline, children: [highlight, underline]), beforeMenu: .standardEdit)
@@ -153,6 +166,9 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         pdfView.delegate = self
         pdfView.highlightSelection = { [weak self] in self?.annotateSelection(type: .highlight) }
         pdfView.underlineSelection = { [weak self] in self?.annotateSelection(type: .underline) }
+        if viewModel.state.parentKey != nil {
+            pdfView.copySelectionWithCitation = { [weak self] in self?.copySelectionWithCitation() }
+        }
         view.addSubview(pdfView)
         NSLayoutConstraint.activate([
             pdfView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -896,6 +912,13 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     }
 
     // MARK: - Text markup
+
+    private func copySelectionWithCitation() {
+        guard let document, let selection = pdfView.currentSelection, let text = selection.string, !text.isEmpty else { return }
+        let pageIndex = selection.pages.first.map({ document.index(for: $0) })
+        let pageLabel = pageIndex.flatMap({ $0 < pageLabels.count ? pageLabels[$0] : "\($0 + 1)" })
+        parentDelegate?.copyQuotation(text: text, pageLabel: pageLabel)
+    }
 
     private func annotateSelection(type: AnnotationType) {
         guard let selection = pdfView.currentSelection else { return }

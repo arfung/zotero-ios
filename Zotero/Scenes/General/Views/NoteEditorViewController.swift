@@ -258,6 +258,10 @@ final class NoteEditorViewController: UIViewController {
             guard let citation = data["citation"] as? [String: Any], let metadata = parseCitation(from: citation) else { return }
             coordinatorDelegate?.showItemDetail(withCitation: metadata)
 
+        case "openCitationPopup":
+            guard let nodeId = data["nodeID"] else { return }
+            openCitationComposer(nodeId: nodeId, citation: data["citation"] as? [String: Any])
+
         default:
             DDLogWarn("NoteEditorViewController JS: unknown action \(action); \(data)")
         }
@@ -275,6 +279,97 @@ final class NoteEditorViewController: UIViewController {
             else { return nil }
             return CitationMetadata(attachmentKey: attachment.key, parentKey: key, libraryId: libraryId, locator: locator)
         }
+    }
+
+    /// Answers the editor's Insert Citation and Edit Citation with the citation composer, then sets the citation of the node,
+    /// in the format desktop Zotero uses, or removes a new node when the composer is cancelled.
+    private func openCitationComposer(nodeId: Any, citation: [String: Any]?) {
+        let libraryId = viewModel.state.library.identifier
+        let rawItems = (citation?["citationItems"] as? [[String: Any]]) ?? []
+        var sources: [CitationController.CitedItem] = []
+        for rawItem in rawItems {
+            guard
+                let uri = (rawItem["uris"] as? [String])?.first,
+                let (key, itemLibraryId) = uriConverter.convert(uri: uri),
+                itemLibraryId == libraryId,
+                (try? dbStorage.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key), on: .main)) != nil
+            else {
+                let controller = UIAlertController(title: L10n.error, message: L10n.Citation.Composer.missingItems, preferredStyle: .alert)
+                controller.addAction(UIAlertAction(title: L10n.ok, style: .cancel))
+                present(controller, animated: true)
+                return
+            }
+            let locator = (rawItem["locator"] as? String) ?? (rawItem["locator"] as? Int).flatMap({ "\($0)" }) ?? ""
+            sources.append(
+                CitationController.CitedItem(
+                    key: key,
+                    label: (rawItem["label"] as? String) ?? CitationController.CitedItem.locatorLabels[0],
+                    locator: locator,
+                    prefix: (rawItem["prefix"] as? String) ?? "",
+                    suffix: (rawItem["suffix"] as? String) ?? "",
+                    omitAuthor: (rawItem["suppress-author"] as? Bool) ?? false
+                )
+            )
+        }
+        let isNew = sources.isEmpty
+
+        coordinatorDelegate?.showCitationComposer(
+            sources: sources,
+            libraryId: libraryId,
+            suggestedKeys: suggestedCitationKeys(),
+            inserted: { [weak self] insertion in
+                self?.setCitation(nodeId: nodeId, items: insertion.items, cslItems: insertion.cslItems, properties: citation?["properties"] as? [String: Any])
+            },
+            cancelled: { [weak self] in
+                guard isNew else { return }
+                self?.setCitation(nodeId: nodeId, items: [], cslItems: [:], properties: nil)
+            }
+        )
+
+        func suggestedCitationKeys() -> [String] {
+            switch viewModel.state.kind {
+            case .itemCreation(let parentKey):
+                return [parentKey]
+
+            case .edit(let key), .readOnly(let key):
+                guard let parentKey = (try? dbStorage.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key), on: .main))?.parent?.key else { return [] }
+                return [parentKey]
+
+            case .standaloneCreation:
+                return []
+            }
+        }
+    }
+
+    private func setCitation(nodeId: Any, items: [CitationController.CitedItem], cslItems: [String: [String: Any]], properties: [String: Any]?) {
+        let libraryId = viewModel.state.library.identifier
+        let citationItems: [[String: Any]] = items.map { item in
+            let uri = uriConverter.uri(for: item.key, libraryId: libraryId)
+            var data: [String: Any] = ["uris": [uri]]
+            if var itemData = cslItems[item.key] {
+                // Desktop identifies the item data by the item's URI
+                itemData["id"] = uri
+                data["itemData"] = itemData
+            }
+            let locator = item.locator.trimmingCharacters(in: .whitespaces)
+            if !locator.isEmpty {
+                data["locator"] = locator
+                data["label"] = item.label
+            }
+            if !item.prefix.isEmpty {
+                data["prefix"] = item.prefix
+            }
+            if !item.suffix.isEmpty {
+                data["suffix"] = item.suffix
+            }
+            if item.omitAuthor {
+                data["suppress-author"] = true
+            }
+            return data
+        }
+        let citation: [String: Any] = ["citationItems": citationItems, "properties": properties ?? [:]]
+        let encodedData = WebViewEncoder.encodeAsJSONForJavascript(["nodeID": nodeId, "citation": citation])
+        webView.call(javascript: "setCitation(\(encodedData));").subscribe().disposed(by: disposeBag)
     }
 
     private func update(tags: [Tag]) {

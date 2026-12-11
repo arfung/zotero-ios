@@ -13,6 +13,8 @@ struct CopyBibliographyState: ViewModelState {
     enum Kind {
         case citation
         case bibliography
+        /// Selected text in quotation marks, followed by the citation of its item at the page it's on.
+        case quotation(text: String, pageLabel: String?)
     }
 
     let kind: Kind

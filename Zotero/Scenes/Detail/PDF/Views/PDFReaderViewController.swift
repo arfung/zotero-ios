@@ -121,7 +121,8 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
                         coordinatorDelegate.copyBibliography(using: self, for: parentKey, libraryId: libraryId)
 
                     case .citeWithPage:
-                        coordinatorDelegate.showCitation(for: parentKey, libraryId: libraryId)
+                        let pageLabel = viewModel.state.document.pageLabelForPage(at: PageIndex(viewModel.state.visiblePage), substituteWithPlainLabel: true)
+                        coordinatorDelegate.showCitation(for: parentKey, libraryId: libraryId, pageLabel: pageLabel, attachmentKey: viewModel.state.key)
 
                     default:
                         coordinatorDelegate.showCiteExport(using: self, for: parentKey, libraryId: libraryId)

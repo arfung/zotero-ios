@@ -158,7 +158,7 @@ extension RItemsTableViewDataSource: ItemsTableViewDataSource {
 
         // Add citation for valid types
         if !CitationController.invalidItemTypes.contains(item.rawType) {
-            actions.append(contentsOf: [ItemAction(type: .copyCitation), ItemAction(type: .copyBibliography), ItemAction(type: .share)])
+            actions.append(contentsOf: [ItemAction(type: .copyCitation), ItemAction(type: .copyBibliography), ItemAction(type: .citeWithPage), ItemAction(type: .createBibliography)])
         }
 
         let attachment = accessory(forKey: item.key)?.attachment

@@ -26,7 +26,9 @@ protocol PdfReaderCoordinatorDelegate: ReaderCoordinatorDelegate, ReaderSidebarC
     /// Shows the structured text of the document in its own reader, continuing the state this reader is in.
     func showReadingMode(document: PSPDFKit.Document, userInterfaceStyle: UIUserInterfaceStyle, sourceContext: ReadingModeSourceContext)
     func showCitation(for itemId: String, libraryId: LibraryIdentifier)
+    func copyCitation(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
+    func showCiteExport(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func showFontSizePicker(sender: UIView, picked: @escaping (CGFloat) -> Void)
     func showDeleteAlertForAnnotation(sender: UIView, delete: @escaping () -> Void)
     func showDocumentChangedAlert(completed: @escaping () -> Void)
@@ -251,8 +253,16 @@ extension PDFCoordinator: PdfReaderCoordinatorDelegate {
         (parentCoordinator as? DetailCoordinator)?.showCitation(using: navigationController, for: [itemId], libraryId: libraryId, delegate: self)
     }
 
+    func copyCitation(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.copyCitation(using: presenter, for: [itemId], libraryId: libraryId, delegate: self)
+    }
+
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
         (parentCoordinator as? DetailCoordinator)?.copyBibliography(using: presenter, for: [itemId], libraryId: libraryId, delegate: self)
+    }
+
+    func showCiteExport(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.showCiteExport(using: presenter, for: [itemId], libraryId: libraryId)
     }
 
     func showFontSizePicker(sender: UIView, picked: @escaping (CGFloat) -> Void) {

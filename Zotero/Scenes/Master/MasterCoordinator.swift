@@ -24,7 +24,7 @@ protocol MasterLibrariesCoordinatorDelegate: AnyObject {
 
 protocol MasterCollectionsCoordinatorDelegate: MainCoordinatorDelegate {
     func showEditView(for data: CollectionStateEditingData, library: Library)
-    func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier)
+    func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier, title: String?)
     func showCiteExportError()
     func showSearch(for state: CollectionsState, in controller: UIViewController, selectAction: @escaping (Collection) -> Void)
     func showDefaultCollection()
@@ -269,16 +269,9 @@ extension MasterCoordinator: MasterCollectionsCoordinatorDelegate {
         mainCoordinatorDelegate.showItems(for: collection, in: libraryId)
     }
 
-    func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier) {
+    func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier, title: String?) {
         guard let navigationController else { return }
-        let exportNavigationController = NavigationViewController()
-        let containerController = ContainerViewController(rootViewController: exportNavigationController)
-        let coordinator = CitationBibliographyExportCoordinator(itemIds: itemIds, libraryId: libraryId, navigationController: exportNavigationController, controllers: controllers)
-        coordinator.parentCoordinator = self
-        childCoordinators.append(coordinator)
-        coordinator.start(animated: false)
-
-        navigationController.present(containerController, animated: true, completion: nil)
+        CitationBibliographyExportCoordinator.present(from: navigationController, itemIds: itemIds, libraryId: libraryId, title: title, controllers: controllers, parent: self)
     }
 
     func showCiteExportError() {

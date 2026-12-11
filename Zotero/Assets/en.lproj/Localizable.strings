@@ -160,6 +160,17 @@
 "citation.citation_copied" = "Citation Copied";
 "citation.bibliography_copied" = "Bibliography Copied";
 "citation.add_page" = "Add Page…";
+"citation.cite" = "Cite";
+"citation.cite_with_page" = "Cite with Page…";
+"citation.create_bibliography" = "Create Bibliography";
+"citation.create_bibliography_menu" = "Create Bibliography…";
+"citation.more_styles" = "More Styles…";
+"citation.print" = "Print…";
+"citation.share.title" = "Share As";
+"citation.share.rtf" = "Rich Text (RTF)";
+"citation.share.pdf" = "PDF";
+"citation.share.html" = "Web Page (HTML)";
+"citation.share.text" = "Plain Text";
 "citation.preview" = "Preview";
 "citation.omit_author" = "Omit Author";
 "citation.locator_placeholder" = "Number";
@@ -181,13 +192,9 @@
 "citation.locator.verse" = "Verse";
 "citation.style" = "Style";
 "citation.language" = "Language";
-"citation.output_mode" = "Output Mode";
 "citation.citations" = "Citations";
 "citation.bibliography" = "Bibliography";
 "citation.notes" = "Notes";
-"citation.output_method" = "Output Method";
-"citation.save_html" = "Save as HTML";
-"citation.copy" = "Copy to Clipboard";
 
 "item_detail.add_creator" = "Add Creator";
 "item_detail.notes" = "Notes";

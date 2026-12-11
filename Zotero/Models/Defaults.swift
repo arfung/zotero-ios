@@ -215,11 +215,12 @@ final class Defaults {
     var citeAutomaticJournalAbbreviations: Bool
 
     #if MAINAPP
-    @CodableUserDefault(key: "ExportOutputMethod", defaultValue: .copy, encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder)
-    var exportOutputMethod: CitationBibliographyExportState.OutputMethod
-
     @CodableUserDefault(key: "ExportOutputMode", defaultValue: .bibliography, encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder)
     var exportOutputMode: CitationBibliographyExportState.OutputMode
+
+    /// Styles last used in the bibliography sheet, most recent first. Its Style menu offers them before "More Styles…".
+    @UserDefault(key: "RecentExportStyleIds", defaultValue: [], defaults: .standard)
+    var recentExportStyleIds: [String]
     #endif
 
     // MARK: - Tag picker
@@ -294,8 +295,8 @@ final class Defaults {
 
         #if MAINAPP
         itemsSortType = .default
-        exportOutputMethod = .copy
         exportOutputMode = .bibliography
+        recentExportStyleIds = []
         activeLineWidth = 1
         inkColorHex = AnnotationsConfig.defaultActiveColor
         squareColorHex = AnnotationsConfig.defaultActiveColor

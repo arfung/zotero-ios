@@ -137,7 +137,7 @@ final class CollectionsActionHandler: ViewModelActionHandler, BackgroundDbProces
             // Oldest first, like desktop, so styles without a bibliography sort number items predictably.
             let keys = Array(items.sorted(byKeyPath: "dateAdded").map({ $0.key }))
             update(viewModel: viewModel) { state in
-                state.itemKeysForBibliography = .success(keys)
+                state.itemKeysForBibliography = .success((keys, collection.name))
             }
         } catch let error {
             DDLogError("CollectionsActionHandler: can't load bibliography items - \(error)")

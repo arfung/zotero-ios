@@ -22,6 +22,8 @@ struct ItemAction {
         case retrieveMetadata
         case copyCitation
         case copyBibliography
+        case citeWithPage
+        case createBibliography
         case share
         case download
         case removeDownload
@@ -52,7 +54,7 @@ struct ItemAction {
         case .delete, .trash, .removeFromRecentlyRead:
             return true
 
-        case .addToCollection, .duplicate, .removeFromCollection, .restore, .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .share, .download, .removeDownload, .debugReader, .getStructuredText:
+        case .addToCollection, .duplicate, .removeFromCollection, .restore, .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader, .getStructuredText:
             return false
         }
     }
@@ -117,6 +119,14 @@ struct ItemAction {
             self.title = L10n.Citation.copyBibliography
             self._image = .system("doc.on.doc")
 
+        case .citeWithPage:
+            self.title = L10n.Citation.citeWithPage
+            self._image = .system("number")
+
+        case .createBibliography:
+            self.title = L10n.Citation.createBibliographyMenu
+            self._image = .system("list.bullet.rectangle")
+
         case .share:
             self.title = L10n.share
             self._image = .system("square.and.arrow.up")
@@ -141,5 +151,26 @@ struct ItemAction {
             self.title = "Get Structured Text"
             self._image = .system("text.document")
         }
+    }
+}
+
+extension ItemAction {
+    /// Commands that menus group under Cite.
+    static let citationKinds: Set<Kind> = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography]
+
+    /// The Cite submenu of item and reader menus.
+    static func citeMenu(children: [UIMenuElement]) -> UIMenu {
+        return UIMenu(title: L10n.Citation.cite, image: UIImage(systemName: "quote.opening"), children: children)
+    }
+}
+
+extension ItemAction {
+    /// The Cite submenu with a handler for each command, for menus that aren't built from item actions, like the readers'.
+    static func citeMenu(handler: @escaping (Kind) -> Void) -> UIMenu {
+        let kinds: [Kind] = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography]
+        return citeMenu(children: kinds.map({ kind in
+            let action = ItemAction(type: kind)
+            return UIAction(title: action.title, image: action.image) { _ in handler(kind) }
+        }))
     }
 }

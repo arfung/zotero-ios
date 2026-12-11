@@ -125,6 +125,8 @@ final class SingleCitationViewController: UIViewController {
             let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
             collectionView.translatesAutoresizingMaskIntoConstraints = false
             collectionView.allowsSelection = false
+            // A sheet's own background is translucent glass, so the list needs an opaque one to stay legible.
+            collectionView.backgroundColor = .systemGroupedBackground
             collectionView.register(SingleCitationSectionView.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "header")
             view.addSubview(collectionView)
             self.collectionView = collectionView

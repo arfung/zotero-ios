@@ -467,7 +467,7 @@ extension BaseItemsViewController: MainMenuActions {
     private static let itemActions: [Selector: ItemAction.Kind] = [
         #selector(Actions.zoteroCopyCitation(_:)): .copyCitation,
         #selector(Actions.zoteroCopyBibliography(_:)): .copyBibliography,
-        #selector(Actions.zoteroCreateBibliographyFromItems(_:)): .share,
+        #selector(Actions.zoteroCreateBibliographyFromItems(_:)): .createBibliography,
         #selector(Actions.zoteroAddToCollection(_:)): .addToCollection,
         #selector(Actions.zoteroRemoveFromCollection(_:)): .removeFromCollection,
         #selector(Actions.zoteroRemoveFromRecentlyRead(_:)): .removeFromRecentlyRead,
@@ -487,8 +487,9 @@ extension BaseItemsViewController: MainMenuActions {
             return Set(contextMenuActions(at: row).map({ $0.type }))
         }
         var actions = Set(toolbarController?.editingActions.map({ $0.type }) ?? [])
+        // The toolbar's Share creates a bibliography, so the other citation commands apply too
         if actions.contains(.share) {
-            actions.formUnion([.copyCitation, .copyBibliography])
+            actions.formUnion([.copyCitation, .copyBibliography, .citeWithPage, .createBibliography])
         }
         return actions
     }

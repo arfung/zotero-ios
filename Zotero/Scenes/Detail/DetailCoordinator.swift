@@ -704,8 +704,13 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         let controller = SingleCitationViewController(viewModel: viewModel)
         controller.coordinatorDelegate = delegate ?? self
         let navigationController = UINavigationController(rootViewController: controller)
-        let containerController = ContainerViewController(rootViewController: navigationController)
-        resolvedPresenter.present(containerController, animated: true, completion: nil)
+        // A form sheet sized to the content in a regular width (the controller sets its preferred size), a half-height sheet in a compact one
+        navigationController.modalPresentationStyle = .formSheet
+        if (resolvedPresenter.view.window ?? resolvedPresenter.view).traitCollection.horizontalSizeClass == .compact, let sheet = navigationController.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        resolvedPresenter.present(navigationController, animated: true, completion: nil)
     }
 
     func copyBibliography(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier, delegate: DetailCopyBibliographyCoordinatorDelegate?) {
@@ -718,11 +723,21 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
 
     /// Copies the Quick Copy citation straight away, like desktop's ⇧⌘A, then offers to add a page in the citation sheet.
     func copyCitation(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier) {
+        copyCitation(using: presenter, for: itemIds, libraryId: libraryId, delegate: nil)
+    }
+
+    /// - parameter delegate: Handles a missing style and errors of the citation sheet, e.g. a reader which presents them itself.
+    func copyCitation(
+        using presenter: UIViewController,
+        for itemIds: [String],
+        libraryId: LibraryIdentifier,
+        delegate: (DetailCopyBibliographyCoordinatorDelegate & DetailCitationCoordinatorDelegate)?
+    ) {
         DDLogInfo("DetailCoordinator: copy citation for \(itemIds)")
-        quickCopy(.citation, using: presenter, for: itemIds, libraryId: libraryId, delegate: nil) { [weak self, weak presenter] in
+        quickCopy(.citation, using: presenter, for: itemIds, libraryId: libraryId, delegate: delegate) { [weak self, weak presenter, weak delegate] in
             guard let presenter, let window = presenter.view.window else { return }
-            CopyConfirmationBanner.show(in: window, message: L10n.Citation.citationCopied, actionTitle: L10n.Citation.addPage) { [weak self, weak presenter] in
-                self?.showCitation(using: presenter, for: itemIds, libraryId: libraryId, delegate: nil)
+            CopyConfirmationBanner.show(in: window, message: L10n.Citation.citationCopied, actionTitle: L10n.Citation.addPage) { [weak self, weak presenter, weak delegate] in
+                self?.showCitation(using: presenter, for: itemIds, libraryId: libraryId, delegate: delegate)
             }
         }
     }
@@ -759,13 +774,12 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
     func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier) {
         DDLogInfo("DetailCoordinator: show citation/bibliography export for \(itemIds)")
 
-        let navigationController = NavigationViewController()
-        let containerController = ContainerViewController(rootViewController: navigationController)
-        let coordinator = CitationBibliographyExportCoordinator(itemIds: itemIds, libraryId: libraryId, navigationController: navigationController, controllers: self.controllers)
-        coordinator.parentCoordinator = self
-        self.childCoordinators.append(coordinator)
-        coordinator.start(animated: false)
-        self.navigationController?.present(containerController, animated: true, completion: nil)
+        guard let presenter = navigationController else { return }
+        showCiteExport(using: presenter, for: itemIds, libraryId: libraryId)
+    }
+
+    func showCiteExport(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier) {
+        CitationBibliographyExportCoordinator.present(from: presenter, itemIds: itemIds, libraryId: libraryId, title: nil, controllers: controllers, parent: self)
     }
 
     func showFilters(filters: [ItemsFilter], filtersDelegate: BaseItemsViewController, button: UIBarButtonItem) {

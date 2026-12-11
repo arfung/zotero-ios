@@ -39,9 +39,14 @@ function getBibliography(itemsCSL, styleXML, localeXML, lang, format, options) {
 
 	if(styleMeta.hasBibliography) {
 		const bib = citeproc.makeBibliography();
-		return format === 'html' ?
-			formatBib(bib) :
-			bib[0].bibstart+bib[1].join('')+bib[0].bibend;
+		switch (format) {
+			case 'html':
+				return formatBib(bib);
+			case 'rtf':
+				return formatRtfBib(bib);
+			default:
+				return bib[0].bibstart+bib[1].join('')+bib[0].bibend;
+		}
 	} else {
 		// It is possible for style not include bibliography. Both Zbib and Zotero generates a
 		// fallback in a form of a formatted list of citations in that case.
@@ -99,6 +104,34 @@ function parseStyle(citationStyleXml) {
 /* Finally function below formats bibliography according to rules provided by citproc */
 // adapted from: https://github.com/zotero/zotero/blob/553d2b00d86f852e051a9d76474993cd0575f7cd/chrome/content/zotero/xpcom/cite.js#L140-L274
 // zbib version: https://github.com/zotero/bib-web/blob/c6ee3d59a3c8f40247f466e94f5b26d88bc1846b/src/js/cite.js
+// RTF bibliography with the style's hanging indent, line and entry spacing, as desktop's
+// Zotero.Cite.makeFormattedBibliography and getBibliographyFormatParameters make it.
+function formatRtfBib(bib) {
+	const params = bib[0];
+	let indent = 0;
+	let firstLineIndent = 0;
+	let tabStops = [];
+	if (params.hangingindent) {
+		indent = 720; // 720 twips = 0.5 in
+		firstLineIndent = -720;
+	} else if (params['second-field-align']) {
+		// Desktop's approximation, which works for first fields such as "[1]" and "1."
+		const alignAt = 24 + params.maxoffset * 120;
+		firstLineIndent = -alignAt;
+		if (params['second-field-align'] == 'margin') {
+			tabStops = [0];
+		} else {
+			indent = alignAt;
+			tabStops = [alignAt];
+		}
+	}
+	let preamble = tabStops.length ? '\\tx' + tabStops.join(' \\tx') + ' ' : '';
+	preamble += '\\li' + indent + ' \\fi' + firstLineIndent + ' '
+		+ '\\sl' + (240 * params.linespacing) + ' \\slmult1 '
+		+ '\\sa' + (240 * params.entryspacing) + ' ';
+	return params.bibstart + preamble + bib[1].join('\\\r\n') + '\\\r\n' + params.bibend;
+}
+
 function formatBib(bib) {
 	var output = [
 		bib[0].bibstart,

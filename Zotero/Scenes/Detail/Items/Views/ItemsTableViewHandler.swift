@@ -103,12 +103,25 @@ final class ItemsTableViewHandler: NSObject {
     }
 
     private func createContextMenu(at indexPath: IndexPath) -> UIMenu {
-        let actions: [UIAction] = dataSource.createContextMenuActions(at: indexPath.row).map({ action in
-            return UIAction(title: action.title, image: action.image, attributes: (action.isDestructive ? .destructive : [])) { [weak self] _ in
+        var children: [UIMenuElement] = []
+        // Citation commands are grouped in a Cite submenu, where the first of them would be
+        var citeActions: [UIMenuElement] = []
+        var citeIndex: Int?
+        for action in dataSource.createContextMenuActions(at: indexPath.row) {
+            let element = UIAction(title: action.title, image: action.image, attributes: (action.isDestructive ? .destructive : [])) { [weak self] _ in
                 self?.delegate.process(action: action.type, at: indexPath, contextualActionCompletion: nil)
             }
-        })
-        return UIMenu(title: "", children: actions)
+            if ItemAction.citationKinds.contains(action.type) {
+                citeIndex = citeIndex ?? children.count
+                citeActions.append(element)
+            } else {
+                children.append(element)
+            }
+        }
+        if let citeIndex {
+            children.insert(ItemAction.citeMenu(children: citeActions), at: citeIndex)
+        }
+        return UIMenu(title: "", children: children)
     }
 
     private func createSwipeConfiguration(from itemActions: [ItemAction], at indexPath: IndexPath) -> UISwipeActionsConfiguration? {
@@ -135,7 +148,7 @@ final class ItemsTableViewHandler: NSObject {
             case .removeFromCollection, .removeFromRecentlyRead:
                 contextualAction.backgroundColor = .systemPurple
 
-            case .sort, .filter, .copyCitation, .copyBibliography, .share, .download, .removeDownload, .debugReader:
+            case .sort, .filter, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader:
                 break
             }
             return contextualAction

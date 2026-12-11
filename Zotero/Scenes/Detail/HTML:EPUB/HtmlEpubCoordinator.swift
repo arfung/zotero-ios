@@ -20,7 +20,9 @@ protocol HtmlEpubReaderCoordinatorDelegate: ReaderCoordinatorDelegate, ReaderSid
     func share(url: URL, barButton: UIBarButtonItem)
     func showReadingMode(userInterfaceStyle: UIUserInterfaceStyle, sourceContext: ReadingModeSourceContext)
     func showCitation(for itemId: String, libraryId: LibraryIdentifier)
+    func copyCitation(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
+    func showCiteExport(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier)
     func showSearch(
         viewModel: ViewModel<HtmlEpubReaderActionHandler>,
         documentController: ReaderDocumentViewController,
@@ -224,8 +226,16 @@ extension HtmlEpubCoordinator: HtmlEpubReaderCoordinatorDelegate {
         (parentCoordinator as? DetailCoordinator)?.showCitation(using: navigationController, for: [itemId], libraryId: libraryId, delegate: self)
     }
 
+    func copyCitation(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.copyCitation(using: presenter, for: [itemId], libraryId: libraryId, delegate: self)
+    }
+
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
         (parentCoordinator as? DetailCoordinator)?.copyBibliography(using: presenter, for: [itemId], libraryId: libraryId, delegate: self)
+    }
+
+    func showCiteExport(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
+        (parentCoordinator as? DetailCoordinator)?.showCiteExport(using: presenter, for: [itemId], libraryId: libraryId)
     }
 }
 

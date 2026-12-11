@@ -130,8 +130,8 @@ final class CollectionsViewController: UICollectionViewController {
 
         if let result = state.itemKeysForBibliography {
             switch result {
-            case .success(let keys):
-                self.coordinatorDelegate?.showCiteExport(for: keys, libraryId: state.library.identifier)
+            case .success(let result):
+                self.coordinatorDelegate?.showCiteExport(for: result.keys, libraryId: state.library.identifier, title: result.title)
 
             case .failure:
                 self.coordinatorDelegate?.showCiteExportError()

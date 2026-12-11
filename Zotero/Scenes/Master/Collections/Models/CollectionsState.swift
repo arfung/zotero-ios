@@ -54,7 +54,8 @@ struct CollectionsState: ViewModelState {
     var cachedTrashCollectionsCount: Int
     var error: CollectionsError?
     // Used when user wants to create bibliography from whole collection.
-    var itemKeysForBibliography: Swift.Result<[String], Error>?
+    /// Items of a collection to create a bibliography from, with the collection's name.
+    var itemKeysForBibliography: Swift.Result<(keys: [String], title: String), Error>?
 
     init(libraryId: LibraryIdentifier, selectedCollectionId: CollectionIdentifier?) {
         self.selectedCollectionId = selectedCollectionId

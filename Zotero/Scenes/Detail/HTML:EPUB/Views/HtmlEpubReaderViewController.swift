@@ -185,13 +185,22 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             guard let self else { return }
 
             if let parentKey = viewModel.state.parentKey {
-                elements.append(UIAction(title: L10n.Citation.copyCitation, image: .init(systemName: "doc.on.doc")) { [weak self] _ in
-                    guard let self else { return }
-                    coordinatorDelegate?.showCitation(for: parentKey, libraryId: viewModel.state.library.identifier)
-                })
-                elements.append(UIAction(title: L10n.Citation.copyBibliography, image: .init(systemName: "doc.on.doc")) { [weak self] _ in
-                    guard let self else { return }
-                    coordinatorDelegate?.copyBibliography(using: self, for: parentKey, libraryId: viewModel.state.library.identifier)
+                elements.append(ItemAction.citeMenu { [weak self] kind in
+                    guard let self, let coordinatorDelegate else { return }
+                    let libraryId = viewModel.state.library.identifier
+                    switch kind {
+                    case .copyCitation:
+                        coordinatorDelegate.copyCitation(using: self, for: parentKey, libraryId: libraryId)
+
+                    case .copyBibliography:
+                        coordinatorDelegate.copyBibliography(using: self, for: parentKey, libraryId: libraryId)
+
+                    case .citeWithPage:
+                        coordinatorDelegate.showCitation(for: parentKey, libraryId: libraryId)
+
+                    default:
+                        coordinatorDelegate.showCiteExport(using: self, for: parentKey, libraryId: libraryId)
+                    }
                 })
             }
 
@@ -1791,7 +1800,7 @@ extension HtmlEpubReaderViewController: MainMenuActions {
 
     @objc func zoteroCopyCitation(_ sender: Any?) {
         guard let parentKey = viewModel.state.parentKey else { return }
-        coordinatorDelegate?.showCitation(for: parentKey, libraryId: viewModel.state.library.identifier)
+        coordinatorDelegate?.copyCitation(using: self, for: parentKey, libraryId: viewModel.state.library.identifier)
     }
 
     @objc func zoteroCopyBibliography(_ sender: Any?) {

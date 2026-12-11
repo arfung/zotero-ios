@@ -12,4 +12,5 @@ enum SavingSettingsAction {
     case setIncludeTags(Bool)
     case setIncludeAttachment(Bool)
     case setSaveSnapshot(Bool)
+    case setSnapshotRemovesOverlays(Bool)
 }

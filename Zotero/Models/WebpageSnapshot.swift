@@ -62,6 +62,19 @@ enum WebpageSnapshot {
         return isEnabled && itemCount == 1 && !isPickedFromList
     }
 
+    /// Markers of the pages that bot protection shows instead of the requested page: DataDome (`captcha-delivery.com`), Cloudflare
+    /// (`_cf_chl_opt`), PerimeterX (`px-captcha`) and Akamai (`sec-if-cpt`). Protected pages that load normally don't contain them.
+    private static let botCheckMarkers = ["captcha-delivery.com", "_cf_chl_opt", "px-captcha", "sec-if-cpt"]
+    /// Bot checks are small pages. A larger page that mentions a marker (e.g. an article about bot protection) is a real page.
+    private static let botCheckMaxLength = 150_000
+
+    /// Whether `html` is a bot check that a site showed instead of the requested page. That happens when the share extension loads the page
+    /// itself, e.g. for a link shared from another app.
+    static func isBotCheck(html: String) -> Bool {
+        guard html.utf8.count <= botCheckMaxLength else { return false }
+        return botCheckMarkers.contains(where: { html.range(of: $0, options: .caseInsensitive) != nil })
+    }
+
     /// Whether `host` belongs to the same site as `pageHost`, so that the page's cookies may be sent with requests for its resources.
     ///
     /// The site is approximated without the Public Suffix List: the last two labels of the host, or the last three when the second-level

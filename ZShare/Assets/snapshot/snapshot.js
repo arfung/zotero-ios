@@ -67,7 +67,7 @@
 
 	// iOS differences, set by the native side before capture (see `ZoteroSnapshot.capture`).
 	// - The page's own scripts don't run in the snapshot web view, so nothing reacts to SingleFile scrolling to trigger
-	//   lazy loading. Skipping it saves `loadDeferredImagesMaxIdleTime`.
+	//   lazy loading. Skipping it saves `loadDeferredImagesMaxIdleTime`. `loadDeferredImages` below loads those images instead.
 	// - Share extensions have a tight memory limit and every resource passes through it, so a per-resource size cap is on.
 	const IOS_OVERRIDES = {
 		loadDeferredImages: false,
@@ -135,13 +135,382 @@
 		};
 	}
 
+	// Snapshots larger than this have content. Only small pages are checked, so that a large snapshot isn't parsed again.
+	const BLANK_CHECK_MAX_LENGTH = 200000;
+
+	// Whether the snapshot shows anything: text, or media. A page that only builds its content with its own scripts (which don't run
+	// here), such as a bot check, comes out blank.
+	function hasVisibleContent(html) {
+		if (html.length > BLANK_CHECK_MAX_LENGTH) {
+			return true;
+		}
+		const body = new DOMParser().parseFromString(html, "text/html").body;
+		if (!body) {
+			return false;
+		}
+		// `DOMParser` doesn't attach declarative shadow roots, so their contents (web components) are put in place of their templates.
+		let shadowRootTemplates;
+		while ((shadowRootTemplates = body.querySelectorAll("template[shadowrootmode]")).length) {
+			shadowRootTemplates.forEach(template => template.replaceWith(template.content));
+		}
+		body.querySelectorAll("style, script, noscript, template").forEach(element => element.remove());
+		return body.textContent.trim().length > 0
+			|| body.querySelector("img, svg, video, canvas, picture, object, embed, iframe") !== null;
+	}
+
+	// Attribute with the picture of a canvas, set by `ExtensionScript.js`.
+	const CANVAS_ATTRIBUTE = "data-zotero-snapshot-canvas";
+	// SingleFile's value for an image without source.
+	const EMPTY_RESOURCE = "data:,";
+	// How long to wait for the images that `loadDeferredImages` would have loaded.
+	const DEFERRED_IMAGES_TIMEOUT = 5000;
+
+	// Returns the elements of `root` and of the shadow roots in it.
+	function allElements(root) {
+		const elements = [];
+		for (const element of root.querySelectorAll("*")) {
+			elements.push(element);
+			if (element.shadowRoot) {
+				elements.push(...allElements(element.shadowRoot));
+			}
+		}
+		return elements;
+	}
+
+	// Draws the pictures that the canvases showed in the browser back into them, so that SingleFile saves them as it does on desktop.
+	async function restoreCanvases(elements) {
+		const canvases = elements.filter(element => element.localName == "canvas" && element.hasAttribute(CANVAS_ATTRIBUTE));
+		await Promise.all(canvases.map(async canvas => {
+			const url = canvas.getAttribute(CANVAS_ATTRIBUTE);
+			canvas.removeAttribute(CANVAS_ATTRIBUTE);
+			try {
+				const image = new Image();
+				image.src = url;
+				await image.decode();
+				canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+			}
+			catch (e) {}
+		}));
+	}
+
+	// Attribute with how the page drew a canvas that the browser wouldn't let be read, set by `ExtensionScript.js` (`recordDrawing`).
+	const CANVAS_REPLAY_ATTRIBUTE = "data-zotero-snapshot-canvas-replay";
+
+	// Draws again what the page drew into canvases that the browser wouldn't let be read, because they show other sites' images (maps
+	// often do). The images are loaded by the app (`nativeFetch`), so here they don't lock the canvases, and SingleFile can save them.
+	async function replayCanvases(elements) {
+		const canvases = elements.filter(element => element.localName == "canvas" && element.hasAttribute(CANVAS_REPLAY_ATTRIBUTE));
+		await Promise.all(canvases.map(async canvas => {
+			const json = canvas.getAttribute(CANVAS_REPLAY_ATTRIBUTE);
+			canvas.removeAttribute(CANVAS_REPLAY_ATTRIBUTE);
+			try {
+				await replayCanvas(canvas, JSON.parse(json));
+			}
+			catch (e) {}
+		}));
+	}
+
+	// Loads the image at `url` through the app. Resolves with `null` if it can't be loaded.
+	async function loadImage(url) {
+		try {
+			let source = url;
+			let objectURL = null;
+			if (!url.startsWith("data:")) {
+				const response = await nativeFetch(url);
+				if (response.status < 200 || response.status >= 300) {
+					return null;
+				}
+				const blob = new Blob([await response.arrayBuffer()], { type: response.headers.get("content-type") || "" });
+				source = objectURL = URL.createObjectURL(blob);
+			}
+			const image = new Image();
+			image.src = source;
+			await image.decode();
+			if (objectURL) {
+				// The decoded image stays usable.
+				setTimeout(() => URL.revokeObjectURL(objectURL), 60000);
+			}
+			return image;
+		}
+		catch (e) {
+			return null;
+		}
+	}
+
+	async function replayCanvas(canvas, recording) {
+		const urls = new Set();
+		JSON.stringify(recording, (key, value) => {
+			if (key == "image" && typeof value == "string") {
+				urls.add(value);
+			}
+			return value;
+		});
+		const images = new Map();
+		await Promise.all([...urls].map(async url => images.set(url, await loadImage(url))));
+		const objects = [];
+		const value = recorded => {
+			if (recorded && typeof recorded == "object" && !Array.isArray(recorded)) {
+				if ("image" in recorded) return images.get(recorded.image);
+				if ("object" in recorded) return objects[recorded.object];
+				if ("matrix" in recorded) return new DOMMatrix(recorded.matrix);
+			}
+			return recorded;
+		};
+		canvas.width = recording.width;
+		canvas.height = recording.height;
+		const context = canvas.getContext("2d");
+		for (const [name, ...args] of recording.objects) {
+			try {
+				if (name == "addColorStop") {
+					objects[args[0]]?.addColorStop(args[1], args[2]);
+				}
+				else {
+					objects.push(context[name](...args.map(value)));
+				}
+			}
+			catch (e) {
+				objects.push(null);
+			}
+		}
+		for (const [name, ...args] of recording.commands) {
+			try {
+				if (name == "=") {
+					const property = value(args[1]);
+					if (property !== null && property !== undefined) {
+						context[args[0]] = property;
+					}
+				}
+				else if (typeof context[name] == "function") {
+					context[name](...args.map(value));
+				}
+			}
+			catch (e) {}
+		}
+	}
+
+	// Does what SingleFile's `loadDeferredImages` achieves on desktop, without the page's scripts or scrolling (both need the page's own
+	// scripts, which don't run here):
+	// - Images that a script would load from `data-src`/`data-srcset` get them as their source. Like SingleFile, when they have no source;
+	//   also when it's a `data:` placeholder, which the script would have replaced.
+	// - Images with `loading="lazy"` that are outside the viewport are loaded.
+	// Then it waits for them, since SingleFile treats an image that isn't loaded and has no size of its own as hidden, and removes it.
+	async function loadDeferredImages(elements) {
+		const pending = [];
+		for (const image of elements) {
+			if (image.localName != "img") {
+				continue;
+			}
+			const src = image.getAttribute("src");
+			const isPlaceholder = !src || src == EMPTY_RESOURCE || src.startsWith("data:");
+			let changed = false;
+			if (isPlaceholder && image.getAttribute("data-src")) {
+				image.setAttribute("src", image.getAttribute("data-src"));
+				image.removeAttribute("data-src");
+				changed = true;
+			}
+			if (!image.getAttribute("srcset") && image.getAttribute("data-srcset")) {
+				image.setAttribute("srcset", image.getAttribute("data-srcset"));
+				image.removeAttribute("data-srcset");
+				changed = true;
+			}
+			const isLazy = image.getAttribute("loading") == "lazy";
+			if (isLazy && !image.complete) {
+				image.setAttribute("loading", "eager");
+				changed = true;
+			}
+			if (changed) {
+				pending.push({ image, isLazy });
+			}
+		}
+		if (!pending.length) {
+			return;
+		}
+		const loads = pending.map(({ image }) => image.complete ? null : new Promise(resolve => {
+			image.addEventListener("load", resolve, { once: true });
+			image.addEventListener("error", resolve, { once: true });
+		})).filter(Boolean);
+		await Promise.race([Promise.all(loads), new Promise(resolve => setTimeout(resolve, DEFERRED_IMAGES_TIMEOUT))]);
+		for (const { image, isLazy } of pending) {
+			if (isLazy) {
+				image.setAttribute("loading", "lazy");
+			}
+		}
+	}
+
+	// Defines the page's custom elements (web components) as plain elements. In the browser the page's scripts defined them; here they
+	// don't run, so the elements would stay undefined, and pages commonly hide undefined ones (`:not(:defined) { display: none }`) until
+	// their script loads. SingleFile would then remove them as hidden. Their contents are already there, as declarative shadow roots.
+	function defineCustomElements(elements) {
+		for (const element of elements) {
+			const name = element.localName;
+			if (!name.includes("-") || customElements.get(name)) {
+				continue;
+			}
+			try {
+				customElements.define(name, class extends HTMLElement {});
+			}
+			catch (e) {}
+		}
+	}
+
+	// A fixed element with more than this share of the page's text is the page itself (some sites fix it in place while a dialog
+	// is open), not an overlay.
+	const OVERLAY_MAX_TEXT_SHARE = 0.5;
+	// Words in the id, class or test id of an element that mark it as a place for an ad.
+	const AD_MARKERS = new Set(["ad", "ads", "advert", "adverts", "advertisement", "advertising", "adslot", "adunit", "adcontainer",
+		"adsbygoogle", "dfp", "gpt", "sponsored"]);
+	const AD_ID_PREFIX = /^(google_ads|div-gpt-ad)/i;
+	// The text an empty ad place still shows.
+	const AD_LABEL = /^(skip\s+)?(advertisement|advertising|ad|sponsored)$/i;
+
+	// A site's header: a bar fixed at the top of the screen, at most this high (in CSS pixels, and as a share of the screen) and at
+	// least this wide (as a share of the screen), that shows the site's logo or links to its home page.
+	const HEADER_MAX_HEIGHT = 200;
+	const HEADER_MAX_HEIGHT_SHARE = 0.3;
+	const HEADER_MIN_WIDTH_SHARE = 0.6;
+	const LOGO_SELECTOR = '[class*="logo" i], [id*="logo" i], [data-testid*="logo" i], img[alt*="logo" i], [aria-label*="homepage" i], [aria-label*="home page" i]';
+
+	function isSiteHeader(element) {
+		const rect = element.getBoundingClientRect();
+		if (rect.top > 10 || !rect.height || rect.height > Math.min(HEADER_MAX_HEIGHT, innerHeight * HEADER_MAX_HEIGHT_SHARE)
+			|| rect.width < innerWidth * HEADER_MIN_WIDTH_SHARE) {
+			return false;
+		}
+		if (element.querySelector(LOGO_SELECTOR)) {
+			return true;
+		}
+		return Array.from(element.querySelectorAll("a[href]")).some(link => {
+			try {
+				const url = new URL(link.getAttribute("href"), document.baseURI);
+				return (url.pathname == "/" || url.pathname == "") && url.hostname.split(".").slice(-2).join(".") == location.hostname.split(".").slice(-2).join(".");
+			}
+			catch (e) {
+				return false;
+			}
+		});
+	}
+
+	// Puts a site's header at the top of the page, where it was when the page was at its top, so that the snapshot shows which site
+	// it's from. If that isn't where it ends up (an element around it is positioned), it's put where it is in the page instead.
+	function pinToTop(element) {
+		element.style.setProperty("position", "absolute", "important");
+		if (Math.abs(element.getBoundingClientRect().top + scrollY) > 10) {
+			element.style.setProperty("position", "static", "important");
+		}
+	}
+
+	function isAdPlace(element) {
+		const className = typeof element.className == "string" ? element.className : "";
+		const words = [element.id, className, element.getAttribute("data-testid") || ""].join(" ").toLowerCase().split(/[\s_-]+/);
+		return words.some(word => AD_MARKERS.has(word)) || AD_ID_PREFIX.test(element.id);
+	}
+
+	// Whether an element shows anything besides an ad label. Frames don't count: in an ad place they're the ad, and SingleFile
+	// removes frames anyway.
+	const MEDIA_SELECTOR = "img, picture, video, svg, canvas, object, embed";
+
+	function hasContent(element) {
+		if (element.matches(MEDIA_SELECTOR) || element.querySelector(MEDIA_SELECTOR)) {
+			return true;
+		}
+		return (element.innerText || "").split("\n").some(line => line.trim() && !AD_LABEL.test(line.trim()));
+	}
+
+	// Leaves out what covers the page rather than being part of it, like the browser's reader views do:
+	// - Fixed elements: banners, pop-ups, cookie notices, sign-in prompts and toolbars that follow scrolling. They were on the screen
+	//   when the page was shared, but in the snapshot they float over the text. Two kinds stay: the site's header, with its logo, is
+	//   put at the top of the page; a fixed element that holds most of the page's text is the page itself, and is put back in place.
+	// - Sticky elements stay where they are, but no longer follow scrolling.
+	// - The page can scroll again if a dialog stopped it.
+	// - Places for ads that are empty (their ads were in frames, which SingleFile removes) or only show their label.
+	// Returns how many elements were removed.
+	function removeOverlays(elements) {
+		const removed = { overlays: 0, adPlaces: 0 };
+		const body = document.body;
+		if (!body) {
+			return removed;
+		}
+		for (const root of [document.documentElement, body]) {
+			const style = getComputedStyle(root);
+			if (style.overflowY == "hidden") {
+				root.style.setProperty("overflow-y", "visible", "important");
+			}
+			if (style.position == "fixed") {
+				root.style.setProperty("position", "static", "important");
+			}
+		}
+		const pageTextLength = (body.innerText || "").length;
+		for (const element of elements) {
+			if (!element.isConnected || element == body || !body.contains(element) && !element.getRootNode().host) {
+				continue;
+			}
+			const position = getComputedStyle(element).position;
+			if (position == "fixed") {
+				if ((element.innerText || "").length > pageTextLength * OVERLAY_MAX_TEXT_SHARE) {
+					element.style.setProperty("position", "static", "important");
+				}
+				else if (isSiteHeader(element)) {
+					pinToTop(element);
+				}
+				else {
+					element.remove();
+					removed.overlays++;
+				}
+			}
+			else if (position == "sticky") {
+				element.style.setProperty("position", "static", "important");
+			}
+		}
+		for (const element of elements) {
+			if (!element.isConnected || !isAdPlace(element) || hasContent(element)) {
+				continue;
+			}
+			let place = element;
+			while (place.parentElement && place.parentElement != body && !hasContent(place.parentElement)) {
+				place = place.parentElement;
+			}
+			place.remove();
+			removed.adPlaces++;
+		}
+		return removed;
+	}
+
+	async function preparePage(config, removesOverlays) {
+		const elements = allElements(document);
+		defineCustomElements(elements);
+		let removed = { overlays: 0, adPlaces: 0 };
+		if (removesOverlays) {
+			// Leaving out overlays is a nicety: if it fails, the snapshot is taken with them.
+			try {
+				removed = removeOverlays(elements);
+			}
+			catch (e) {}
+		}
+		const remaining = removesOverlays ? elements.filter(element => element.isConnected) : elements;
+		await restoreCanvases(remaining);
+		await replayCanvases(remaining);
+		if (!config.loadDeferredImages) {
+			await loadDeferredImages(remaining);
+		}
+		return removed;
+	}
+
 	window.ZoteroSnapshot = {
-		capture: async function (useIOSOverrides) {
+		// - parameter removesOverlays: Whether to leave out banners, pop-ups and empty places for ads (see `removeOverlays`).
+		capture: async function (useIOSOverrides, removesOverlays) {
 			stats = { requests: 0, failures: 0, bytes: 0 };
 			const config = Object.assign({}, CONFIG, useIOSOverrides ? IOS_OVERRIDES : {});
 			const layoutWidth = document.documentElement.clientWidth;
+			const removed = await preparePage(config, removesOverlays);
 			const pageData = await singlefile.getPageData(config, { fetch: nativeFetch, frameFetch: nativeFetch });
-			return { content: pageData.content, title: pageData.title || document.title, stats, layoutWidth };
+			return {
+				content: pageData.content,
+				title: pageData.title || document.title,
+				stats,
+				layoutWidth,
+				removed,
+				hasContent: hasVisibleContent(pageData.content)
+			};
 		}
 	};
 })();

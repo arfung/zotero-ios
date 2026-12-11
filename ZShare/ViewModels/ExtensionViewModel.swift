@@ -87,6 +87,7 @@ final class ExtensionViewModel {
                 case mtimeMissing
                 case requiresBrowser
                 case snapshotFailed
+                case snapshotBlank
 
                 var isFatal: Bool {
                     switch self {
@@ -109,6 +110,7 @@ final class ExtensionViewModel {
                          .downloadedFileNotPdf,
                          .webViewError,
                          .snapshotFailed,
+                         .snapshotBlank,
                          .quotaLimit,
                          .webDavNotVerified,
                          .webDavUnauthorized,
@@ -569,6 +571,11 @@ final class ExtensionViewModel {
                                }, onFailure: { [weak self] error in
                                    guard let self = self else { return }
                                    DDLogError("ExtensionViewModel: webview could not load data - \(error)")
+                                   if case .botCheck = error as? TranslationWebViewHandler.Error {
+                                       // Show the bot check, so that the user can pass it, then load the page again.
+                                       self.handleChallenge(url)
+                                       return
+                                   }
                                    self.state.attachmentState = .failed(self.attachmentError(from: error, libraryId: nil))
                                })
                                .disposed(by: self.disposeBag)
@@ -1096,15 +1103,23 @@ final class ExtensionViewModel {
             self?.snapshotHandler = handler
             let start = Date()
             var savedFile: File?
+            var snapshotError: State.AttachmentState.Error = .snapshotFailed
             do {
-                let result = try await handler.capture(html: source.html, url: source.url)
+                let result = try await handler.capture(html: source.html, url: source.url, removesOverlays: Defaults.shared.shareExtensionSnapshotRemovesOverlays)
                 try Task.checkCancellation()
                 try fileStorage.write(Data(result.html.utf8), to: file, options: .atomic)
                 savedFile = file
                 let duration = String(format: "%.1f", Date().timeIntervalSince(start))
-                DDLogInfo("ExtensionViewModel: captured snapshot in \(duration) s - \(result.html.utf8.count) bytes, \(result.requests) requests (\(result.failedRequests) failed), laid out \(result.layoutWidth) px wide")
+                DDLogInfo("ExtensionViewModel: captured snapshot in \(duration) s - \(result.html.utf8.count) bytes, \(result.requests) requests (\(result.failedRequests) failed), laid out \(result.layoutWidth) px wide, removed \(result.removedOverlays) overlays and \(result.removedAdPlaces) ad places")
             } catch {
                 DDLogError("ExtensionViewModel: could not capture snapshot - \(error)")
+                switch error as? SnapshotWebViewHandler.Error {
+                case .botCheck, .blankPage:
+                    snapshotError = .snapshotBlank
+
+                default:
+                    break
+                }
             }
             handler.tearDown()
 
@@ -1120,14 +1135,14 @@ final class ExtensionViewModel {
             } else if case .processed = stateOnFailure {
                 // The item can still be saved, without the snapshot.
                 state.expectedAttachment = nil
-                state.attachmentState = .failed(.snapshotFailed)
+                state.attachmentState = .failed(snapshotError)
             } else {
                 state.expectedItem = nil
                 state.expectedAttachment = nil
                 state.processedAttachment = nil
                 if case .failed(.webViewError(.noSuccessfulTranslators)) = stateOnFailure {
                     // The page can still be saved as a webpage item, without the snapshot. Say why there's none.
-                    state.attachmentState = .failed(.snapshotFailed)
+                    state.attachmentState = .failed(snapshotError)
                 } else {
                     state.attachmentState = stateOnFailure
                 }

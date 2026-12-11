@@ -55,6 +55,8 @@ final class TranslationWebViewHandler: WebViewHandler {
         case incompatibleItem
         case javascriptCallMissingResult
         case noSuccessfulTranslators
+        /// The site showed a bot check instead of the page.
+        case botCheck
         case webExtractionMissingJs
         case webExtractionMissingData
     }
@@ -118,6 +120,11 @@ final class TranslationWebViewHandler: WebViewHandler {
                     return .just(.remoteFileUrl(url: url, contentType: contentType, cookies: cookies, userAgent: userAgent, referrer: referrer))
                 } else if let title = payload["title"] as? String, let html = payload["html"] as? String, let frames = payload["frames"] as? [String] {
                     DDLogInfo("TranslationWebViewHandler: extracted html")
+                    if WebpageSnapshot.isBotCheck(html: html) {
+                        // Translating it would save the bot check as a webpage, with a blank snapshot.
+                        DDLogWarn("TranslationWebViewHandler: page is a bot check - \(url.absoluteString)")
+                        return .error(Error.botCheck)
+                    }
                     let snapshot = WebpageSnapshot.Page(scriptData: payload)
                     return .just(.web(title: title, url: url, html: html, snapshot: snapshot, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer))
                 } else {

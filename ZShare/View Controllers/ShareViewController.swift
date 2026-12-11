@@ -517,6 +517,9 @@ final class ShareViewController: UIViewController {
         case .snapshotFailed:
             return L10n.Errors.Shareext.snapshotFailed
 
+        case .snapshotBlank:
+            return L10n.Errors.Shareext.snapshotBlank
+
         case .itemsNotFound:
             return L10n.Errors.Shareext.itemsNotFound
 
@@ -542,6 +545,9 @@ final class ShareViewController: UIViewController {
 
             case .webExtractionMissingData:
                 return L10n.Errors.Shareext.responseMissingData
+
+            case .botCheck:
+                return L10n.Errors.Shareext.requiresBrowser
             }
 
         case .unknown, .expired:

@@ -23,6 +23,10 @@ final class SnapshotWebViewHandler: NSObject {
         case webContentProcessTerminated
         case invalidResult
         case timedOut
+        /// The page is a bot check that a site showed instead of the requested page.
+        case botCheck
+        /// The snapshot has nothing to show, e.g. the page only appears once its own scripts run, which are off here.
+        case blankPage
     }
 
     struct Result {
@@ -33,6 +37,10 @@ final class SnapshotWebViewHandler: NSObject {
         let fetchedBytes: Int
         /// Width of the layout viewport the page was captured at, in CSS pixels.
         let layoutWidth: Int
+        /// Banners and pop-ups left out of the snapshot.
+        let removedOverlays: Int
+        /// Empty places for ads left out of the snapshot.
+        let removedAdPlaces: Int
     }
 
     private static let fetchHandlerName = "singleFileFetchHandler"
@@ -88,9 +96,13 @@ final class SnapshotWebViewHandler: NSObject {
     }
 
     /// Loads `html` with `url` as its base URL and returns a single-file snapshot of it.
+    /// - parameter removesOverlays: Whether to leave banners, pop-ups and empty places for ads out of the snapshot.
     /// - parameter useIOSOverrides: Whether to apply the iOS-specific SingleFile options in `snapshot.js` (no deferred image loading, size cap per resource).
-    func capture(html: String, url: URL, useIOSOverrides: Bool = true, timeout: TimeInterval = 30) async throws -> Result {
+    func capture(html: String, url: URL, removesOverlays: Bool, useIOSOverrides: Bool = true, timeout: TimeInterval = 30) async throws -> Result {
         pageUrl = url
+        if WebpageSnapshot.isBotCheck(html: html) {
+            throw Error.botCheck
+        }
         return try await withTimeout(seconds: timeout) { [self] in
             try await load(html: html, baseUrl: url)
             for name in Self.scripts {
@@ -101,22 +113,28 @@ final class SnapshotWebViewHandler: NSObject {
                 _ = try await webView.evaluateJavaScript(script + "\n;true;", in: nil, contentWorld: .page)
             }
             let value = try await webView.callAsyncJavaScript(
-                "return await window.ZoteroSnapshot.capture(useIOSOverrides);",
-                arguments: ["useIOSOverrides": useIOSOverrides],
+                "return await window.ZoteroSnapshot.capture(useIOSOverrides, removesOverlays);",
+                arguments: ["useIOSOverrides": useIOSOverrides, "removesOverlays": removesOverlays],
                 in: nil,
                 contentWorld: .page
             )
             guard let result = value as? [String: Any], let content = result["content"] as? String, !content.isEmpty else {
                 throw Error.invalidResult
             }
+            if (result["hasContent"] as? Bool) == false {
+                throw Error.blankPage
+            }
             let stats = result["stats"] as? [String: Any]
+            let removed = result["removed"] as? [String: Any]
             return Result(
                 html: content,
                 title: (result["title"] as? String) ?? "",
                 requests: (stats?["requests"] as? Int) ?? 0,
                 failedRequests: (stats?["failures"] as? Int) ?? 0,
                 fetchedBytes: (stats?["bytes"] as? Int) ?? 0,
-                layoutWidth: (result["layoutWidth"] as? Int) ?? 0
+                layoutWidth: (result["layoutWidth"] as? Int) ?? 0,
+                removedOverlays: (removed?["overlays"] as? Int) ?? 0,
+                removedAdPlaces: (removed?["adPlaces"] as? Int) ?? 0
             )
         }
     }

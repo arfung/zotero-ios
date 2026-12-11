@@ -36,6 +36,15 @@ struct SavingSettingsState: ViewModelState {
             Defaults.shared.shareExtensionSaveSnapshot = newValue
         }
     }
+    var snapshotRemovesOverlays: Bool {
+        get {
+            return Defaults.shared.shareExtensionSnapshotRemovesOverlays
+        }
+
+        set {
+            Defaults.shared.shareExtensionSnapshotRemovesOverlays = newValue
+        }
+    }
 
     func cleanup() {}
 }

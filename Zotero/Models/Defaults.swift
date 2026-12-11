@@ -59,6 +59,9 @@ final class Defaults {
     @UserDefault(key: "ShareExtensionSaveSnapshot", defaultValue: true)
     var shareExtensionSaveSnapshot: Bool
 
+    @UserDefault(key: "ShareExtensionSnapshotRemovesOverlays", defaultValue: true)
+    var shareExtensionSnapshotRemovesOverlays: Bool
+
     @UserDefault(key: "ShowSubcollectionItems", defaultValue: false, defaults: .standard, didChangeNotificationName: .showSubcollectionItemsChanged)
     var showSubcollectionItems: Bool
 
@@ -263,6 +266,7 @@ final class Defaults {
         shareExtensionIncludeTags = true
         shareExtensionIncludeAttachment = true
         shareExtensionSaveSnapshot = true
+        shareExtensionSnapshotRemovesOverlays = true
         selectedLibraryId = .custom(.myLibrary)
         selectedCollectionId = .custom(.all)
         webDavUrl = nil

@@ -468,6 +468,7 @@ extension BaseItemsViewController: MainMenuActions {
         #selector(Actions.zoteroCopyCitation(_:)): .copyCitation,
         #selector(Actions.zoteroCopyBibliography(_:)): .copyBibliography,
         #selector(Actions.zoteroCreateBibliographyFromItems(_:)): .createBibliography,
+        #selector(Actions.zoteroGenerateReportFromItems(_:)): .generateReport,
         #selector(Actions.zoteroExportItems(_:)): .export,
         #selector(Actions.zoteroAddToCollection(_:)): .addToCollection,
         #selector(Actions.zoteroRemoveFromCollection(_:)): .removeFromCollection,
@@ -585,6 +586,7 @@ extension BaseItemsViewController: MainMenuActions {
     }
     @objc func zoteroExportItems(_ sender: Any?) { performItemAction(for: #selector(zoteroExportItems(_:))) }
     @objc func zoteroCreateBibliographyFromItems(_ sender: Any?) { performItemAction(for: #selector(zoteroCreateBibliographyFromItems(_:))) }
+    @objc func zoteroGenerateReportFromItems(_ sender: Any?) { performItemAction(for: #selector(zoteroGenerateReportFromItems(_:))) }
     @objc func zoteroAddToCollection(_ sender: Any?) { performItemAction(for: #selector(zoteroAddToCollection(_:))) }
     @objc func zoteroRemoveFromCollection(_ sender: Any?) { performItemAction(for: #selector(zoteroRemoveFromCollection(_:))) }
     @objc func zoteroRemoveFromRecentlyRead(_ sender: Any?) { performItemAction(for: #selector(zoteroRemoveFromRecentlyRead(_:))) }

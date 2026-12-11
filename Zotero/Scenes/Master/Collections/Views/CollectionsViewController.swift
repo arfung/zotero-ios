@@ -269,7 +269,7 @@ extension CollectionsViewController: MainMenuActions {
             guard library.metadataEditable, case .collection = selectedCollection?.identifier else { return false }
             return true
 
-        case #selector(zoteroCreateBibliographyFromCollection(_:)), #selector(zoteroExportCollection(_:)):
+        case #selector(zoteroCreateBibliographyFromCollection(_:)), #selector(zoteroGenerateReportFromCollection(_:)), #selector(zoteroExportCollection(_:)):
             guard case .collection = selectedCollection?.identifier else { return false }
             return true
 
@@ -321,6 +321,11 @@ extension CollectionsViewController: MainMenuActions {
     @objc func zoteroCreateBibliographyFromCollection(_ sender: Any?) {
         guard let selectedCollection else { return }
         viewModel.process(action: .loadItemKeysForBibliography(selectedCollection))
+    }
+
+    @objc func zoteroGenerateReportFromCollection(_ sender: Any?) {
+        guard let selectedCollection, case .collection(let key) = selectedCollection.identifier else { return }
+        coordinatorDelegate?.showReport(scope: .collection(key: key, libraryId: viewModel.state.library.identifier), name: selectedCollection.name)
     }
 
     @objc func zoteroExportCollection(_ sender: Any?) {

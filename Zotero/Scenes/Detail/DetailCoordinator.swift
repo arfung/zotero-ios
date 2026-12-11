@@ -867,7 +867,7 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         ExportCoordinator.present(from: presenter, scope: .items(keys: itemIds, libraryId: libraryId), name: name, controllers: controllers, parent: self)
     }
 
-    /// The items list's Share: the share sheet with the Quick Copy bibliography, and Create Bibliography… and Export… for other formats.
+    /// The items list's Share: the share sheet with the Quick Copy bibliography, and Create Bibliography…, Generate Report… and Export… for other formats.
     func showShare(using presenter: UIViewController, button: UIBarButtonItem?, for itemIds: [String], libraryId: LibraryIdentifier) {
         DDLogInfo("DetailCoordinator: show share for \(itemIds)")
         guard let citationController = controllers.userControllers?.citationController else { return }
@@ -880,6 +880,10 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
             createBibliography: { [weak self, weak presenter] in
                 guard let self, let presenter else { return }
                 showCiteExport(using: presenter, for: itemIds, libraryId: libraryId)
+            },
+            generateReport: { [weak self, weak presenter] in
+                guard let self, let presenter else { return }
+                showReport(using: presenter, for: itemIds, libraryId: libraryId)
             },
             export: { [weak self, weak presenter] in
                 self?.showExport(using: presenter, for: itemIds, libraryId: libraryId)

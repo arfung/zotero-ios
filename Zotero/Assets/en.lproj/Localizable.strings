@@ -230,6 +230,7 @@
 "settings.general.show_items_in_spotlight_subtitle" = "Find items by title, creator, tag or abstract in Spotlight search. The index stays on this device.";
 "report.menu" = "Generate Report…";
 "report.collection_menu" = "Generate Report from Collection…";
+"report.items_menu" = "Generate Report from Items…";
 "report.parent_item" = "Parent Item:";
 "report.notes" = "Notes:";
 "report.tags" = "Tags:";

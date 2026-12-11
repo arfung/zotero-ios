@@ -279,7 +279,7 @@ th {
 	white-space: normal;
 }
 
-td {
+td, li, p, a {
 	overflow-wrap: anywhere;
 }
 """
@@ -311,6 +311,11 @@ h2 {
 a {
 	color: inherit;
 	text-decoration: none;
+}
+
+/* Not in desktop's sheet: long file names and URLs would run off the page */
+td, li, p, a {
+	overflow-wrap: anywhere;
 }
 """
 }

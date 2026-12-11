@@ -12,7 +12,7 @@ import CocoaLumberjackSwift
 import RxSwift
 
 /// The items list's Share: the system share sheet with the selected items' bibliography in the Quick Copy style, rendered only once an activity is chosen,
-/// plus "Create Bibliography…" and "Export…" for the other formats.
+/// plus "Create Bibliography…", "Generate Report…" and "Export…" for the other formats.
 enum ItemsShareSheet {
     static func present(
         from presenter: UIViewController,
@@ -21,12 +21,14 @@ enum ItemsShareSheet {
         libraryId: LibraryIdentifier,
         citationController: CitationController,
         createBibliography: @escaping () -> Void,
+        generateReport: @escaping () -> Void,
         export: @escaping () -> Void
     ) {
         // Custom activities only record what to do: the sheet they open is presented once the share sheet is gone
         var pendingAction: (() -> Void)?
         let activities = [
             ItemsShareActivity(kind: .createBibliography) { pendingAction = createBibliography },
+            ItemsShareActivity(kind: .generateReport) { pendingAction = generateReport },
             ItemsShareActivity(kind: .export) { pendingAction = export }
         ]
         let provider = BibliographyItemProvider(itemIds: itemIds, libraryId: libraryId, citationController: citationController)

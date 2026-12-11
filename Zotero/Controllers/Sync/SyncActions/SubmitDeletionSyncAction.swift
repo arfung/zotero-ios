@@ -72,6 +72,11 @@ struct SubmitDeletionSyncAction: SyncAction {
                         for (libraryId, keys) in groupedSettings {
                             requests.insert(DeleteObjectsDbRequest<RLastReadDate>(keys: keys, libraryId: libraryId), at: 0)
                         }
+                        // Unless colors were assigned again meanwhile, which will be uploaded
+                        if keys.contains(TagColorsSyncState.settingKey),
+                           try coordinator.perform(request: ReadTagColorEntriesDbRequest(libraryId: self.libraryId)).isEmpty {
+                            TagColorsSyncState.clear(libraryId: self.libraryId, token: nil)
+                        }
                     }
 
                     try coordinator.perform(writeRequests: requests)

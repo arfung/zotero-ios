@@ -84,6 +84,69 @@ struct TagFilterActionHandler: ViewModelActionHandler, BackgroundDbProcessingAct
 
         case .assignTag(let name, let itemKeys, let libraryId):
             assign(tagName: name, toItemKeys: itemKeys, libraryId: libraryId, viewModel: viewModel)
+
+        case .renameTag(let oldName, let newName, let libraryId):
+            let newName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !newName.isEmpty, newName != oldName else { return }
+            // As on desktop, a selected tag stays selected under its new name
+            if viewModel.state.selectedTags.contains(oldName) {
+                update(viewModel: viewModel) { state in
+                    state.selectedTags.remove(oldName)
+                    state.selectedTags.insert(newName)
+                    state.changes = .selection
+                }
+            }
+            edit(with: RenameTagDbRequest(libraryId: libraryId, oldName: oldName, newName: newName), changesColors: true, libraryId: libraryId, viewModel: viewModel)
+
+        case .deleteTag(let name, let libraryId):
+            if viewModel.state.selectedTags.contains(name) {
+                update(viewModel: viewModel) { state in
+                    state.selectedTags.remove(name)
+                    state.changes = .selection
+                }
+            }
+            edit(with: DeleteTagsFromLibraryDbRequest(libraryId: libraryId, names: [name]), changesColors: true, libraryId: libraryId, viewModel: viewModel)
+
+        case .splitTag(let name, let newNames, let libraryId):
+            if viewModel.state.selectedTags.contains(name) {
+                update(viewModel: viewModel) { state in
+                    state.selectedTags.remove(name)
+                    state.changes = .selection
+                }
+            }
+            edit(with: SplitTagDbRequest(libraryId: libraryId, name: name, newNames: newNames), changesColors: false, libraryId: libraryId, viewModel: viewModel)
+
+        case .setTagColor(let name, let color, let position, let libraryId):
+            edit(with: SetTagColorDbRequest(libraryId: libraryId, name: name, color: color, position: position), changesColors: true, libraryId: libraryId, viewModel: viewModel)
+        }
+    }
+
+    /// Performs an edit of the tags of a library and loads the tags again. Tags without items, such as colored ones, change no item, which would
+    /// otherwise reload them.
+    private func edit<Request: DbRequest>(with request: Request, changesColors: Bool, libraryId: LibraryIdentifier, viewModel: ViewModel<TagFilterActionHandler>) {
+        perform(request: request) { [weak viewModel] error in
+            inMainThread {
+                guard let viewModel else { return }
+                if let error {
+                    DDLogError("TagFilterActionHandler: can't edit tags - \(error)")
+                    update(viewModel: viewModel) { state in
+                        state.error = .tagEditFailed
+                    }
+                    return
+                }
+                if changesColors && TagColorsSyncState.pendingToken(for: libraryId) != nil {
+                    NotificationCenter.default.post(name: .tagColorsChanged, object: libraryId)
+                }
+                if let parameters = viewModel.state.loadParameters {
+                    // The selection may have changed with the edit (a renamed or deleted tag), while the items haven't been filtered by it yet
+                    let selected = viewModel.state.selectedTags
+                    var filters = parameters.filters.filter({ $0.tags == nil })
+                    if !selected.isEmpty {
+                        filters.append(.tags(selected))
+                    }
+                    load(with: filters, collectionId: parameters.collectionId, libraryId: parameters.libraryId, in: viewModel)
+                }
+            }
         }
     }
 
@@ -132,6 +195,9 @@ struct TagFilterActionHandler: ViewModelActionHandler, BackgroundDbProcessingAct
     }
 
     private func load(with filters: [ItemsFilter], collectionId: CollectionIdentifier, libraryId: LibraryIdentifier, in viewModel: ViewModel<TagFilterActionHandler>) {
+        update(viewModel: viewModel, notifyListeners: false) { state in
+            state.loadParameters = TagFilterState.LoadParameters(filters: filters, collectionId: collectionId, libraryId: libraryId)
+        }
         // Creating local copies of required state properties, so we avoid an exclusivity violation, if the main thread updates the state while the background queue reads it at the same time.
         let showAutomatic = viewModel.state.showAutomatic
         let selectedTags = filters.compactMap({ $0.tags }).first ?? []

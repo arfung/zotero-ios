@@ -22,4 +22,8 @@ enum TagFilterAction {
     case loadAutomaticCount(LibraryIdentifier)
     case deleteAutomatic(LibraryIdentifier)
     case assignTag(name: String, toItemKeys: Set<String>, libraryId: LibraryIdentifier)
+    case renameTag(oldName: String, newName: String, libraryId: LibraryIdentifier)
+    case deleteTag(name: String, libraryId: LibraryIdentifier)
+    case splitTag(name: String, newNames: [String], libraryId: LibraryIdentifier)
+    case setTagColor(name: String, color: String?, position: Int?, libraryId: LibraryIdentifier)
 }

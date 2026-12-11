@@ -16,4 +16,6 @@ extension Notification.Name {
     // Sent when Defaults.shared.showSubcollectionItems changes.
     static let showSubcollectionItemsChanged = Notification.Name(rawValue: "org.zotero.Defaults.shared.showSubcollectionItemsChanged")
     static let showItemsInSpotlightChanged = Notification.Name(rawValue: "org.zotero.Defaults.shared.showItemsInSpotlightChanged")
+    // Sent when the tag colors of a library were changed by the user, with the `LibraryIdentifier` as object, so that they are uploaded.
+    static let tagColorsChanged = Notification.Name(rawValue: "org.zotero.TagColorsChanged")
 }

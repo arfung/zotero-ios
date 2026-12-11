@@ -445,9 +445,11 @@ extension NSPredicate {
         return NSPredicate(format: "fileDownloaded = %@", NSNumber(booleanLiteral: downloaded))
     }
 
+    /// Tags which no item will have after the given typed tags are deleted. Colored tags are kept: desktop keeps the colors of tags which
+    /// no item has, and they are uploaded with the `tagColors` setting.
     static var baseTagsToDelete: NSPredicate {
         let count = NSPredicate(format: "tag.tags.@count == 1")
-        let special = NSPredicate(format: "tag.color == %@ or tag.emojiGroup == nil", "")
-        return NSCompoundPredicate(andPredicateWithSubpredicates: [special, count])
+        let uncolored = NSPredicate(format: "tag.color == %@", "")
+        return NSCompoundPredicate(andPredicateWithSubpredicates: [uncolored, count])
     }
 }

@@ -63,6 +63,10 @@ final class Controllers {
     fileprivate var needsSchemaDatasetFieldIssueFix: Bool
     @UserDefault(key: "TagOrderNeedsSync", defaultValue: true)
     fileprivate var tagOrderNeedsSync: Bool
+    /// Colored tags without items used to be deleted locally, which lost their colors. Downloading the settings again restores them before
+    /// colors edited here are uploaded.
+    @UserDefault(key: "TagColorsNeedResync", defaultValue: true)
+    fileprivate var tagColorsNeedResync: Bool
 
     private static func apiConfiguration(schemaVersion: Int) -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.default
@@ -440,9 +444,10 @@ final class UserControllers {
                 try coordinator.perform(request: FixSchemaIssueDbRequest())
                 controllers?.needsSchemaDatasetFieldIssueFix = false
             }
-            if controllers?.tagOrderNeedsSync == true {
+            if controllers?.tagOrderNeedsSync == true || controllers?.tagColorsNeedResync == true {
                 try coordinator.perform(request: ResetSettingsVersionDbRequest())
                 controllers?.tagOrderNeedsSync = false
+                controllers?.tagColorsNeedResync = false
             }
         })
 

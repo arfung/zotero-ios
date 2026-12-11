@@ -13,6 +13,11 @@ final class TableViewDiffableDataSource<Section: Hashable, Row: Hashable>: UITab
     var moveRow: ((IndexPath, IndexPath) -> Void)?
     var canEditRow: ((IndexPath) -> Bool)?
     var commitEditingStyle: ((UITableViewCell.EditingStyle, IndexPath) -> Void)?
+    var titleForHeader: ((Int) -> String?)?
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        return self.titleForHeader?(section)
+    }
 
     override func tableView(_ tableView: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool {
         return self.canMoveRow?(indexPath) ?? false

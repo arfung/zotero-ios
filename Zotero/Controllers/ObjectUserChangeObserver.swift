@@ -26,11 +26,23 @@ final class RealmObjectUserChangeObserver: ObjectUserChangeObserver {
     private var pagesToken: NotificationToken?
     private var lastReadToken: NotificationToken?
     private var lastReadAloudPositionsToken: NotificationToken?
+    private var tagColorsObserver: NSObjectProtocol?
 
     init(dbStorage: DbStorage) {
         self.dbStorage = dbStorage
         self.observable = PublishSubject()
         self.setupObserving()
+        // Tag colors are stored in tags, which aren't observed, see `TagColorsSyncState`.
+        tagColorsObserver = NotificationCenter.default.addObserver(forName: .tagColorsChanged, object: nil, queue: .main) { [weak self] notification in
+            guard let libraryId = notification.object as? LibraryIdentifier else { return }
+            self?.observable.on(.next([libraryId]))
+        }
+    }
+
+    deinit {
+        if let tagColorsObserver {
+            NotificationCenter.default.removeObserver(tagColorsObserver)
+        }
     }
 
     private func setupObserving() {

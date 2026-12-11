@@ -14,6 +14,7 @@ import RxSwift
 protocol ItemDetailCollectionViewHandlerDelegate: AnyObject {
     func isDownloadingFromNavigationBar(for key: String) -> Bool
     func getStructuredText(for attachment: Attachment)
+    func confirmRemovingAllTags()
 }
 
 protocol FocusableCell: UICollectionViewCell {
@@ -1097,7 +1098,10 @@ extension ItemDetailCollectionViewHandler: UICollectionViewDelegate {
             actions.append(UIAction(title: L10n.delete, image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
                 self?.viewModel.process(action: .deleteTag(tag))
             })
-            return UIMenu(title: "", children: actions)
+            let removeAll = UIAction(title: L10n.Tags.removeAll, image: UIImage(systemName: "tag.slash"), attributes: .destructive) { [weak self] _ in
+                self?.delegate?.confirmRemovingAllTags()
+            }
+            return UIMenu(title: "", children: [UIMenu(options: .displayInline, children: actions), UIMenu(options: .displayInline, children: [removeAll])])
         }
 
         func createContextMenu(for field: ItemDetailState.Field) -> UIMenu? {

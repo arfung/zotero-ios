@@ -18,7 +18,8 @@ struct StoreSettingsDbRequest: DbRequest {
     var needsWrite: Bool { return true }
 
     func process(in database: Realm) throws {
-        if let response = response.tagColors {
+        // Colors changed here and not uploaded yet replace the remote ones when they're uploaded, as desktop's unsynced settings do.
+        if let response = response.tagColors, TagColorsSyncState.pendingToken(for: libraryId) == nil {
             syncTagColors(tags: response.value, in: database)
         }
 

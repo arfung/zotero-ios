@@ -44,6 +44,21 @@ final class DragDropController: @unchecked Sendable {
         }
     }
 
+    /// Annotations dragged from the sidebar of a reader. Dropped on a tag of the tag selector, they get the tag, as annotation rows do on desktop.
+    final class AnnotationsLocalContext: @unchecked Sendable {
+        let libraryIdentifier: LibraryIdentifier
+        private(set) var keys: Set<String>
+
+        init(libraryIdentifier: LibraryIdentifier) {
+            self.libraryIdentifier = libraryIdentifier
+            keys = []
+        }
+
+        func add(key: String) -> Bool {
+            return keys.insert(key).inserted
+        }
+    }
+
     private unowned var citationController: CitationController
     private let disposeBag: DisposeBag
 

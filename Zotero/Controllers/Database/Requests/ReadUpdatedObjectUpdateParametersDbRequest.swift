@@ -24,14 +24,25 @@ struct ReadUpdatedSettingsUpdateParametersDbRequest: DbResponseRequest {
     var needsWrite: Bool { return false }
 
     func process(in database: Realm) throws -> ReadUpdatedParametersResponse {
+        var parameters: [[String: Any]] = []
+        var uuids: [String: [String]] = [:]
+
+        // Tag colors are a setting of each library, groups included. Removing all of them deletes the setting, see `ReadLibrariesDataDbRequest`.
+        if let token = TagColorsSyncState.pendingToken(for: libraryId) {
+            let entries = LibraryTagColors.entries(in: libraryId, database: database)
+            if !entries.isEmpty {
+                let value = entries.map({ ["name": $0.name, "color": $0.color] })
+                parameters.append([TagColorsSyncState.settingKey: ["value": value]])
+                uuids[TagColorsSyncState.settingKey] = [token]
+            }
+        }
+
         switch self.libraryId {
         case .group:
-            return ReadUpdatedParametersResponse(parameters: [], changeUuids: [:])
+            return ReadUpdatedParametersResponse(parameters: parameters, changeUuids: uuids)
 
         case .custom:
             // Page indices and last-read dates are submitted only for user library, even though they are assigned to groups also.
-            var parameters: [[String: Any]] = []
-            var uuids: [String: [String]] = [:]
             let changedIndices = database.objects(RPageIndex.self).filter(.changesWithoutDeletions)
             update(parameters: &parameters, uuids: &uuids, forUpdatedObjects: changedIndices)
             let changedDates = database.objects(RLastReadDate.self).filter(.changesWithoutDeletions)

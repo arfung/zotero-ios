@@ -20,6 +20,13 @@ struct TagFilterState: ViewModelState {
         case loadingFailed
         case deletionFailed
         case tagAssignFailed
+        case tagEditFailed
+    }
+
+    struct LoadParameters {
+        let filters: [ItemsFilter]
+        let collectionId: CollectionIdentifier
+        let libraryId: LibraryIdentifier
     }
 
     struct Changes: OptionSet {
@@ -41,6 +48,13 @@ struct TagFilterState: ViewModelState {
     var error: Error?
     var automaticCount: Int?
     var changes: Changes
+    /// Parameters of the last load, to load the tags again after they are edited.
+    var loadParameters: LoadParameters?
+
+    /// Colored tags of the library in their order, also when the tags are filtered by search.
+    var coloredTags: [Tag] {
+        return (snapshot ?? tags).map({ $0.tag }).filter({ !$0.color.isEmpty })
+    }
 
     init(selectedTags: Set<String>, showAutomatic: Bool, displayAll: Bool) {
         tags = []

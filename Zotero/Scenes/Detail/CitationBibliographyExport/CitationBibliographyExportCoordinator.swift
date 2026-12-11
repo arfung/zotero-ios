@@ -117,7 +117,11 @@ final class CitationBibliographyExportCoordinator: NSObject, Coordinator {
 
 extension CitationBibliographyExportCoordinator: CitationBibliographyExportCoordinatorDelegate {
     func showStylePicker(picked: @escaping (Style) -> Void) {
-        let handler = StylePickerActionHandler(dbStorage: controllers.bundledDataStorage)
+        let handler = StylePickerActionHandler(
+            dbStorage: controllers.bundledDataStorage,
+            citationController: controllers.userControllers?.citationController,
+            preview: .init(itemKey: itemIds.first, libraryId: libraryId, localeId: viewModel?.state.localeId ?? Defaults.shared.exportLocaleId)
+        )
         let state = StylePickerState(selected: Defaults.shared.exportStyleId)
         let viewModel = ViewModel(initialState: state, handler: handler)
 

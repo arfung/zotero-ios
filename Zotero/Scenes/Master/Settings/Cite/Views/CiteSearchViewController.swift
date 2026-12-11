@@ -67,6 +67,15 @@ class CiteSearchViewController: UIViewController {
             }
         }
 
+        if state.changes.contains(.preview), let styleId = state.updatedPreviewId {
+            var snapshot = dataSource.snapshot()
+            let styles = snapshot.itemIdentifiers.filter({ $0.id == styleId })
+            if !styles.isEmpty {
+                snapshot.reconfigureItems(styles)
+                dataSource.apply(snapshot, animatingDifferences: false)
+            }
+        }
+
         if state.changes.contains(.styles) {
             let styles = state.filtered ?? state.styles
 
@@ -81,12 +90,23 @@ class CiteSearchViewController: UIViewController {
 
     private func setupTableView() {
         self.tableView.delegate = self
-        self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Cell")
+        self.tableView.register(SubtitleCell.self, forCellReuseIdentifier: "Cell")
 
-        self.dataSource = UITableViewDiffableDataSource(tableView: self.tableView, cellProvider: { tableView, indexPath, style in
+        self.dataSource = UITableViewDiffableDataSource(tableView: self.tableView, cellProvider: { [weak self] tableView, indexPath, style in
             let cell = tableView.dequeueReusableCell(withIdentifier: "Cell", for: indexPath)
             cell.textLabel?.text = style.title
-            cell.detailTextLabel?.text = Formatter.sqlFormat.string(from: style.updated)
+            cell.textLabel?.numberOfLines = 0
+            cell.detailTextLabel?.textColor = .secondaryLabel
+            cell.detailTextLabel?.numberOfLines = 4
+            if let preview = self?.viewModel.state.previews[style.id], !preview.isEmpty {
+                cell.detailTextLabel?.text = preview
+            } else {
+                cell.detailTextLabel?.text = Formatter.sqlFormat.string(from: style.updated)
+                // Load the preview after the table has finished asking for cells, since it reloads this cell.
+                DispatchQueue.main.async {
+                    self?.viewModel.process(action: .loadPreview(style))
+                }
+            }
             return cell
         })
     }
@@ -112,5 +132,16 @@ extension CiteSearchViewController: UITableViewDelegate {
             self.pickAction(style)
             self.navigationController?.popViewController(animated: true)
         }
+    }
+}
+
+/// A cell with the style's name and, under it, its sample citation from the style repository.
+private final class SubtitleCell: UITableViewCell {
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: .subtitle, reuseIdentifier: reuseIdentifier)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 }

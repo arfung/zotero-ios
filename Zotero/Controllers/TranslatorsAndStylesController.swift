@@ -9,6 +9,7 @@
 import Foundation
 
 import CocoaLumberjackSwift
+import RealmSwift
 import RxCocoa
 import RxSwift
 import ZIPFoundation
@@ -525,6 +526,48 @@ final class TranslatorsAndStylesController {
         }
     }
 
+    /// Removes every installed style, including ones the user added, and installs the bundled styles again. The Quick Copy and
+    /// bibliography styles go back to the default style when theirs was removed.
+    /// - parameter completion: Called on the main queue, with the error if the styles couldn't be restored.
+    func resetStylesToBundle(completion: @escaping (Swift.Error?) -> Void) {
+        queue.async(flags: .barrier) { [weak self] in
+            guard let self else { return }
+            do {
+                DDLogInfo("TranslatorsAndStylesController: reset styles to bundle")
+                try dbQueue.sync {
+                    try self.dbStorage.perform(request: DeleteAllStylesDbRequest(), on: self.dbQueue)
+                }
+                if fileStorage.has(Files.styles) {
+                    try fileStorage.remove(Files.styles)
+                }
+                try fileStorage.createDirectories(for: Files.styles)
+                try syncStylesWithBundledData()
+                lastStylesCommitHash = try loadLastStylesCommitHash()
+
+                let installedIds: Set<String> = try dbQueue.sync {
+                    let styles = try self.dbStorage.perform(request: ReadInstalledStylesDbRequest(), on: self.dbQueue)
+                    let ids = Set(styles.map({ $0.identifier }))
+                    styles.realm?.invalidate()
+                    return ids
+                }
+                inMainThread {
+                    if !installedIds.contains(Defaults.shared.quickCopyStyleId) {
+                        Defaults.shared.quickCopyStyleId = Defaults.defaultStyleId
+                    }
+                    if !installedIds.contains(Defaults.shared.exportStyleId) {
+                        Defaults.shared.exportStyleId = Defaults.defaultStyleId
+                    }
+                    completion(nil)
+                }
+            } catch let error {
+                DDLogError("TranslatorsAndStylesController: can't reset styles to bundle - \(error)")
+                inMainThread {
+                    completion(error)
+                }
+            }
+        }
+    }
+
     /// Reset local translators to match bundled translators.
     private func _resetToBundle() throws {
         // Load bundled data
@@ -973,5 +1016,14 @@ final class TranslatorsAndStylesController {
         lastTimestamp = timestamp
         lastTranslatorCommitHash = hash
         lastTranslatorDeleted = deleted
+    }
+}
+
+/// Deletes every style, installed or not, so that the bundled styles can be installed again.
+private struct DeleteAllStylesDbRequest: DbRequest {
+    var needsWrite: Bool { return true }
+
+    func process(in database: Realm) throws {
+        database.delete(database.objects(RStyle.self))
     }
 }

@@ -177,14 +177,14 @@ class CitationController: NSObject {
         }
         let citationWebViewHandler = CitationWebViewHandler(webView: webView)
         var isNoteStyle = false
-        return loadStyleData(controller: self, for: styleId)
+        return Self.loadStyleData(controller: self, for: styleId)
             .subscribe(on: backgroundScheduler)
             .observe(on: backgroundScheduler)
             .flatMap { [weak self] styleData -> Single<(String, String, String, Bool)> in
                 guard let self else { return .error(Error.deinitialized) }
                 let styleLocaleId = styleData.defaultLocaleId ?? localeId
                 isNoteStyle = styleData.isNoteStyle
-                return loadEncodedXmls(controller: self, styleFilename: styleData.filename, localeId: styleLocaleId).flatMap { .just(($0.0, styleLocaleId, $0.1, styleData.supportsBibliography)) }
+                return Self.loadEncodedXmls(controller: self, styleFilename: styleData.filename, localeId: styleLocaleId).flatMap { .just(($0.0, styleLocaleId, $0.1, styleData.supportsBibliography)) }
             }
             .flatMap { styleXML, styleLocaleId, localeXML, supportsBibliography -> Single<(String, String, String, Bool, String, String)> in
                 return Self.loadBundledFiles().flatMap { .just((styleXML, styleLocaleId, localeXML, supportsBibliography, $0, $1)) }
@@ -216,47 +216,47 @@ class CitationController: NSObject {
                 self?.citationWebViewHandlerBySession[session] = citationWebViewHandler
             })
             .observe(on: MainScheduler.instance)
+    }
 
-        /// Loads style data.
-        /// - parameter styleId: Identifier of style
-        /// - returns: Style data.
-        func loadStyleData(controller: CitationController, for styleId: String) -> Single<StyleData> {
-            return .create { [weak controller] subscriber in
-                guard let controller else { return Disposables.create() }
-                do {
-                    let style = try controller.bundledDataStorage.perform(request: ReadStyleDbRequest(identifier: styleId), on: controller.backgroundQueue)
-                    let data = StyleData(style: style)
-                    style.realm?.invalidate()
-                    subscriber(.success(data))
-                } catch let error {
-                    DDLogError("CitationController: can't load style - \(error)")
-                    subscriber(.failure(Error.styleOrLocaleMissing))
-                }
-                return Disposables.create()
+    /// Loads style data.
+    /// - parameter styleId: Identifier of style
+    /// - returns: Style data.
+    private static func loadStyleData(controller: CitationController, for styleId: String) -> Single<StyleData> {
+        return .create { [weak controller] subscriber in
+            guard let controller else { return Disposables.create() }
+            do {
+                let style = try controller.bundledDataStorage.perform(request: ReadStyleDbRequest(identifier: styleId), on: controller.backgroundQueue)
+                let data = StyleData(style: style)
+                style.realm?.invalidate()
+                subscriber(.success(data))
+            } catch let error {
+                DDLogError("CitationController: can't load style - \(error)")
+                subscriber(.failure(Error.styleOrLocaleMissing))
             }
+            return Disposables.create()
         }
+    }
 
-        func loadEncodedXmls(controller: CitationController, styleFilename: String, localeId: String) -> Single<(String, String)> {
-            return .create { [weak controller] subscriber in
-                guard let controller else { return Disposables.create() }
-                guard let localeUrl = Bundle.main.url(forResource: "locales-\(localeId)", withExtension: "xml", subdirectory: "Bundled/locales") else {
-                    DDLogError("CitationController: can't load locale xml")
-                    subscriber(.failure(Error.styleOrLocaleMissing))
-                    return Disposables.create()
-                }
-
-                do {
-                    let localeData = try Data(contentsOf: localeUrl)
-                    let styleData = try controller.fileStorage.read(Files.style(filename: styleFilename))
-
-                    subscriber(.success((WebViewEncoder.encodeForJavascript(styleData), WebViewEncoder.encodeForJavascript(localeData))))
-                } catch let error {
-                    DDLogError("CitationController: can't read locale or style - \(error)")
-                    subscriber(.failure(Error.styleOrLocaleMissing))
-                }
-
+    private static func loadEncodedXmls(controller: CitationController, styleFilename: String, localeId: String) -> Single<(String, String)> {
+        return .create { [weak controller] subscriber in
+            guard let controller else { return Disposables.create() }
+            guard let localeUrl = Bundle.main.url(forResource: "locales-\(localeId)", withExtension: "xml", subdirectory: "Bundled/locales") else {
+                DDLogError("CitationController: can't load locale xml")
+                subscriber(.failure(Error.styleOrLocaleMissing))
                 return Disposables.create()
             }
+
+            do {
+                let localeData = try Data(contentsOf: localeUrl)
+                let styleData = try controller.fileStorage.read(Files.style(filename: styleFilename))
+
+                subscriber(.success((WebViewEncoder.encodeForJavascript(styleData), WebViewEncoder.encodeForJavascript(localeData))))
+            } catch let error {
+                DDLogError("CitationController: can't read locale or style - \(error)")
+                subscriber(.failure(Error.styleOrLocaleMissing))
+            }
+
+            return Disposables.create()
         }
     }
 
@@ -375,6 +375,133 @@ class CitationController: NSObject {
             data["tags"] = [] as [Any]
 
             return data
+        }
+    }
+
+    // MARK: - Style previews
+
+    /// A sample citation and bibliography entry in one style, shown under the style's name in style lists.
+    struct StylePreview: Equatable {
+        let citation: String
+        let bibliography: String?
+
+        /// The citation, and the bibliography entry when it says more than the citation does (as in note styles, whose citation is a full note).
+        var text: String {
+            guard let bibliography, !bibliography.isEmpty, bibliography != citation else { return citation }
+            return citation + "\n" + bibliography
+        }
+    }
+
+    /// Key of the built-in item that previews are made from when no item is selected.
+    private static let previewItemKey = "PREVIEW1"
+
+    /// A journal article, as Zotero item JSON, that previews are made from when no item is selected.
+    private static var previewItemJson: String {
+        let item: [String: Any] = [
+            "key": previewItemKey,
+            "version": 0,
+            "itemType": "journalArticle",
+            "title": "An adaptable metric shapes perceptual space",
+            "creators": [
+                ["creatorType": "author", "firstName": "Rumi", "lastName": "Hisakata"],
+                ["creatorType": "author", "firstName": "Shin'ya", "lastName": "Nishida"],
+                ["creatorType": "author", "firstName": "Alan", "lastName": "Johnston"]
+            ],
+            "publicationTitle": "Current Biology",
+            "journalAbbreviation": "Curr Biol",
+            "volume": "26",
+            "issue": "14",
+            "pages": "1911-1915",
+            "date": "2016-07-25",
+            "DOI": "10.1016/j.cub.2016.05.047",
+            "language": "en",
+            "relations": [] as [Any],
+            "collections": [] as [Any],
+            "tags": [] as [Any],
+            "uri": cslId(for: previewItemKey)
+        ]
+        return WebViewEncoder.encodeAsJSONForJavascript([item])
+    }
+
+    /// Renders a preview in each of the given styles, one after another, from the given item or, without one, from a built-in journal article.
+    /// Styles that can't be rendered are skipped. The web view used is removed when the observable completes or is disposed of.
+    func stylePreviews(for styleIds: [String], itemKey: String?, libraryId: LibraryIdentifier?, localeId: String) -> Observable<(String, StylePreview)> {
+        guard !styleIds.isEmpty else { return .empty() }
+        guard let webView = webViewProvider?.addWebView(configuration: nil) else { return .error(Error.webViewNotProvided) }
+        let handler = CitationWebViewHandler(webView: webView)
+        let engineOptions = WebViewEncoder.encodeAsJSONForJavascript(["automaticJournalAbbreviations": Defaults.shared.citeAutomaticJournalAbbreviations])
+
+        return Self.loadBundledFiles()
+            .flatMap { [weak self] schema, dateFormats -> Single<(String, String, String, String)> in
+                guard let self else { return .error(Error.deinitialized) }
+                let sample: (String, String, String, String) = (schema, dateFormats, Self.previewItemJson, Self.previewItemKey)
+                guard let itemKey, let libraryId else { return .just(sample) }
+                // Notes and attachments can't be cited, so the sample stands in for them.
+                return Self.loadItemJsons(controller: self, for: [itemKey], libraryId: libraryId)
+                    .flatMap { .just((schema, dateFormats, $0, itemKey)) }
+                    .catchAndReturn(sample)
+            }
+            .subscribe(on: backgroundScheduler)
+            .observe(on: MainScheduler.instance)
+            .flatMap { schema, dateFormats, itemJsons, citedKey -> Single<(String, String)> in
+                return handler.getItemsCSL(from: itemJsons, schema: schema, dateFormats: dateFormats).flatMap { .just(($0, citedKey)) }
+            }
+            .asObservable()
+            .flatMap { [weak self] itemsCSL, citedKey -> Observable<(String, StylePreview)> in
+                guard let self else { return .empty() }
+                let citationData = WebViewEncoder.encodeAsJSONForJavascript(["citationItems": [["id": Self.cslId(for: citedKey)]], "properties": ["unsorted": false]] as [String: Any])
+                return .concat(styleIds.map({ preview(styleId: $0, itemsCSL: itemsCSL, citationData: citationData) }))
+            }
+            .do(onDispose: {
+                handler.removeFromSuperviewAsynchronously()
+            })
+
+        func preview(styleId: String, itemsCSL: String, citationData: String) -> Observable<(String, StylePreview)> {
+            return Self.loadStyleData(controller: self, for: styleId)
+                .flatMap { [weak self] styleData -> Single<(String, String, String, Bool)> in
+                    guard let self else { return .error(Error.deinitialized) }
+                    let styleLocaleId = styleData.defaultLocaleId ?? localeId
+                    return Self.loadEncodedXmls(controller: self, styleFilename: styleData.filename, localeId: styleLocaleId)
+                        .flatMap { .just(($0.0, styleLocaleId, $0.1, styleData.supportsBibliography)) }
+                }
+                .subscribe(on: backgroundScheduler)
+                .observe(on: MainScheduler.instance)
+                .flatMap { styleXML, styleLocaleId, localeXML, supportsBibliography -> Single<StylePreview> in
+                    let citation = handler.getCitation(
+                        itemsCSL: itemsCSL,
+                        itemsData: citationData,
+                        styleXML: styleXML,
+                        localeId: styleLocaleId,
+                        localeXML: localeXML,
+                        engineOptions: engineOptions,
+                        format: Format.text.rawValue,
+                        showInWebView: false
+                    )
+                    guard supportsBibliography else {
+                        return citation.flatMap { .just(StylePreview(citation: cleaned($0), bibliography: nil)) }
+                    }
+                    return citation.flatMap { citation in
+                        return handler.getBibliography(
+                            itemsCSL: itemsCSL,
+                            styleXML: styleXML,
+                            localeId: styleLocaleId,
+                            localeXML: localeXML,
+                            engineOptions: engineOptions,
+                            format: Format.text.rawValue
+                        )
+                        .flatMap { .just(StylePreview(citation: cleaned(citation), bibliography: cleaned($0))) }
+                    }
+                }
+                .map { (styleId, $0) }
+                .asObservable()
+                .catch { error in
+                    DDLogWarn("CitationController: can't preview \(styleId) - \(error)")
+                    return .empty()
+                }
+        }
+
+        func cleaned(_ text: String) -> String {
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 

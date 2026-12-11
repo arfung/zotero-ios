@@ -42,6 +42,9 @@ struct StoreStyleDbRequest: DbRequest {
 
             rStyle.supportsBibliography = dependency.supportsBibliography
             rStyle.dependency = rDependency
+        } else if self.style.dependencyId == nil {
+            // An independent style replacing a dependent one with the same identifier, as when a style is added from a file.
+            rStyle.dependency = nil
         }
     }
 

@@ -52,7 +52,7 @@ struct StylePickerView: View {
                     self.picked(style)
                     self.presentationMode.wrappedValue.dismiss()
                 } label: {
-                    SinglePickerRow(text: style.title, isSelected: (self.viewModel.state.selected == style.identifier))
+                    StylePickerRow(title: style.title, preview: self.viewModel.state.previews[style.identifier]?.text, isSelected: (self.viewModel.state.selected == style.identifier))
                         .foregroundStyle(Color(self.textColor))
                 }
             }
@@ -61,6 +61,32 @@ struct StylePickerView: View {
 
     private var textColor: UIColor {
         return UIColor.label
+    }
+}
+
+/// A style's name with a sample citation under it, as rendered so far.
+private struct StylePickerRow: View {
+    let title: String
+    let preview: String?
+    let isSelected: Bool
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                if let preview {
+                    Text(preview)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(4)
+                }
+            }
+            if isSelected {
+                Spacer()
+                Image(systemName: "checkmark")
+                    .foregroundStyle(Asset.Colors.zoteroBlue.swiftUiColor)
+            }
+        }
     }
 }
 

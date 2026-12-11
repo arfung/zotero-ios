@@ -293,6 +293,21 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
         }
     }
 
+    /// Adds the citation style in a CSL file opened in Zotero from Files, Mail or Safari, after asking.
+    private func importStyle(from url: URL) {
+        // Give a launch or a restored screen time to appear, so the question is shown on top of it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, let presenter = viewController else { return }
+            DDLogInfo("AppCoordinator: add style from \(url.lastPathComponent)")
+            controllers.styleImporter.importStyle(from: url, confirm: true, presenter: presenter)
+            // The style was read already. iOS puts files opened in Zotero in Documents/Inbox, which is left empty.
+            let inbox = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("Inbox", isDirectory: true)
+            if let inbox, url.standardizedFileURL.path.hasPrefix(inbox.standardizedFileURL.path) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
     func didRotate(to size: CGSize) {
         guard let debugWindow else { return }
         let xPos = debugWindow.frame.minX == AppCoordinator.debugButtonOffset ? debugWindow.frame.minX : size.width - AppCoordinator.debugButtonSize.width - AppCoordinator.debugButtonOffset
@@ -305,6 +320,11 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
         DDLogInfo("AppCoordinator: show screen for \(urlContext.url.absoluteString) from \(sourceApp)")
         guard let window, let mainController = window.rootViewController as? MainViewController else {
             DDLogWarn("AppCoordinator: show screen aborted - invalid root view controller")
+            return false
+        }
+        if StyleImporter.isStyleFile(urlContext.url) {
+            importStyle(from: urlContext.url)
+            // Adding a style shows no screen, so on launch the restored state is still shown.
             return false
         }
         guard let urlController = controllers.userControllers?.customUrlController, let kind = urlController.process(url: urlContext.url) else { return false }

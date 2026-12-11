@@ -31,3 +31,31 @@ struct StylesRequest: ApiResponseRequest {
         return nil
     }
 }
+
+/// The sample citations and bibliography that zotero.org's style repository shows for a style.
+struct StylePreviewRequest: ApiResponseRequest {
+    typealias Response = RemoteStylePreviewResponse
+
+    let style: RemoteStyle
+
+    var endpoint: ApiEndpoint {
+        let folder = style.dependent ? "combined/dependent" : "combined"
+        return .other(URL(string: "https://www.zotero.org/styles-files/previews/\(folder)/\(style.name).json")!)
+    }
+
+    var httpMethod: ApiHttpMethod {
+        return .get
+    }
+
+    var parameters: [String: Any]? {
+        return nil
+    }
+
+    var encoding: ApiParameterEncoding {
+        return .url
+    }
+
+    var headers: [String: String]? {
+        return nil
+    }
+}

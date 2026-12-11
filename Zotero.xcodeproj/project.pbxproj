@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		01069542A7FCA30A31DBE81C /* StyleImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 691EFAD3BD352D5094C0D9E6 /* StyleImporter.swift */; };
 		762C736699E80756B7FA88C7 /* CitationSearchResultsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22777D9C66BD5B907C6584FA /* CitationSearchResultsViewController.swift */; };
 		B967CBA109864591096438A6 /* CitationComposerFieldCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BC574A709C49FF3CBCE69A8 /* CitationComposerFieldCell.swift */; };
 		DD6B589AB254633AAC492903 /* CitationComposerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C274EBBE6277CABFEE051 /* CitationComposerViewController.swift */; };
@@ -1523,6 +1524,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		691EFAD3BD352D5094C0D9E6 /* StyleImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleImporter.swift; sourceTree = "<group>"; };
 		22777D9C66BD5B907C6584FA /* CitationSearchResultsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CitationSearchResultsViewController.swift; sourceTree = "<group>"; };
 		1BC574A709C49FF3CBCE69A8 /* CitationComposerFieldCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CitationComposerFieldCell.swift; sourceTree = "<group>"; };
 		6D9C274EBBE6277CABFEE051 /* CitationComposerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CitationComposerViewController.swift; sourceTree = "<group>"; };
@@ -2988,6 +2990,7 @@
 		B305643523FC051E003304F2 /* Controllers */ = {
 			isa = PBXGroup;
 			children = (
+				691EFAD3BD352D5094C0D9E6 /* StyleImporter.swift */,
 				B305648523FC051E003304F2 /* API */,
 				B3866A562417C1BC006693C4 /* Architecture */,
 				B3300A4727C649E500427FA8 /* Attachment Downloader */,
@@ -5990,6 +5993,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				01069542A7FCA30A31DBE81C /* StyleImporter.swift in Sources */,
 				762C736699E80756B7FA88C7 /* CitationSearchResultsViewController.swift in Sources */,
 				B967CBA109864591096438A6 /* CitationComposerFieldCell.swift in Sources */,
 				DD6B589AB254633AAC492903 /* CitationComposerViewController.swift in Sources */,

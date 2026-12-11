@@ -29,7 +29,7 @@ struct CiteSettingsView: View {
                     self.coordinatorDelegate?.showCitationStyleManagement(viewModel: self.viewModel)
                 } label: {
                     HStack {
-                        Text("Get additional styles")
+                        Text(L10n.Settings.Cite.getMoreStyles)
 
                         Spacer()
 
@@ -37,6 +37,13 @@ struct CiteSettingsView: View {
                             .imageScale(.medium)
                     }
                     .foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
+                }
+
+                Button {
+                    self.coordinatorDelegate?.showStyleFilePicker(viewModel: self.viewModel)
+                } label: {
+                    Text(L10n.Settings.Cite.addFromFiles)
+                        .foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
                 }
             }
 
@@ -53,6 +60,14 @@ struct CiteSettingsView: View {
                 Text(L10n.Settings.Cite.optionsTitle)
             } footer: {
                 Text(L10n.Settings.Cite.optionsFooter)
+            }
+
+            Section {
+                Button(role: .destructive) {
+                    self.coordinatorDelegate?.confirmRestoreDefaultStyles(viewModel: self.viewModel)
+                } label: {
+                    Text(L10n.Settings.Cite.restoreDefaults)
+                }
             }
         }
         .listStyle(GroupedListStyle())

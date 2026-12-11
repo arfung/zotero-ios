@@ -16,6 +16,8 @@ struct StylePickerState: ViewModelState {
     /// Export formats offered after the styles, as in desktop's Quick Copy Item Format. Empty when the picker lists only styles.
     var exportFormats: [ExportFormat] = []
     let selectedExportFormatId: String?
+    /// Sample citations, by style id, shown under the style names as they're rendered.
+    var previews: [String: CitationController.StylePreview] = [:]
 
     init(selected: String, selectedExportFormatId: String? = nil) {
         self.selected = selected

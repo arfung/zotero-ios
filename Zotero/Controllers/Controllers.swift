@@ -25,6 +25,7 @@ final class Controllers {
     let debugLogging: DebugLogging
     let bundledDataStorage: DbStorage
     let translatorsAndStylesController: TranslatorsAndStylesController
+    let styleImporter: StyleImporter
     let annotationPreviewController: AnnotationPreviewController
     let pdfThumbnailController: PDFThumbnailController
     let documentPreviewController: DocumentPreviewController
@@ -99,6 +100,7 @@ final class Controllers {
         self.crashReporter = crashReporter
         self.debugLogging = debugLogging
         self.translatorsAndStylesController = translatorsAndStylesController
+        styleImporter = StyleImporter(apiClient: apiClient, bundledDataStorage: bundledDataStorage, fileStorage: fileStorage)
         annotationPreviewController = AnnotationPreviewController(previewSize: previewSize, fileStorage: fileStorage)
         pdfThumbnailController = PDFThumbnailController(fileStorage: fileStorage)
         documentPreviewController = DocumentPreviewController(fileStorage: fileStorage)

@@ -475,9 +475,61 @@
 		return removed;
 	}
 
+	// How far up from a frame to look for its picture, and how large the picture must be (so that a tracking pixel doesn't count).
+	const FRAME_PICTURE_MAX_DEPTH = 3;
+	const FRAME_PICTURE_MIN_WIDTH = 100;
+
+	// The picture that a page shows instead of a frame on other screens: an element next to the frame (or next to a box that holds it)
+	// that is hidden, has no text, and holds a large image.
+	function hiddenPictureOf(element) {
+		if (getComputedStyle(element).display != "none" || element.textContent.trim()) {
+			return null;
+		}
+		const image = element.localName == "img" ? element : element.querySelector("img");
+		if (!image) {
+			return null;
+		}
+		const width = Math.max(image.naturalWidth, Number(image.getAttribute("width")) || 0);
+		const hasSource = image.getAttribute("src") || image.getAttribute("srcset") || image.getAttribute("data-src")
+			|| image.closest("picture")?.querySelector("source");
+		return width >= FRAME_PICTURE_MIN_WIDTH && hasSource ? image : null;
+	}
+
+	// Shows pictures in place of frames. Pages often show a chart or a map in a frame, with a picture of it for small screens that is
+	// hidden on larger ones. SingleFile removes frames, which would leave an empty space, so where a frame on the page has such a
+	// picture, the picture is shown and the frame's box is hidden (and so removed by SingleFile).
+	function showFramePictures(elements) {
+		for (const frame of elements) {
+			if (frame.localName != "iframe" && frame.localName != "frame" || !frame.isConnected || !frame.getClientRects().length) {
+				continue;
+			}
+			let box = frame;
+			for (let depth = 0; depth < FRAME_PICTURE_MAX_DEPTH && box.parentElement && box.parentElement != document.body; depth++) {
+				const parent = box.parentElement;
+				let image = null;
+				const picture = Array.from(parent.children).find(child => child != box && (image = hiddenPictureOf(child)));
+				if (picture) {
+					for (let element = image; element != parent; element = element.parentElement) {
+						if (getComputedStyle(element).display == "none") {
+							element.style.setProperty("display", "block", "important");
+						}
+					}
+					box.style.setProperty("display", "none", "important");
+					break;
+				}
+				box = parent;
+			}
+		}
+	}
+
 	async function preparePage(config, removesOverlays) {
 		const elements = allElements(document);
 		defineCustomElements(elements);
+		// Showing pictures in place of frames is a nicety: if it fails, the snapshot is taken without them.
+		try {
+			showFramePictures(elements);
+		}
+		catch (e) {}
 		let removed = { overlays: 0, adPlaces: 0 };
 		if (removesOverlays) {
 			// Leaving out overlays is a nicety: if it fails, the snapshot is taken with them.

@@ -13,7 +13,9 @@ This fork is my sandbox for adding improvements to Zotero for iOS quickly, with 
 5. **Metadata for added files.** When you add a PDF or EPUB with Add File, Zotero looks up its metadata and creates a parent item, as the desktop version does.
 6. **Advanced Search.** Added the advanced search dialog and functionality, matching the desktop version (Edit → Find → Advanced Search…, or the filter menu in the items list).
 7. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons, and the items list uses Liquid Glass bars.
-8. **Citation and Bibliography.** Extensive citation and bibliography formats, copying, report generation, and exporting.
+8. **Citation and Bibliography.** Extensive citation and bibliography formats, copying, report generation, and 
+9. **Spotlight search.** Spotlight search results now include Zotero items.
+10. **Shortcuts support.** Zotero now provides shortcut commands.
 
 Smaller changes:
 

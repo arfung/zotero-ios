@@ -4,7 +4,7 @@
 
 This fork is my sandbox for adding improvements to Zotero for iOS quickly, with LLM-assisted coding. My goals are to (i) add features from desktop Zotero that aren't in iOS yet (I use Zotero on iPad much more than desktop, so I would close-to-parity for the two versions, (ii) update the interface to be consistent with iOS 26/27 Liquid Glass, (iii) update some of the underlying dependencies (e.g. use PDFKit, PencilKit). It is not an official Zotero build. Zotero developers, please please please incorporate anything useful and attractive here into Zotero!
 
-Improvements so far:
+## Improvements so far:
 
 1. **Web snapshots from the share sheet.** Saving a web page from the share sheet also saves a snapshot of the page as an attachment, as the desktop version of Zotero does. I believe that web snapshot here is superior to the desktop implementation, as it brings over more WebGL graphics.
 2. **Better zoom in the snapshot viewer.** Snapshots zoom in a more consistent and functional way, with pinch, trackpad pinch and keyboard shortcuts. The change is in a [fork of zotero/reader](https://github.com/arfung/reader/tree/snapshot-pinch-zoom), the reader that desktop Zotero also uses.
@@ -13,7 +13,7 @@ Improvements so far:
 5. **Metadata for added files.** When you add a PDF or EPUB with Add File, Zotero looks up its metadata and creates a parent item, as the desktop version does.
 6. **Advanced Search.** Added the advanced search dialog and functionality, matching the desktop version (Edit → Find → Advanced Search…, or the filter menu in the items list).
 7. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons, and the items list uses Liquid Glass bars.
-8. **Citation and Bibliography.** [Almost done]: building the extensive citation and bibliography formats, copying, and exporting into iOS / iPadOS.
+8. **Citation and Bibliography.** Extensive citation and bibliography formats, copying, report generation, and exporting.
 
 Smaller changes:
 

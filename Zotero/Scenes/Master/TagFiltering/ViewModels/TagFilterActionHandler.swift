@@ -174,12 +174,12 @@ struct TagFilterActionHandler: ViewModelActionHandler, BackgroundDbProcessingAct
 
     private func search(with term: String, in viewModel: ViewModel<TagFilterActionHandler>) {
         if !term.isEmpty {
-            let filtered = viewModel.state.tags.filter({ $0.tag.name.localizedCaseInsensitiveContains(term) })
             update(viewModel: viewModel) { state in
                 if state.snapshot == nil {
                     state.snapshot = state.tags
                 }
-                state.tags = filtered
+                // Search all tags, not the results of the previous term, which miss tags when the term is changed without clearing it first
+                state.tags = (state.snapshot ?? state.tags).filter({ $0.tag.name.localizedCaseInsensitiveContains(term) })
                 state.searchTerm = term
                 state.changes = .tags
             }

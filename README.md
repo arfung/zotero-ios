@@ -27,6 +27,7 @@ Smaller changes:
 - Improved search to that typing in the Search bar above references list is more responsive, returns results faster.
 - Fixes for a crash in the share extension and for the app being stopped while it writes to its database.
 - Fixes for the tag filter drawer and the item counts in the collections sidebar.
+- Fixed upstream bug in tag search. Successive searches were not working properly because filter list not cleared between them.
 
 This `master` branch has all of them. Work in progress happens on the [`pdfjs-reader`](https://github.com/arfung/zotero-ios/tree/pdfjs-reader) branch, and the snapshot feature on its own is on [`snapshot-spike`](https://github.com/arfung/zotero-ios/tree/snapshot-spike). The changes to the reader itself are in a [fork of zotero/reader](https://github.com/arfung/reader/tree/snapshot-pinch-zoom).
 

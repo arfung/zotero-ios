@@ -136,6 +136,34 @@ final class WebpageSnapshotSpec: QuickSpec {
                     expect(WebpageSnapshot.isSameSite("[::1]", as: "[::2]")).to(beFalse())
                 }
             }
+
+            context("recognizing bot checks") {
+                it("recognizes a DataDome check") {
+                    let html = """
+                    <head><title>nytimes.com</title><style>#cmsg{animation: A 1.5s;}@keyframes A{0%{opacity:0;}99%{opacity:0;}100%{opacity:1;}}</style></head>
+                    <body style="margin:0"><p id="cmsg">Please enable JS and disable any ad blocker</p>
+                    <script data-cfasync="false">var dd={'rt':'c','cid':'AHrlqAAAAAMA','t':'fe','host':'geo.captcha-delivery.com'}</script>
+                    <script data-cfasync="false" src="https://ct.captcha-delivery.com/c.js"></script></body>
+                    """
+                    expect(WebpageSnapshot.isBotCheck(html: html)).to(beTrue())
+                }
+
+                it("recognizes Cloudflare, PerimeterX and Akamai checks") {
+                    expect(WebpageSnapshot.isBotCheck(html: "<title>Just a moment...</title><script>window._cf_chl_opt={cvId:'3'}</script>")).to(beTrue())
+                    expect(WebpageSnapshot.isBotCheck(html: "<body><div id=\"px-captcha\"></div></body>")).to(beTrue())
+                    expect(WebpageSnapshot.isBotCheck(html: "<body><div id=\"sec-if-cpt-container\"></div></body>")).to(beTrue())
+                }
+
+                it("leaves ordinary pages alone") {
+                    let html = "<head><script src=\"https://js.datadome.co/tags.js\"></script></head><body><article><p>Text</p></article></body>"
+                    expect(WebpageSnapshot.isBotCheck(html: html)).to(beFalse())
+                }
+
+                it("leaves large pages that mention a marker alone") {
+                    let html = "<body><p>How captcha-delivery.com works</p>" + String(repeating: "<p>Paragraph</p>", count: 20_000) + "</body>"
+                    expect(WebpageSnapshot.isBotCheck(html: html)).to(beFalse())
+                }
+            }
         }
     }
 }

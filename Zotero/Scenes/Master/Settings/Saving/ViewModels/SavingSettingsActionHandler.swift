@@ -30,6 +30,11 @@ struct SavingSettingsActionHandler: ViewModelActionHandler {
             self.update(viewModel: viewModel) { state in
                 state.saveSnapshot = value
             }
+
+        case .setSnapshotRemovesOverlays(let value):
+            self.update(viewModel: viewModel) { state in
+                state.snapshotRemovesOverlays = value
+            }
         }
     }
 }

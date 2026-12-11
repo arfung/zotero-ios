@@ -72,6 +72,9 @@ final class CollectionsViewController: UICollectionViewController {
         self.collectionViewHandler.exportAction = { [weak self] scope, name in
             self?.coordinatorDelegate?.showExport(scope: scope, name: name)
         }
+        self.collectionViewHandler.reportAction = { [weak self] scope, name in
+            self?.coordinatorDelegate?.showReport(scope: scope, name: name)
+        }
         self.collectionViewHandler.update(with: self.viewModel.state.collectionTree, selectedId: self.viewModel.state.selectedCollectionId, animated: false)
 
         self.viewModel.stateObservable

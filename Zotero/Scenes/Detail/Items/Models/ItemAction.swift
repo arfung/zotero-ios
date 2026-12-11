@@ -32,6 +32,7 @@ struct ItemAction {
         case getStructuredText
         case export
         case copyNotes
+        case generateReport
     }
 
     private enum Image {
@@ -57,7 +58,7 @@ struct ItemAction {
             return true
 
         case .addToCollection, .duplicate, .removeFromCollection, .restore, .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader, .getStructuredText,
-             .export, .copyNotes:
+             .export, .copyNotes, .generateReport:
             return false
         }
     }
@@ -166,17 +167,21 @@ struct ItemAction {
         case .copyNotes:
             self.title = L10n.Export.copyNote
             self._image = .system("doc.on.doc")
+
+        case .generateReport:
+            self.title = L10n.Report.menu
+            self._image = .system("doc.text.magnifyingglass")
         }
     }
 }
 
 extension ItemAction {
     /// Commands that menus group under Cite.
-    static let citationKinds: Set<Kind> = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .export]
+    static let citationKinds: Set<Kind> = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .generateReport, .export]
 
     /// Commands of the Cite submenu, in order. When Quick Copy is set to an export format, Copy Citation isn't offered, as on desktop.
     static var citeMenuKinds: [Kind] {
-        var kinds: [Kind] = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .export]
+        var kinds: [Kind] = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .generateReport, .export]
         if QuickCopyFormat.exportFormatLabel != nil {
             kinds.removeFirst()
         }
@@ -191,9 +196,9 @@ extension ItemAction {
 
 extension ItemAction {
     /// The Cite submenu with a handler for each command, for menus that aren't built from item actions, like the readers'.
-    /// - parameter includesExport: Whether it offers Export…, which the readers leave to their own export commands.
+    /// - parameter includesExport: Whether it offers Export… and Generate Report…, which the readers leave out.
     static func citeMenu(includesExport: Bool = false, handler: @escaping (Kind) -> Void) -> UIMenu {
-        let kinds = citeMenuKinds.filter({ includesExport || $0 != .export })
+        let kinds = citeMenuKinds.filter({ includesExport || ($0 != .export && $0 != .generateReport) })
         return citeMenu(children: kinds.map({ kind in
             let action = ItemAction(type: kind)
             return UIAction(title: action.title, image: action.image) { _ in handler(kind) }

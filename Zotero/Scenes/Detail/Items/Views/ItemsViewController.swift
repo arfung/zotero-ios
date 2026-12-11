@@ -372,6 +372,15 @@ final class ItemsViewController: BaseItemsViewController {
             coordinatorDelegate?.showExport(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
             completed = true
 
+        case .generateReport:
+            guard !selectedKeys.isEmpty else { return }
+            var presenter: UIViewController = self
+            if let searchController = navigationItem.searchController, searchController.isActive {
+                presenter = searchController
+            }
+            coordinatorDelegate?.showReport(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
+            completed = true
+
         case .copyNotes:
             guard !selectedKeys.isEmpty else { return }
             var presenter: UIViewController = self

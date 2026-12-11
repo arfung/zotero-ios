@@ -149,7 +149,7 @@ final class ItemsTableViewHandler: NSObject {
             case .removeFromCollection, .removeFromRecentlyRead:
                 contextualAction.backgroundColor = .systemPurple
 
-            case .sort, .filter, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader, .export, .copyNotes:
+            case .sort, .filter, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader, .export, .copyNotes, .generateReport:
                 break
             }
             return contextualAction

@@ -65,6 +65,7 @@ protocol DetailItemsCoordinatorDelegate: AnyObject {
     func copyCitation(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier)
     func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier)
     func showExport(using presenter: UIViewController?, for itemIds: [String], libraryId: LibraryIdentifier)
+    func showReport(using presenter: UIViewController?, for itemIds: [String], libraryId: LibraryIdentifier)
     func showShare(using presenter: UIViewController, button: UIBarButtonItem?, for itemIds: [String], libraryId: LibraryIdentifier)
     func copyNotes(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier)
     func showAttachment(key: String, parentKey: String?, libraryId: LibraryIdentifier, readerURL: URL?)
@@ -843,6 +844,13 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         controller.modalPresentationStyle = .overCurrentContext
         controller.modalTransitionStyle = .crossDissolve
         presenter.present(controller, animated: true)
+    }
+
+    /// Desktop's Generate Report from Items…: the HTML report of the items, with Share and Print.
+    func showReport(using presenter: UIViewController?, for itemIds: [String], libraryId: LibraryIdentifier) {
+        DDLogInfo("DetailCoordinator: show report for \(itemIds)")
+        guard let presenter = presenter ?? navigationController else { return }
+        ReportViewController.present(from: presenter, scope: .items(keys: itemIds, libraryId: libraryId), name: nil, controllers: controllers)
     }
 
     /// Desktop's File ▸ Export Items…: the Export sheet for the items. A single note is exported under its title.

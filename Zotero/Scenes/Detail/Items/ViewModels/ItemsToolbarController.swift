@@ -172,7 +172,7 @@ final class ItemsToolbarController {
                     item.tag = ToolbarItem.empty.tag
 
                 case .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .duplicate, .debugReader, .getStructuredText,
-                     .export, .copyNotes:
+                     .export, .copyNotes, .generateReport:
                     break
                 }
                 switch action.type {
@@ -204,7 +204,7 @@ final class ItemsToolbarController {
                     item.accessibilityLabel = L10n.Accessibility.Items.removeFromRecentlyRead
 
                 case .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .duplicate, .debugReader, .getStructuredText,
-                     .export, .copyNotes:
+                     .export, .copyNotes, .generateReport:
                     break
                 }
                 item.rx.tap.subscribe(onNext: { [weak self] _ in

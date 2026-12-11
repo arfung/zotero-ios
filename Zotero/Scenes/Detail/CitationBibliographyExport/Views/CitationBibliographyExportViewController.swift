@@ -354,7 +354,7 @@ extension CitationBibliographyExportViewController: WKNavigationDelegate {
 }
 
 /// Renders a print formatter to a paginated PDF on the paper size of the user's region, with 1 in margins.
-private final class PDFRenderer: UIPrintPageRenderer {
+final class PDFRenderer: UIPrintPageRenderer {
     private let paper: CGRect
 
     private init(paperSize: CGSize) {

@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CB7D2CD2DFA38FEB03EED0AD /* ReportViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EC02F519647EEB0F347B20F /* ReportViewController.swift */; };
+		5513EBE950B714193DD58B3E /* ZoteroAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 078645FC4DA473D7A8C91852 /* ZoteroAppIntents.swift */; };
+		29AE52423C54A39819EB5298 /* SpotlightIndexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2692DF76CD8E1FD2CD2059B7 /* SpotlightIndexer.swift */; };
+		BDC0359494D949BABFA45201 /* ReportStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08CBE8E599AB4C68D7A86A60 /* ReportStyles.swift */; };
+		D113076410A1241825EA43F1 /* ReportGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0EA778A3EB7318C098D2375 /* ReportGenerator.swift */; };
 		01069542A7FCA30A31DBE81C /* StyleImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 691EFAD3BD352D5094C0D9E6 /* StyleImporter.swift */; };
 		762C736699E80756B7FA88C7 /* CitationSearchResultsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22777D9C66BD5B907C6584FA /* CitationSearchResultsViewController.swift */; };
 		B967CBA109864591096438A6 /* CitationComposerFieldCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BC574A709C49FF3CBCE69A8 /* CitationComposerFieldCell.swift */; };
@@ -1524,6 +1529,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		3EC02F519647EEB0F347B20F /* ReportViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportViewController.swift; sourceTree = "<group>"; };
+		078645FC4DA473D7A8C91852 /* ZoteroAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroAppIntents.swift; sourceTree = "<group>"; };
+		2692DF76CD8E1FD2CD2059B7 /* SpotlightIndexer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotlightIndexer.swift; sourceTree = "<group>"; };
+		08CBE8E599AB4C68D7A86A60 /* ReportStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportStyles.swift; sourceTree = "<group>"; };
+		D0EA778A3EB7318C098D2375 /* ReportGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportGenerator.swift; sourceTree = "<group>"; };
 		691EFAD3BD352D5094C0D9E6 /* StyleImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleImporter.swift; sourceTree = "<group>"; };
 		22777D9C66BD5B907C6584FA /* CitationSearchResultsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CitationSearchResultsViewController.swift; sourceTree = "<group>"; };
 		1BC574A709C49FF3CBCE69A8 /* CitationComposerFieldCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CitationComposerFieldCell.swift; sourceTree = "<group>"; };
@@ -2990,6 +3000,10 @@
 		B305643523FC051E003304F2 /* Controllers */ = {
 			isa = PBXGroup;
 			children = (
+				078645FC4DA473D7A8C91852 /* ZoteroAppIntents.swift */,
+				2692DF76CD8E1FD2CD2059B7 /* SpotlightIndexer.swift */,
+				08CBE8E599AB4C68D7A86A60 /* ReportStyles.swift */,
+				D0EA778A3EB7318C098D2375 /* ReportGenerator.swift */,
 				691EFAD3BD352D5094C0D9E6 /* StyleImporter.swift */,
 				B305648523FC051E003304F2 /* API */,
 				B3866A562417C1BC006693C4 /* Architecture */,
@@ -5205,6 +5219,7 @@
 		55F77E97ABBBE947D8EB7F9B /* Export */ = {
 			isa = PBXGroup;
 			children = (
+				3EC02F519647EEB0F347B20F /* ReportViewController.swift */,
 				A5692BC3F0796F3D009B6D59 /* ItemsShareSheet.swift */,
 				5560FE2E7571AE271700099C /* ExportCoordinator.swift */,
 				69C419CCEE2B9B8ADCC024EA /* ExportViewController.swift */,
@@ -5993,6 +6008,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CB7D2CD2DFA38FEB03EED0AD /* ReportViewController.swift in Sources */,
+				5513EBE950B714193DD58B3E /* ZoteroAppIntents.swift in Sources */,
+				29AE52423C54A39819EB5298 /* SpotlightIndexer.swift in Sources */,
+				BDC0359494D949BABFA45201 /* ReportStyles.swift in Sources */,
+				D113076410A1241825EA43F1 /* ReportGenerator.swift in Sources */,
 				01069542A7FCA30A31DBE81C /* StyleImporter.swift in Sources */,
 				762C736699E80756B7FA88C7 /* CitationSearchResultsViewController.swift in Sources */,
 				B967CBA109864591096438A6 /* CitationComposerFieldCell.swift in Sources */,

@@ -27,6 +27,7 @@ protocol MasterCollectionsCoordinatorDelegate: MainCoordinatorDelegate {
     func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier, title: String?)
     func showCiteExportError()
     func showExport(scope: ExportController.Scope, name: String)
+    func showReport(scope: ReportGenerator.Scope, name: String)
     func showSearch(for state: CollectionsState, in controller: UIViewController, selectAction: @escaping (Collection) -> Void)
     func showDefaultCollection()
 }
@@ -279,6 +280,11 @@ extension MasterCoordinator: MasterCollectionsCoordinatorDelegate {
     func showExport(scope: ExportController.Scope, name: String) {
         guard let navigationController else { return }
         ExportCoordinator.present(from: navigationController, scope: scope, name: name, controllers: controllers, parent: self)
+    }
+
+    func showReport(scope: ReportGenerator.Scope, name: String) {
+        guard let navigationController else { return }
+        ReportViewController.present(from: navigationController, scope: scope, name: name, controllers: controllers)
     }
 
     func showCiteExportError() {

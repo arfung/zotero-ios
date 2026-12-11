@@ -67,6 +67,10 @@ final class Defaults {
     @UserDefault(key: "ShowSubcollectionItems", defaultValue: false, defaults: .standard, didChangeNotificationName: .showSubcollectionItemsChanged)
     var showSubcollectionItems: Bool
 
+    /// Whether items of the user's libraries can be found in Spotlight search.
+    @UserDefault(key: "ShowItemsInSpotlight", defaultValue: true, defaults: .standard, didChangeNotificationName: .showItemsInSpotlightChanged)
+    var showItemsInSpotlight: Bool
+
     @UserDefault(key: "ShowCollectionItemCounts", defaultValue: true, defaults: .standard)
     var showCollectionItemCounts: Bool
 
@@ -325,6 +329,7 @@ final class Defaults {
         quickCopyExportTranslatorLabel = ""
         noteQuickCopyFormat = "markdownRichText"
         showSubcollectionItems = false
+        showItemsInSpotlight = true
         trashAutoEmptyThreshold = 30
         trashLastAutoEmptyDate = .distantPast
 

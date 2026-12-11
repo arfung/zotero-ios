@@ -18,6 +18,8 @@ final class ExpandableCollectionsCollectionViewHandler: NSObject {
     private weak var splitDelegate: SplitControllerDelegate?
     /// Opens the Export sheet for a collection or the library, with the name of the exported file.
     var exportAction: ((ExportController.Scope, String) -> Void)?
+    /// Opens the report of a collection, with the collection's name.
+    var reportAction: ((ReportGenerator.Scope, String) -> Void)?
 
     var hasExpandableCollection: Bool {
         let snapshot = self.dataSource.snapshot(for: self.collectionsSection)
@@ -187,6 +189,10 @@ extension ExpandableCollectionsCollectionViewHandler: UICollectionViewDelegate {
                 actions.append(createBibliography)
 
                 let library = viewModel.state.library
+                let report = UIAction(title: L10n.Report.collectionMenu, image: UIImage(systemName: "doc.text.magnifyingglass")) { [weak self] _ in
+                    self?.reportAction?(.collection(key: key, libraryId: library.identifier), collection.name)
+                }
+                actions.append(report)
                 let export = UIAction(title: L10n.Export.collectionMenu, image: UIImage(systemName: "square.and.arrow.up.on.square")) { [weak self] _ in
                     self?.exportAction?(.collection(key: key, libraryId: library.identifier), collection.name)
                 }

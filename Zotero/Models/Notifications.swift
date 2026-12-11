@@ -15,4 +15,5 @@ extension Notification.Name {
     static let attachmentDeleted = Notification.Name(rawValue: "org.zotero.AttachmentsDeleted")
     // Sent when Defaults.shared.showSubcollectionItems changes.
     static let showSubcollectionItemsChanged = Notification.Name(rawValue: "org.zotero.Defaults.shared.showSubcollectionItemsChanged")
+    static let showItemsInSpotlightChanged = Notification.Name(rawValue: "org.zotero.Defaults.shared.showItemsInSpotlightChanged")
 }

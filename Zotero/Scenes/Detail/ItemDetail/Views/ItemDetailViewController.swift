@@ -561,6 +561,9 @@ extension ItemDetailViewController: MainMenuActions {
             case .export:
                 delegate.showExport(using: self, for: [key], libraryId: libraryId)
 
+            case .generateReport:
+                delegate.showReport(using: self, for: [key], libraryId: libraryId)
+
             default:
                 delegate.showCiteExport(for: [key], libraryId: libraryId)
             }

@@ -97,7 +97,7 @@ final class ItemsToolbarController {
     private var isCompact: Bool {
         let traitCollection = delegate?.traitCollection ?? viewController.traitCollection
         // Without the tag filter in the sidebar, like in a narrow or low window, the filters are in the toolbar
-        return traitCollection.horizontalSizeClass == .compact || !traitCollection.showsTagFilterInSidebar
+        return traitCollection.showsItemsControlsInToolbar
     }
 
     /// With Liquid Glass in a roomy window, like on an iPad or an unfolded iPhone Duo, the filter and sort buttons are at the leading side of the

@@ -374,13 +374,13 @@ class BaseItemsViewController: UIViewController {
         updateSearchBarPlacement()
     }
 
-    /// On a narrow phone screen the search field would take a row of its own above the items, so it's shown as a button until it's used. With
-    /// Liquid Glass that button sits in the bottom toolbar, within reach of the thumb, as in the system's apps.
+    /// On a narrow or low phone screen the search field would take a row of its own above the items, so it's shown as a button until it's used.
+    /// With Liquid Glass that button sits in the bottom toolbar with the filter and sort buttons, within reach of the thumb, as in the system's apps.
     private func updateSearchBarPlacement() {
         guard #available(iOS 26, *) else { return }
-        let isCompact = traitCollection.horizontalSizeClass == .compact
-        let placement: UINavigationItem.SearchBarPlacement = isCompact ? .integratedButton : .automatic
-        navigationItem.searchBarPlacementAllowsToolbarIntegration = isCompact
+        let inToolbar = traitCollection.showsItemsControlsInToolbar
+        let placement: UINavigationItem.SearchBarPlacement = inToolbar ? .integratedButton : .automatic
+        navigationItem.searchBarPlacementAllowsToolbarIntegration = inToolbar
         guard navigationItem.preferredSearchBarPlacement != placement else { return }
         navigationItem.preferredSearchBarPlacement = placement
     }

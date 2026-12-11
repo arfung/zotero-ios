@@ -221,11 +221,11 @@ extension HtmlEpubCoordinator: HtmlEpubReaderCoordinatorDelegate {
     }
 
     func showCitation(for itemId: String, libraryId: LibraryIdentifier) {
-        (parentCoordinator as? DetailCoordinator)?.showCitation(using: navigationController, for: Set([itemId]), libraryId: libraryId, delegate: self)
+        (parentCoordinator as? DetailCoordinator)?.showCitation(using: navigationController, for: [itemId], libraryId: libraryId, delegate: self)
     }
 
     func copyBibliography(using presenter: UIViewController, for itemId: String, libraryId: LibraryIdentifier) {
-        (parentCoordinator as? DetailCoordinator)?.copyBibliography(using: presenter, for: Set([itemId]), libraryId: libraryId, delegate: self)
+        (parentCoordinator as? DetailCoordinator)?.copyBibliography(using: presenter, for: [itemId], libraryId: libraryId, delegate: self)
     }
 }
 

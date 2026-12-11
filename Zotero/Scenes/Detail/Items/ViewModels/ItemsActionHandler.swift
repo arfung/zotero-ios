@@ -27,6 +27,7 @@ final class ItemsActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
     private unowned let htmlAttributedStringConverter: HtmlAttributedStringConverter
     private unowned let recognizerController: RecognizerController
     private let disposeBag: DisposeBag
+    private var advancedSearchRefresh: DispatchWorkItem?
 
     init(
         dbStorage: DbStorage,
@@ -647,6 +648,63 @@ final class ItemsActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
             state.filters = filters
             state.results = results
             state.changes = [.results, .filters]
+        }
+        observeAdvancedSearch(in: viewModel)
+    }
+
+    // MARK: - Advanced search
+
+    /// An advanced search filters the results by the keys of the items which matched when it ran (see `ReadItemsDbRequest`), so items added
+    /// or changed later wouldn't appear or disappear. While one is active, the library's items are observed and the search runs again when
+    /// they change.
+    private func observeAdvancedSearch(in viewModel: ViewModel<ItemsActionHandler>) {
+        let isActive = viewModel.state.filters.contains(where: { $0.isAdvancedSearch })
+        guard isActive != (viewModel.state.advancedSearchToken != nil) else { return }
+        guard isActive else {
+            advancedSearchRefresh?.cancel()
+            advancedSearchRefresh = nil
+            viewModel.state.advancedSearchToken?.invalidate()
+            update(viewModel: viewModel) { state in
+                state.advancedSearchToken = nil
+            }
+            return
+        }
+        guard let items = try? dbStorage.perform(request: ReadLibraryItemsDbRequest(libraryId: viewModel.state.library.identifier), on: .main) else { return }
+        let token = items.observe { [weak self, weak viewModel] changes in
+            guard case .update = changes, let self, let viewModel else { return }
+            scheduleAdvancedSearchRefresh(in: viewModel)
+        }
+        update(viewModel: viewModel) { state in
+            state.advancedSearchToken = token
+        }
+    }
+
+    /// Runs the search again once changes settle, e.g. after a sync stored a batch of items.
+    private func scheduleAdvancedSearchRefresh(in viewModel: ViewModel<ItemsActionHandler>) {
+        advancedSearchRefresh?.cancel()
+        let refresh = DispatchWorkItem { [weak self, weak viewModel] in
+            guard let self, let viewModel else { return }
+            advancedSearchRefresh = nil
+            refreshAdvancedSearch(in: viewModel)
+        }
+        advancedSearchRefresh = refresh
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: refresh)
+    }
+
+    private func refreshAdvancedSearch(in viewModel: ViewModel<ItemsActionHandler>) {
+        guard viewModel.state.filters.contains(where: { $0.isAdvancedSearch }),
+              let results = try? results(
+                for: viewModel.state.searchTerm,
+                filters: viewModel.state.filters,
+                collectionId: viewModel.state.collection.identifier,
+                sortType: viewModel.state.sortType,
+                libraryId: viewModel.state.library.identifier
+              ),
+              Array(results.map({ $0.key })) != viewModel.state.results.map({ Array($0.map({ $0.key })) })
+        else { return }
+        update(viewModel: viewModel) { state in
+            state.results = results
+            state.changes = .results
         }
     }
 

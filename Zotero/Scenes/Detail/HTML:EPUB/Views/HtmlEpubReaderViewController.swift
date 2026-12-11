@@ -525,6 +525,9 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             case "html", "htm":
                 kind = .html(libraryId: viewModel.state.library.identifier, key: viewModel.state.key)
 
+            case "pdf":
+                kind = .pdf(libraryId: viewModel.state.library.identifier, key: viewModel.state.key)
+
             default:
                 return
             }
@@ -1378,8 +1381,9 @@ extension HtmlEpubReaderViewController: SpeechManagerDelegate {
     }
 
     var documentPassword: String? {
-        if let pdfKitController {
-            return pdfKitController.enteredPassword
+        // The password entered in the reader for a locked PDF, whether PDFKit or the web reader displays it.
+        if let password = documentController?.enteredPassword {
+            return password
         }
         // HTML/EPUB documents are never locked/encrypted. The source document of standalone reading mode (a PDF) can be.
         return sourceContext?.documentPassword
@@ -1649,7 +1653,14 @@ extension HtmlEpubReaderViewController: MainMenuActions {
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         let state = viewModel.state
         switch action {
-        case MainMenu.performClose, #selector(toggleSidebar(_:)), #selector(zoteroZoomIn(_:)), #selector(zoteroZoomOut(_:)):
+        case MainMenu.performClose:
+            // `performClose(_:)` is only overridden on iOS 26, where the File menu has Close.
+            if #available(iOS 26.0, *) {
+                return true
+            }
+            return super.canPerformAction(action, withSender: sender)
+
+        case #selector(toggleSidebar(_:)), #selector(zoteroZoomIn(_:)), #selector(zoteroZoomOut(_:)):
             return true
 
         case MainMenu.undo:
@@ -1721,7 +1732,9 @@ extension HtmlEpubReaderViewController: MainMenuActions {
         super.validate(command)
         switch command.action {
         case MainMenu.performClose:
-            command.title = L10n.Menu.File.closeDocument
+            if #available(iOS 26.0, *) {
+                command.title = L10n.Menu.File.closeDocument
+            }
 
         case #selector(toggleSidebar(_:)):
             command.title = isSidebarVisible ? L10n.Menu.View.hideSidebar : L10n.Menu.View.showSidebar

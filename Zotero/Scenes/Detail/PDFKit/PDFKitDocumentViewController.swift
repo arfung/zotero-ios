@@ -59,6 +59,8 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     private var ignoresHistoryChanges = true
     private var hasUserHistory = false
     private var didAskForPassword = false
+    /// The password alert is shown, or was cancelled and the reader is closing, so states reported meanwhile don't load the document again.
+    private var isAskingForPassword = false
     private var shown: [String: Shown] = [:]
     private var selectionIndicator: PDFKit.PDFAnnotation?
     private var readAloudHighlight: PDFKit.PDFAnnotation?
@@ -238,7 +240,9 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
 
     private func process(state: HtmlEpubReaderState) {
         if let data = state.documentData, !didLoadDocument {
-            load(data: data, state: state, password: nil)
+            if !isAskingForPassword {
+                load(data: data, state: state, password: nil)
+            }
             return
         }
         guard didLoadDocument else { return }
@@ -247,6 +251,10 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             // Reloading renders annotations and the selection again
             reloadDocument(after: modification, state: state)
             return
+        }
+
+        if state.changes.contains(.annotations) {
+            updateInkInProgress(state: state)
         }
 
         if state.changes.contains(.annotations) || state.documentUpdate != nil {
@@ -360,6 +368,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         // The annotations moved, so the changes made before can't be undone anymore
         undoSteps = []
         redoSteps = []
+        forgetInkInProgress()
         shown = [:]
         annotationPreviews = [:]
         selectionIndicator = nil
@@ -397,14 +406,26 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         }
     }
 
+    /// Asks for the password of a locked PDF, again when the entered one was wrong. Without the password there is nothing to show, so cancelling closes the reader.
     private func askForPassword(data: HtmlEpubReaderState.DocumentData, state: HtmlEpubReaderState) {
+        guard !isAskingForPassword else { return }
+        isAskingForPassword = true
         let message = didAskForPassword ? L10n.Pdf.Locked.failed : L10n.Pdf.Locked.enterPassword
         didAskForPassword = true
         let controller = UIAlertController(title: L10n.Pdf.Locked.locked, message: message, preferredStyle: .alert)
         controller.addTextField { $0.isSecureTextEntry = true }
-        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel))
+        controller.addAction(UIAlertAction(title: L10n.cancel, style: .cancel, handler: { [weak self] _ in
+            guard let self else { return }
+            DDLogInfo("PDFKitDocumentViewController: password entry cancelled")
+            parentDelegate?.documentContentInitialized(didSucceed: false)
+            navigationController?.presentingViewController?.dismiss(animated: true)
+        }))
         controller.addAction(UIAlertAction(title: L10n.ok, style: .default, handler: { [weak self, weak controller] _ in
-            self?.load(data: data, state: state, password: controller?.textFields?.first?.text ?? "")
+            guard let self else { return }
+            isAskingForPassword = false
+            // Annotations may have changed while the alert was shown, so the current state is loaded
+            let state = viewModel.state
+            load(data: state.documentData ?? data, state: state, password: controller?.textFields?.first?.text ?? "")
         }))
         present(controller, animated: true)
     }
@@ -860,6 +881,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
 
     override func undo() {
         guard let step = undoSteps.popLast() else { return }
+        forgetInkInProgress()
         redoSteps.append(step)
         apply(changes: step.before, addToHistory: false, history: true)
         reportUndoState()
@@ -867,6 +889,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
 
     override func redo() {
         guard let step = redoSteps.popLast() else { return }
+        forgetInkInProgress()
         undoSteps.append(step)
         apply(changes: step.after, addToHistory: false, history: true)
         reportUndoState()
@@ -1211,6 +1234,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         }
         erasedPaths = [:]
         erasedOriginals = [:]
+        forgetInkInProgress()
         apply(changes: changes, before: before)
     }
 
@@ -1270,8 +1294,32 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         }
     }
 
-    /// The ink annotation being drawn, as it was last saved, by key. The state has it only after it was stored.
+    /// The ink annotation being drawn, as it was last saved, by key, until the state has this version. The state has it only after it was stored.
     private var pendingInk: [String: [String: Any]] = [:]
+
+    /// Once the state has the version of the ink annotation being drawn which was last saved, the next stroke continues the state's version.
+    /// If the annotation is gone from the state, the next stroke starts a new one.
+    private func updateInkInProgress(state: HtmlEpubReaderState) {
+        guard let lastInk else { return }
+        guard let annotation = state.annotations[lastInk.key] else {
+            if pendingInk[lastInk.key] == nil {
+                forgetInkInProgress()
+            }
+            return
+        }
+        guard let pending = pendingInk[lastInk.key] else { return }
+        let pendingPaths = paths(from: (pending["position"] as? [String: Any])?["paths"])
+        if paths(from: annotation.position["paths"]).count >= pendingPaths.count {
+            pendingInk = [:]
+        }
+    }
+
+    /// After the annotations were changed by something else than drawing (undo, redo, eraser, reload), the next stroke starts a new ink annotation,
+    /// so that it doesn't continue an outdated version of the last one.
+    private func forgetInkInProgress() {
+        lastInk = nil
+        pendingInk = [:]
+    }
 
     private func removeHandedOverInkStrokes() {
         guard handedOverStrokeCount > 0, let inkCanvasView else { return }

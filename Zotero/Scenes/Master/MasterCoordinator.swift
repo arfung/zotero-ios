@@ -24,7 +24,7 @@ protocol MasterLibrariesCoordinatorDelegate: AnyObject {
 
 protocol MasterCollectionsCoordinatorDelegate: MainCoordinatorDelegate {
     func showEditView(for data: CollectionStateEditingData, library: Library)
-    func showCiteExport(for itemIds: Set<String>, libraryId: LibraryIdentifier)
+    func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier)
     func showCiteExportError()
     func showSearch(for state: CollectionsState, in controller: UIViewController, selectAction: @escaping (Collection) -> Void)
     func showDefaultCollection()
@@ -269,7 +269,7 @@ extension MasterCoordinator: MasterCollectionsCoordinatorDelegate {
         mainCoordinatorDelegate.showItems(for: collection, in: libraryId)
     }
 
-    func showCiteExport(for itemIds: Set<String>, libraryId: LibraryIdentifier) {
+    func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier) {
         guard let navigationController else { return }
         let exportNavigationController = NavigationViewController()
         let containerController = ContainerViewController(rootViewController: exportNavigationController)

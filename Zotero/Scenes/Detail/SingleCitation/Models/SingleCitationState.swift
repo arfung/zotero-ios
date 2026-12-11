@@ -29,7 +29,7 @@ struct SingleCitationState: ViewModelState {
 
     static let locators: [String] = ["page", "book", "chapter", "column", "figure", "folio", "issue", "line", "note", "opus", "paragraph", "part", "section", "sub verbo", "verse", "volume"]
 
-    let itemIds: Set<String>
+    let itemIds: [String]
     let libraryId: LibraryIdentifier
     let styleId: String
     let localeId: String
@@ -45,7 +45,7 @@ struct SingleCitationState: ViewModelState {
     var error: Error?
     var changes: Changes
 
-    init(itemIds: Set<String>, libraryId: LibraryIdentifier, styleId: String, localeId: String, exportAsHtml: Bool) {
+    init(itemIds: [String], libraryId: LibraryIdentifier, styleId: String, localeId: String, exportAsHtml: Bool) {
         self.itemIds = itemIds
         self.libraryId = libraryId
         self.styleId = styleId

@@ -10,12 +10,13 @@ Zotero.debug = (s) => log(s);
 Zotero.locale = navigator.language;
 Zotero.localeCompare = (a, b) => collator.compare(a, b);
 
-async function getCit(encodedItemsCsl, encodedItemsData, encodedStyleXml, localeId, encodedLocaleXml, format, setToBody, messageId) {
+async function getCit(encodedItemsCsl, encodedItemsData, encodedStyleXml, localeId, encodedLocaleXml, encodedOptions, format, setToBody, messageId) {
     const styleXml = decodeBase64(encodedStyleXml);
     const localeXml = decodeBase64(encodedLocaleXml);
     const itemsData = JSON.parse(decodeBase64(encodedItemsData));
     const itemsCsl = JSON.parse(decodeBase64(encodedItemsCsl));
-    const citation = getCitation(itemsData, itemsCsl, styleXml, localeXml, localeId, format);
+    const options = await engineOptions(encodedOptions, styleXml);
+    const citation = getCitation(itemsData, itemsCsl, styleXml, localeXml, localeId, format, options);
     if (setToBody) {
         document.body.innerHTML = citation;
         window.webkit.messageHandlers.heightHandler.postMessage(document.body.scrollHeight);
@@ -23,11 +24,12 @@ async function getCit(encodedItemsCsl, encodedItemsData, encodedStyleXml, locale
     window.webkit.messageHandlers.citationHandler.postMessage({result: citation, id: messageId});
 };
 
-async function getBib(encodedItemsCsl, encodedStyleXml, localeId, encodedLocaleXml, format, messageId) {
+async function getBib(encodedItemsCsl, encodedStyleXml, localeId, encodedLocaleXml, encodedOptions, format, messageId) {
     const styleXml = decodeBase64(encodedStyleXml);
     const localeXml = decodeBase64(encodedLocaleXml);
     const itemsCsl = JSON.parse(decodeBase64(encodedItemsCsl));
-    const bibliography = getBibliography(itemsCsl, styleXml, localeXml, localeId, format);
+    const options = await engineOptions(encodedOptions, styleXml);
+    const bibliography = getBibliography(itemsCsl, styleXml, localeXml, localeId, format, options);
     window.webkit.messageHandlers.bibliographyHandler.postMessage({result: bibliography, id: messageId});
 };
 
@@ -41,6 +43,15 @@ async function convertItemsToCSL(encodedItemsJson, encodedSchemaJson, encodedDat
     let csls = itemsJson.map(Zotero.Utilities.Item.itemToCSLJSON);
     window.webkit.messageHandlers.cslHandler.postMessage({result: csls, id: messageId});
 };
+
+// Decodes the options sent by CitationController and loads the abbreviation list if the style needs it.
+async function engineOptions(encodedOptions, styleXml) {
+    const options = JSON.parse(decodeBase64(encodedOptions)) || {};
+    if (options.automaticJournalAbbreviations) {
+        options.automaticJournalAbbreviations = await loadAbbreviationsIfNeeded(styleXml);
+    }
+    return options;
+}
 
 function decodeBase64(base64) {
     const text = window.atob(base64);

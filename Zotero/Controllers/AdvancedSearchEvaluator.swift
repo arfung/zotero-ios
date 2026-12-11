@@ -36,7 +36,8 @@ final class AdvancedSearchEvaluator {
     private var evaluatedSearches: Set<String> = []
     private var parsedDates: [String: String?] = [:]
 
-    private static let dateParser = DateParser()
+    /// Not shared between evaluators: `DateParser` isn't thread-safe, and searches are evaluated on the main thread and in the background.
+    private let dateParser = DateParser()
     /// Fields which aren't data of the item, so "Any Field" doesn't look at them.
     private static let nonDataFields = [
         FieldKeys.Item.note,
@@ -396,10 +397,10 @@ final class AdvancedSearchEvaluator {
             return keys(of: items.filter("rawType = %@ AND createdBy.identifier == %d", ItemTypes.annotation, userId))
 
         case Self.anyFieldValue:
+            let comparison = valueComparison(for: searchOperator, value: value)
             let predicate = NSPredicate(
-                format: "SUBQUERY(fields, $field, NOT $field.key IN %@ AND NOT $field.key BEGINSWITH %@ AND \(valueFormat(for: searchOperator, value: value))).@count > 0",
-                Self.nonDataFields,
-                "annotation"
+                format: "SUBQUERY(fields, $field, NOT $field.key IN %@ AND NOT $field.key BEGINSWITH %@ AND \(comparison.format)).@count > 0",
+                argumentArray: [Self.nonDataFields, "annotation"] + comparison.arguments
             )
             return keys(of: items.filter("rawType != %@", ItemTypes.annotation).filter(predicate))
 
@@ -430,27 +431,31 @@ final class AdvancedSearchEvaluator {
 
     // MARK: - Fields
 
-    /// The comparison of a field's value (`$field.value`) in a subquery.
-    private func valueFormat(for searchOperator: SearchOperator, value: String) -> String {
-        let quoted = "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    /// The comparison of a field's value (`$field.value`) in a subquery, with the arguments of its format. The value is passed as an argument,
+    /// not written into the format, since some characters (e.g. a line break) can't be written in a format string and make parsing it throw.
+    private func valueComparison(for searchOperator: SearchOperator, value: String) -> (format: String, arguments: [Any]) {
         switch searchOperator {
         case .is:
-            return "$field.value == \(quoted)"
+            return ("$field.value == %@", [value])
 
         case .beginsWith where !value.isEmpty:
-            return "$field.value BEGINSWITH[cd] \(quoted)"
+            return ("$field.value BEGINSWITH[cd] %@", [value])
 
         case .contains where !value.isEmpty:
-            return "$field.value CONTAINS[cd] \(quoted)"
+            return ("$field.value CONTAINS[cd] %@", [value])
 
         default:
             // Any value, e.g. "contains" nothing
-            return "$field.value != \"\""
+            return ("$field.value != %@", [""])
         }
     }
 
     private func fieldPredicate(keys: [String], operator searchOperator: SearchOperator, value: String) -> NSPredicate {
-        return NSPredicate(format: "SUBQUERY(fields, $field, ($field.key IN %@ OR $field.baseKey IN %@) AND \(valueFormat(for: searchOperator, value: value))).@count > 0", keys, keys)
+        let comparison = valueComparison(for: searchOperator, value: value)
+        return NSPredicate(
+            format: "SUBQUERY(fields, $field, ($field.key IN %@ OR $field.baseKey IN %@) AND \(comparison.format)).@count > 0",
+            argumentArray: [keys, keys] + comparison.arguments
+        )
     }
 
     private func fieldMatches(field: String, operator searchOperator: SearchOperator, value: String) -> Set<String> {
@@ -557,7 +562,7 @@ final class AdvancedSearchEvaluator {
         if let offset = relative[trimmed], let date = calendar.date(byAdding: .day, value: offset, to: today) {
             return Self.localDayFormatter.string(from: date)
         }
-        guard let components = Self.dateParser.parse(string: value), components.year > 0 || components.month > 0 || components.day > 0 else { return nil }
+        guard let components = dateParser.parse(string: value), components.year > 0 || components.month > 0 || components.day > 0 else { return nil }
         let year = components.year > 0 ? String(format: "%04d", components.year) : String(repeating: filler, count: 4)
         let month = components.month > 0 ? String(format: "%02d", components.month) : String(repeating: filler, count: 2)
         let day = components.day > 0 ? String(format: "%02d", components.day) : String(repeating: filler, count: 2)
@@ -649,7 +654,7 @@ final class AdvancedSearchEvaluator {
         if let cached = parsedDates[value] {
             return cached
         }
-        let components = Self.dateParser.parse(string: value)
+        let components = dateParser.parse(string: value)
         let sqlDate = components.map({ String(format: "%04d-%02d-%02d", $0.year, $0.month, $0.day) })
         parsedDates[value] = sqlDate
         return sqlDate

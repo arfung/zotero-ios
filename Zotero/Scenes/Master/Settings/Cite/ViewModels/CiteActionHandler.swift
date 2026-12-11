@@ -42,6 +42,18 @@ struct CiteActionHandler: ViewModelActionHandler, BackgroundDbProcessingActionHa
 
         case .remove(let index):
             self.remove(at: index, in: viewModel)
+
+        case .setIncludePaperArticleURLs(let include):
+            Defaults.shared.citeIncludePaperArticleURLs = include
+            self.update(viewModel: viewModel) { state in
+                state.includePaperArticleURLs = include
+            }
+
+        case .setAbbreviateJournalTitles(let abbreviate):
+            Defaults.shared.citeAutomaticJournalAbbreviations = abbreviate
+            self.update(viewModel: viewModel) { state in
+                state.abbreviateJournalTitles = abbreviate
+            }
         }
     }
 
@@ -211,7 +223,7 @@ struct CiteActionHandler: ViewModelActionHandler, BackgroundDbProcessingActionHa
             }
         }
 
-        if let defaultStyle = try? coordinator.perform(request: ReadStyleDbRequest(identifier: "http://www.zotero.org/styles/chicago-note-bibliography")) {
+        if let defaultStyle = try? coordinator.perform(request: ReadStyleDbRequest(identifier: Defaults.defaultStyleId)) {
             resetRemoved(defaultStyle.identifier)
         } else if let availableStyle = try? coordinator.perform(request: ReadStylesDbRequest()).first {
             resetRemoved(availableStyle.identifier)

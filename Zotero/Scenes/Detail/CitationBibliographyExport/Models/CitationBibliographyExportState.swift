@@ -41,7 +41,7 @@ struct CitationBibliographyExportState: ViewModelState {
     }
 
     static let methods: [OutputMethod] = [.copy, .html]
-    let itemIds: Set<String>
+    let itemIds: [String]
     let libraryId: LibraryIdentifier
 
     var type: Kind
@@ -61,7 +61,7 @@ struct CitationBibliographyExportState: ViewModelState {
 
     // Export
 
-    init(itemIds: Set<String>, libraryId: LibraryIdentifier, selectedStyle: Style, selectedLocaleId: String, languagePickerEnabled: Bool, selectedMode: OutputMode, selectedMethod: OutputMethod) {
+    init(itemIds: [String], libraryId: LibraryIdentifier, selectedStyle: Style, selectedLocaleId: String, languagePickerEnabled: Bool, selectedMode: OutputMode, selectedMethod: OutputMethod) {
         self.itemIds = itemIds
         self.libraryId = libraryId
         self.type = .cite

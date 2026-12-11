@@ -12,4 +12,6 @@ enum CiteAction {
     case add(RemoteStyle)
     case load
     case remove(Int)
+    case setIncludePaperArticleURLs(Bool)
+    case setAbbreviateJournalTitles(Bool)
 }

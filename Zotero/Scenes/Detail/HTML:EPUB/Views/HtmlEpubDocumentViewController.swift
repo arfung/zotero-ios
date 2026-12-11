@@ -347,6 +347,8 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
     private func viewCreated() {
         viewGeneration += 1
         didCreateView = true
+        // The reader can't apply the insets before it has a view, the new view needs them.
+        applyContainerInsetsIfInitialized()
         switch sdtPackState {
         case .none:
             break
@@ -954,8 +956,9 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
         inkCanvasView.drawing = PKDrawing(strokes: Array(strokes.dropFirst(removed)))
     }
 
+    /// Sends the insets once the reader has a view, which applies the content top inset. Calls made before it fail part way.
     private func applyContainerInsetsIfInitialized() {
-        guard let containerInsets, isReaderInitialized else { return }
+        guard let containerInsets, isReaderInitialized, didCreateView else { return }
         let javascript = "setContainerInsets({ top: \(containerInsets.top), contentTop: \(contentTopInset), right: \(containerInsets.trailing), bottom: \(containerInsets.bottom), left: \(containerInsets.leading) });"
         webViewHandler.call(javascript: javascript)
             .observe(on: MainScheduler.instance)
@@ -981,7 +984,6 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
             switch event {
             case "onInitialized":
                 isReaderInitialized = true
-                applyContainerInsetsIfInitialized()
                 viewModel.process(action: .loadDocument)
 
             case "onSaveAnnotations":

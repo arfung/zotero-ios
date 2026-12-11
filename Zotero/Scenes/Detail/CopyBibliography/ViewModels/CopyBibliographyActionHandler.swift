@@ -50,17 +50,18 @@ struct CopyBibliographyActionHandler: ViewModelActionHandler {
                     }
                 })
                 .flatMap { session -> Single<(CitationController.Session, String)> in
-                    return citationController.bibliography(for: session, format: .html(wrapped: false)).flatMap({ .just((session, $0)) })
+                    return generate(in: session, format: .html(wrapped: false)).flatMap({ .just((session, $0)) })
                 }
                 .flatMap { session, html -> Single<(html: String, plainText: String)> in
                     let wrappedHTML = CitationController.Format.html(wrapped: true).formatted(result: html)
                     if state.exportAsHtml { return Single.just((wrappedHTML, html)) }
-                    return citationController.bibliography(for: session, format: .text).flatMap({ Single.just((wrappedHTML, $0)) })
+                    return generate(in: session, format: .text).flatMap({ Single.just((wrappedHTML, $0)) })
                 }
                 .subscribe(with: viewModel, onSuccess: { viewModel, data in
                     UIPasteboard.general.copy(html: data.html, plainText: data.plainText)
                     update(viewModel: viewModel) { state in
                         state.processingBibliography = false
+                        state.copied = true
                     }
                 }, onFailure: { viewModel, error in
                     DDLogError("CopyBibliographyActionHandler: could not load bibliography - \(error)")
@@ -70,6 +71,16 @@ struct CopyBibliographyActionHandler: ViewModelActionHandler {
                     }
                 })
                 .disposed(by: disposeBag)
+
+            func generate(in session: CitationController.Session, format: CitationController.Format) -> Single<String> {
+                switch state.kind {
+                case .citation:
+                    return citationController.citation(for: session, label: nil, locator: nil, omitAuthor: false, format: format, showInWebView: false)
+
+                case .bibliography:
+                    return citationController.bibliography(for: session, format: format)
+                }
+            }
         }
     }
 }

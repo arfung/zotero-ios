@@ -530,7 +530,7 @@ extension ItemDetailViewController: MainMenuActions {
 
     @objc func zoteroCopyCitation(_ sender: Any?) {
         guard let key = citableItemKey, let delegate = coordinatorDelegate as? DetailItemsCoordinatorDelegate else { return }
-        delegate.showCitation(using: nil, for: [key], libraryId: viewModel.state.library.identifier, delegate: nil)
+        delegate.copyCitation(using: self, for: [key], libraryId: viewModel.state.library.identifier)
     }
 
     @objc func zoteroCopyBibliography(_ sender: Any?) {

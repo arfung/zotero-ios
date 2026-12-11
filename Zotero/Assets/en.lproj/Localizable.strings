@@ -156,6 +156,10 @@
 "citation.title" = "Citation Preview";
 "citation.copy_citation" = "Copy Citation";
 "citation.copy_bibliography" = "Copy Bibliography";
+"citation.generating_citation" = "Generating Citation";
+"citation.citation_copied" = "Citation Copied";
+"citation.bibliography_copied" = "Bibliography Copied";
+"citation.add_page" = "Add Page…";
 "citation.preview" = "Preview";
 "citation.omit_author" = "Omit Author";
 "citation.locator_placeholder" = "Number";
@@ -410,6 +414,10 @@
 "settings.cite.title" = "Cite";
 "settings.cite.styles_title" = "Citation Styles";
 "settings.cite.get_more_styles" = "Get additional styles";
+"settings.cite.options_title" = "Citation Options";
+"settings.cite.include_paper_article_urls" = "Include URLs of Paper Articles";
+"settings.cite.abbreviate_journal_titles" = "Abbreviate Journal Titles";
+"settings.cite.options_footer" = "When URLs are off, journal, magazine and newspaper articles that have page numbers are cited without their URL, as in Zotero on your computer. Abbreviated journal titles apply only to styles that use them, such as Nature or AMA; Zotero on your computer offers them for Word and LibreOffice documents.";
 "settings.cite_search.search_title" = "Search styles";
 "settings.export.title" = "Quick Copy";
 "settings.export.default_format" = "Default Format";

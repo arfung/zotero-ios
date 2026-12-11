@@ -1,6 +1,7 @@
 /* global CSL */
 
-function getCiteproc(itemsCSL, styleXML, localeXML, lang, format) {
+// `options.automaticJournalAbbreviations`: supply journal abbreviations (see abbreviations-lookup.js).
+function getCiteproc(itemsCSL, styleXML, localeXML, lang, format, options = {}) {
 	const retrieveLocale = () => localeXML;
 	const itemsLookup = itemsCSL.reduce((acc, item) => { acc[item.id] = item; return acc }, {});
 	const retrieveItem = itemId => itemsLookup[itemId];
@@ -11,25 +12,30 @@ function getCiteproc(itemsCSL, styleXML, localeXML, lang, format) {
 		throw new Error("Only independent styles are supported");
 	}
 
-	const citeproc = new CSL.Engine(
-		{ retrieveLocale, retrieveItem, uppercase_subtitles: styleMeta.isUppercaseSubtitlesStyle },
-		styleXML, lang
-	);
+	const sys = { retrieveLocale, retrieveItem, uppercase_subtitles: styleMeta.isUppercaseSubtitlesStyle };
+	if (options.automaticJournalAbbreviations) {
+		sys.getAbbreviation = getAbbreviation;
+	}
+	const citeproc = new CSL.Engine(sys, styleXML, lang);
     citeproc.setOutputFormat(format);
+	// Same engine options as desktop's Zotero.Style.prototype.getCiteProc: link URLs and DOIs, and don't re-parse
+	// names, which itemToCSLJSON has already split.
+	citeproc.opt.development_extensions.wrap_url_and_doi = true;
+	citeproc.opt.development_extensions.parse_names = false;
 	citeproc.updateItems(itemsCSL.map(item => item.id));
 
 	return { citeproc, styleMeta };
 }
 
-function getCitation(citationItems, itemsCSL, styleXML, localeXML, lang, format) { //eslint-disable-line no-unused-vars
-	const { citeproc } = getCiteproc(itemsCSL, styleXML, localeXML, lang, format);
+function getCitation(citationItems, itemsCSL, styleXML, localeXML, lang, format, options) { //eslint-disable-line no-unused-vars
+	const { citeproc } = getCiteproc(itemsCSL, styleXML, localeXML, lang, format, options);
     const citation = { citationItems, properties: {} };
 	return citeproc.previewCitationCluster(citation, [], [], format);
 }
 
 /* Entry function that produced bibliography based on the inputs provided */
-function getBibliography(itemsCSL, styleXML, localeXML, lang, format) { //eslint-disable-line no-unused-vars
-	const { citeproc, styleMeta } = getCiteproc(itemsCSL, styleXML, localeXML, lang, format);
+function getBibliography(itemsCSL, styleXML, localeXML, lang, format, options) { //eslint-disable-line no-unused-vars
+	const { citeproc, styleMeta } = getCiteproc(itemsCSL, styleXML, localeXML, lang, format, options);
 
 	if(styleMeta.hasBibliography) {
 		const bib = citeproc.makeBibliography();
@@ -58,9 +64,11 @@ function getBibliography(itemsCSL, styleXML, localeXML, lang, format) { //eslint
 /* Three functions below parse style XML to extract some vital info, namely: if style depends on
  another (parent) style and if style matches a few hardcoded APA-like styles that need extra
  treatment.*/
+// Short style ID ("apa" for http://www.zotero.org/styles/apa), as desktop's Zotero.Style.prototype.getCiteProc
+// takes it. Returning the whole URL meant the APA check below never matched.
 function getStyleId(styleURL) {
-	const matches = styleURL.match(/https?:\/\/www\.zotero\.org\/styles\/([\w-]*)/i);
-	return matches[0];
+	const matches = styleURL.match(/\/?([^/]+)$/);
+	return matches ? matches[1] : styleURL;
 }
 
 // Sentence-case styles that capitalize subtitles like APA

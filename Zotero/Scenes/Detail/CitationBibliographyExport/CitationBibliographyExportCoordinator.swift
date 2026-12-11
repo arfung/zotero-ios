@@ -25,12 +25,12 @@ final class CitationBibliographyExportCoordinator: NSObject, Coordinator {
     weak var navigationController: UINavigationController?
 
     private static let defaultSize: CGSize = CGSize(width: 600, height: 504)
-    private let itemIds: Set<String>
+    private let itemIds: [String]
     private let libraryId: LibraryIdentifier
     private unowned let controllers: Controllers
     private let disposeBag: DisposeBag
 
-    init(itemIds: Set<String>, libraryId: LibraryIdentifier, navigationController: NavigationViewController, controllers: Controllers) {
+    init(itemIds: [String], libraryId: LibraryIdentifier, navigationController: NavigationViewController, controllers: Controllers) {
         self.itemIds = itemIds
         self.libraryId = libraryId
         self.navigationController = navigationController

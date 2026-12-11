@@ -28,13 +28,16 @@ private struct StyleData {
 class CitationController: NSObject {
     struct Session: Hashable {
         let id = UUID()
-        let itemIds: Set<String>
+        /// Item keys in the order the user sees them. Citations and unsorted bibliographies keep this order.
+        let itemIds: [String]
         let libraryId: LibraryIdentifier
 
         let styleXML: String
         let styleLocaleId: String
         let localeXML: String
         let supportsBibliography: Bool
+        /// Options passed to citeproc-js, matching desktop's `Zotero.Style.getCiteProc`.
+        let engineOptions: String
         var itemsCSL: String
     }
 
@@ -94,6 +97,8 @@ class CitationController: NSObject {
     }
 
     static let invalidItemTypes: Set<String> = [ItemTypes.attachment, ItemTypes.note]
+    /// Item types whose URL desktop leaves out of citations when they have pages.
+    private static let paperArticleTypes: Set<String> = ["journalArticle", "newspaperArticle", "magazineArticle"]
     private unowned let fileStorage: FileStorage
     private unowned let dbStorage: DbStorage
     private unowned let bundledDataStorage: DbStorage
@@ -115,13 +120,13 @@ class CitationController: NSObject {
     // MARK: - Actions
 
     /// Starts citation session by creating a CitationWebViewHandler, that it's ready immediately for citation/bibliography generation.
-    /// - parameter itemIds: Ids of items for which CSL will be generated.
+    /// - parameter itemIds: Ids of items for which CSL will be generated, in the order they should be cited.
     /// - parameter libraryId: Library identifier of given items.
     /// - parameter styleId: Id of style to use for citation/bibliography generation.
     /// - parameter localeId: Id of locale to use for citation/bibliography generation.
     /// - parameter webView: Optional web view for theCitationWebViewHandler. If nil one from the web view provider is requested.
     /// - returns: Single with the session that is called when webView is fully loaded.
-    func startSession(for itemIds: Set<String>, libraryId: LibraryIdentifier, styleId: String, localeId: String, webView: WKWebView? = nil) -> Single<Session> {
+    func startSession(for itemIds: [String], libraryId: LibraryIdentifier, styleId: String, localeId: String, webView: WKWebView? = nil) -> Single<Session> {
         guard let webView = webView ?? webViewProvider?.addWebView(configuration: nil) else {
             return .error(Error.webViewNotProvided)
         }
@@ -154,6 +159,7 @@ class CitationController: NSObject {
                     styleLocaleId: styleLocaleId,
                     localeXML: localeXML,
                     supportsBibliography: supportsBibliography,
+                    engineOptions: WebViewEncoder.encodeAsJSONForJavascript(["automaticJournalAbbreviations": Defaults.shared.citeAutomaticJournalAbbreviations]),
                     itemsCSL: itemCSL
                 )
                 return .just(session)
@@ -227,11 +233,11 @@ class CitationController: NSObject {
             }
         }
 
-        func loadItemJsons(controller: CitationController, for keys: Set<String>, libraryId: LibraryIdentifier) -> Single<String> {
+        func loadItemJsons(controller: CitationController, for keys: [String], libraryId: LibraryIdentifier) -> Single<String> {
             return .create { [weak controller] subscriber in
                 guard let controller else { return Disposables.create() }
                 do {
-                    let items = try controller.dbStorage.perform(request: ReadItemsWithKeysDbRequest(keys: keys, libraryId: libraryId), on: controller.backgroundQueue)
+                    let items = try controller.dbStorage.perform(request: ReadItemsWithKeysDbRequest(keys: Set(keys), libraryId: libraryId), on: controller.backgroundQueue)
                         .filter(.item(notTypeIn: CitationController.invalidItemTypes))
 
                     if items.isEmpty {
@@ -239,7 +245,12 @@ class CitationController: NSObject {
                         return Disposables.create()
                     }
 
-                    let data = Array(items.map({ data(for: $0) }))
+                    // Keep the requested order: citeproc numbers unsorted bibliographies in the order items are registered.
+                    let positions = Dictionary(keys.enumerated().map({ ($0.element, $0.offset) }), uniquingKeysWith: { first, _ in first })
+                    let includePaperArticleURLs = Defaults.shared.citeIncludePaperArticleURLs
+                    let data = items
+                        .sorted(by: { (positions[$0.key] ?? Int.max) < (positions[$1.key] ?? Int.max) })
+                        .map({ data(for: $0, includePaperArticleURLs: includePaperArticleURLs) })
 
                     items.first?.realm?.invalidate()
 
@@ -252,12 +263,21 @@ class CitationController: NSObject {
                 return Disposables.create()
             }
 
-            func data(for item: RItem) -> [String: Any] {
+            func data(for item: RItem, includePaperArticleURLs: Bool) -> [String: Any] {
                 var data: [String: Any] = [:]
 
                 // Add all fields
                 for field in item.fields {
                     data[field.key] = field.value
+                }
+
+                // Like desktop (`Zotero.Cite.System.retrieveItem`), leave out the URL and access date of printed articles that have pages,
+                // unless the user asked for them in Cite settings.
+                if !includePaperArticleURLs,
+                   CitationController.paperArticleTypes.contains(item.rawType),
+                   let pages = data[FieldKeys.Item.pages] as? String, !pages.isEmpty {
+                    data[FieldKeys.Item.url] = nil
+                    data[FieldKeys.Item.accessDate] = nil
                 }
 
                 // Add creators
@@ -324,7 +344,7 @@ class CitationController: NSObject {
     /// - parameter format: Format in which citation is generated.
     /// - parameter showInWebView: If true, shows generated result in webView body. If false, just returns generated result through handlers.
     /// - returns: Single with generated citation.
-    func citation(for session: Session, itemIds: Set<String>? = nil, label: String?, locator: String?, omitAuthor: Bool, format: Format, showInWebView: Bool) -> Single<String> {
+    func citation(for session: Session, itemIds: [String]? = nil, label: String?, locator: String?, omitAuthor: Bool, format: Format, showInWebView: Bool) -> Single<String> {
         guard let citationWebViewHandler = citationWebViewHandlerBySession[session] else { return .error(Error.invalidSession) }
         let itemIds = itemIds ?? session.itemIds
         let itemsData = itemsData(for: itemIds, label: label, locator: locator, omitAuthor: omitAuthor)
@@ -334,12 +354,13 @@ class CitationController: NSObject {
             styleXML: session.styleXML,
             localeId: session.styleLocaleId,
             localeXML: session.localeXML,
+            engineOptions: session.engineOptions,
             format: format.rawValue,
             showInWebView: showInWebView
         )
         .flatMap({ .just(format.formatted(result: $0)) })
 
-        func itemsData(for itemIds: Set<String>, label: String?, locator: String?, omitAuthor: Bool) -> String {
+        func itemsData(for itemIds: [String], label: String?, locator: String?, omitAuthor: Bool) -> String {
             var itemsData: [[String: Any]] = []
             for key in itemIds {
                 var data: [String: Any] = ["id": "https://www.zotero.org/\(key)", "suppress-author": omitAuthor]
@@ -369,13 +390,14 @@ class CitationController: NSObject {
                 styleXML: session.styleXML,
                 localeId: session.styleLocaleId,
                 localeXML: session.localeXML,
+                engineOptions: session.engineOptions,
                 format: format.rawValue
             )
             .flatMap({ .just(format.formatted(result: $0)) })
         }
         return numberedBibliography(for: session.itemIds, format: format).flatMap({ .just(format.formatted(result: $0)) })
 
-        func numberedBibliography(for itemIds: Set<String>, format: Format) -> Single<String> {
+        func numberedBibliography(for itemIds: [String], format: Format) -> Single<String> {
             let actions = itemIds.map({ citation(for: session, itemIds: [$0], label: nil, locator: nil, omitAuthor: false, format: format, showInWebView: false).asObservable() })
 
             return Observable.concat(actions)

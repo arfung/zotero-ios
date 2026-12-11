@@ -315,19 +315,36 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 sender: sender,
                 userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
                 saveAction: { [weak self] data in
-                    if type == .freeText, let newSize = data.fontSize, newSize > 0, newSize != fontSize {
-                        self?.parentDelegate?.setTextAnnotationFontSize(key: key, size: newSize)
-                    }
-                    self?.viewModel.process(
-                        action: .updateAnnotationProperties(
-                            key: key,
-                            type: data.type,
-                            color: data.color,
-                            lineWidth: data.lineWidth,
-                            highlightText: data.highlightText,
-                            highlightFont: data.highlightFont
+                    guard let self else { return }
+                    let updateProperties = { [weak self] in
+                        self?.viewModel.process(
+                            action: .updateAnnotationProperties(
+                                key: key,
+                                type: data.type,
+                                color: data.color,
+                                lineWidth: data.lineWidth,
+                                highlightText: data.highlightText,
+                                highlightFont: data.highlightFont
+                            )
                         )
-                    )
+                    }
+                    guard type == .freeText, let newSize = data.fontSize, newSize > 0, newSize != fontSize else {
+                        updateProperties()
+                        return
+                    }
+                    // The reader saves the whole annotation with the font size, including the color it has. The other properties are updated once
+                    // that save is stored, so that it doesn't undo them. If the save doesn't come, they're updated anyway.
+                    viewModel.stateObservable
+                        .filter({ $0.annotations[key]?.fontSize != fontSize })
+                        .map({ _ in () })
+                        .take(1)
+                        .timeout(.seconds(5), other: Observable.just(()), scheduler: MainScheduler.instance)
+                        .observe(on: MainScheduler.instance)
+                        .subscribe(onNext: { _ in
+                            updateProperties()
+                        })
+                        .disposed(by: disposeBag)
+                    parentDelegate?.setTextAnnotationFontSize(key: key, size: newSize)
                 },
                 deleteAction: { [weak self] in
                     self?.viewModel.process(action: .removeAnnotation(key))

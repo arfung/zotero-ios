@@ -39,6 +39,21 @@ struct CiteSettingsView: View {
                     .foregroundStyle(Asset.Colors.zoteroBlueWithDarkMode.swiftUiColor)
                 }
             }
+
+            Section {
+                Toggle(
+                    L10n.Settings.Cite.includePaperArticleUrls,
+                    isOn: self.viewModel.binding(keyPath: \.includePaperArticleURLs, action: { .setIncludePaperArticleURLs($0) })
+                )
+                Toggle(
+                    L10n.Settings.Cite.abbreviateJournalTitles,
+                    isOn: self.viewModel.binding(keyPath: \.abbreviateJournalTitles, action: { .setAbbreviateJournalTitles($0) })
+                )
+            } header: {
+                Text(L10n.Settings.Cite.optionsTitle)
+            } footer: {
+                Text(L10n.Settings.Cite.optionsFooter)
+            }
         }
         .listStyle(GroupedListStyle())
         .navigationTitle(L10n.Settings.Cite.title)

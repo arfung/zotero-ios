@@ -150,7 +150,8 @@ extension UIBarButtonItem {
     /// A bar button showing that something is in progress, in place of a button which can't be used until it's done.
     ///
     /// With Liquid Glass it's a standard item with an animated symbol, so it takes part in the bar's glass groups and overflow menu like the button
-    /// it replaces. Before that it's a spinner in a custom view.
+    /// it replaces. It's disabled, so it isn't highlighted when tapped and doesn't look like it could be used, and like a spinner it's gray. Before
+    /// that it's a spinner in a custom view.
     static func activityIndicator(color: UIColor? = nil) -> UIBarButtonItem {
         guard #available(iOS 26.0.0, *) else {
             let indicator = UIActivityIndicatorView(style: .medium)
@@ -163,6 +164,7 @@ extension UIBarButtonItem {
         let item = UIBarButtonItem(image: UIImage(systemName: "progress.indicator"), style: .plain, target: nil, action: nil)
         item.accessibilityLabel = L10n.loading
         item.accessibilityIdentifier = activityIndicatorIdentifier
+        item.isEnabled = false
         item.addSymbolEffect(.variableColor.iterative, options: .repeating)
         return item
     }

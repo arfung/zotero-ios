@@ -94,6 +94,22 @@ extension RItemsTableViewDataSource: ItemsTableViewDataSource {
         return snapshot?[index]
     }
 
+    /// Returns `keys` in the order the list shows them, for citations and bibliographies that follow the user's order.
+    /// Keys that aren't in the list (e.g. hidden by a search) go last.
+    func orderedKeys(_ keys: Set<String>) -> [String] {
+        guard keys.count > 1, let snapshot else { return Array(keys) }
+        var ordered: [String] = []
+        ordered.reserveCapacity(keys.count)
+        for item in snapshot where keys.contains(item.key) {
+            ordered.append(item.key)
+            if ordered.count == keys.count { break }
+        }
+        if ordered.count < keys.count {
+            ordered.append(contentsOf: keys.subtracting(ordered).sorted())
+        }
+        return ordered
+    }
+
     func tapAction(for indexPath: IndexPath) -> ItemsTableViewHandler.TapAction? {
         guard let item = item(at: indexPath.row) else { return nil }
 

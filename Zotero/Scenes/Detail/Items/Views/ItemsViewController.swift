@@ -355,7 +355,7 @@ final class ItemsViewController: BaseItemsViewController {
 
         case .share:
             guard !selectedKeys.isEmpty else { return }
-            coordinatorDelegate?.showCiteExport(for: selectedKeys, libraryId: library.identifier)
+            coordinatorDelegate?.showCiteExport(for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
             completed = true
 
         case .copyBibliography:
@@ -364,12 +364,16 @@ final class ItemsViewController: BaseItemsViewController {
             if let searchController = navigationItem.searchController, searchController.isActive {
                 presenter = searchController
             }
-            coordinatorDelegate?.copyBibliography(using: presenter, for: selectedKeys, libraryId: library.identifier, delegate: nil)
+            coordinatorDelegate?.copyBibliography(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier, delegate: nil)
             completed = true
 
         case .copyCitation:
             guard !selectedKeys.isEmpty else { return }
-            coordinatorDelegate?.showCitation(using: nil, for: selectedKeys, libraryId: library.identifier, delegate: nil)
+            var presenter: UIViewController = self
+            if let searchController = navigationItem.searchController, searchController.isActive {
+                presenter = searchController
+            }
+            coordinatorDelegate?.copyCitation(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
             completed = true
 
         case .download:

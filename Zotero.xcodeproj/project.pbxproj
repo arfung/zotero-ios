@@ -1266,6 +1266,7 @@
 		B3DCDF18240917500039ED0D /* ItemTypePickerViewModelCreator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3DCDF17240917500039ED0D /* ItemTypePickerViewModelCreator.swift */; };
 		B3DCDF19240918E50039ED0D /* ActivityIndicatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3DCDF03240912060039ED0D /* ActivityIndicatorView.swift */; };
 		B3DCDF1B24091EBE0039ED0D /* SinglePickerRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3DCDF1A24091EBE0039ED0D /* SinglePickerRow.swift */; };
+		44827E18B3D54F198E66DC0C /* CopyConfirmationBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7056D3D6666B410E8BD70F8A /* CopyConfirmationBanner.swift */; };
 		B3DCDF1D24091EC40039ED0D /* SinglePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3DCDF1C24091EC40039ED0D /* SinglePickerView.swift */; };
 		B3DCDF1F240945B40039ED0D /* CollectionsPickerActionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3DCDF1E240945B30039ED0D /* CollectionsPickerActionHandler.swift */; };
 		B3DCDF21240945D80039ED0D /* CollectionsPickerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3DCDF20240945D80039ED0D /* CollectionsPickerState.swift */; };
@@ -2620,6 +2621,7 @@
 		B3DCDF11240914F10039ED0D /* SinglePickerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SinglePickerModel.swift; sourceTree = "<group>"; };
 		B3DCDF17240917500039ED0D /* ItemTypePickerViewModelCreator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemTypePickerViewModelCreator.swift; sourceTree = "<group>"; };
 		B3DCDF1A24091EBE0039ED0D /* SinglePickerRow.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SinglePickerRow.swift; sourceTree = "<group>"; };
+		7056D3D6666B410E8BD70F8A /* CopyConfirmationBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyConfirmationBanner.swift; sourceTree = "<group>"; };
 		B3DCDF1C24091EC40039ED0D /* SinglePickerView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SinglePickerView.swift; sourceTree = "<group>"; };
 		B3DCDF1E240945B30039ED0D /* CollectionsPickerActionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsPickerActionHandler.swift; sourceTree = "<group>"; };
 		B3DCDF20240945D80039ED0D /* CollectionsPickerState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsPickerState.swift; sourceTree = "<group>"; };
@@ -4788,6 +4790,7 @@
 				B32B4F962475636600F78A05 /* RxTableViewCell.swift */,
 				B361820E24C9B9E800B30D56 /* SelectableTextField.swift */,
 				B3DCDF1A24091EBE0039ED0D /* SinglePickerRow.swift */,
+				7056D3D6666B410E8BD70F8A /* CopyConfirmationBanner.swift */,
 				B3DCDF1C24091EC40039ED0D /* SinglePickerView.swift */,
 				B32B4F942475544700F78A05 /* SyncToolbarController.swift */,
 				B3830CF425545EE400910FE0 /* TagPickerCell.swift */,
@@ -6312,6 +6315,7 @@
 				B398A917270C6A5B00968EE8 /* WebDavSessionStorage.swift in Sources */,
 				B3F83808263960FA00E128A6 /* ItemAccessory.swift in Sources */,
 				B3DCDF1B24091EBE0039ED0D /* SinglePickerRow.swift in Sources */,
+				44827E18B3D54F198E66DC0C /* CopyConfirmationBanner.swift in Sources */,
 				B30565B723FC051E003304F2 /* StoreSearchesDbRequest.swift in Sources */,
 				B32259A227070EBA0047598D /* PDFPlainReaderViewController.swift in Sources */,
 				B37ACB932730338A002EF4E1 /* DeleteAllWebDavDeletionsDbRequest.swift in Sources */,

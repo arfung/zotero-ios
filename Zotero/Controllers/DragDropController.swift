@@ -17,12 +17,15 @@ final class DragDropController: @unchecked Sendable {
         let uuid = UUID()
         let libraryIdentifier: LibraryIdentifier
         private(set) var keys: Set<String>
+        /// `keys` in the order they were added to the drag.
+        private(set) var orderedKeys: [String]
         fileprivate let itemProvider: NSItemProvider
         private var providerKey: String?
 
         fileprivate init(libraryIdentifier: LibraryIdentifier) {
             self.libraryIdentifier = libraryIdentifier
             self.keys = Set([])
+            self.orderedKeys = []
             self.itemProvider = NSItemProvider()
         }
 
@@ -32,6 +35,7 @@ final class DragDropController: @unchecked Sendable {
                 providerKey = item.key
             }
             keys.insert(item.key)
+            orderedKeys.append(item.key)
             return true
         }
 
@@ -52,7 +56,7 @@ final class DragDropController: @unchecked Sendable {
         let localContext = LocalContext(libraryIdentifier: libraryIdentifier)
         // Register data representation for html.
         localContext.itemProvider.registerDataRepresentation(for: .html, visibility: .all) { [weak self, weak localContext] completion in
-            let keys = localContext?.keys ?? []
+            let keys = localContext?.orderedKeys ?? []
             guard !keys.isEmpty else {
                 completion(nil, nil)
                 return nil
@@ -95,7 +99,7 @@ final class DragDropController: @unchecked Sendable {
         }
         // Register data representation for plain text. Use html without wrapping according to user option.
         localContext.itemProvider.registerDataRepresentation(for: .plainText, visibility: .all) { [weak self, weak localContext] completion in
-            let keys = localContext?.keys ?? []
+            let keys = localContext?.orderedKeys ?? []
             guard !keys.isEmpty else {
                 completion(nil, nil)
                 return nil
@@ -138,7 +142,7 @@ final class DragDropController: @unchecked Sendable {
         }
         // Register data representation for rtf. Create html and transform it to rtf
         localContext.itemProvider.registerDataRepresentation(for: .rtf, visibility: .all) { [weak self, weak localContext] completion in
-            let keys = localContext?.keys ?? []
+            let keys = localContext?.orderedKeys ?? []
             guard !keys.isEmpty else {
                 completion(nil, nil)
                 return nil

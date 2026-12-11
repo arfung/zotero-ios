@@ -18,6 +18,8 @@ struct CiteState: ViewModelState {
     }
 
     var styles: [Style] = []
+    var includePaperArticleURLs = Defaults.shared.citeIncludePaperArticleURLs
+    var abbreviateJournalTitles = Defaults.shared.citeAutomaticJournalAbbreviations
     var error: Error?
 
     mutating func cleanup() {

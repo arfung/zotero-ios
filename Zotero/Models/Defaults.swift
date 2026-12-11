@@ -10,6 +10,8 @@ import Foundation
 
 final class Defaults {
     static let shared = Defaults()
+    /// Desktop's default Quick Copy and bibliography style. The old default, `chicago-note-bibliography`, was renamed to this.
+    static let defaultStyleId = "http://www.zotero.org/styles/chicago-shortened-notes-bibliography"
 
     static let jsonEncoder = JSONEncoder()
     static let jsonDecoder = JSONDecoder()
@@ -74,7 +76,7 @@ final class Defaults {
     @UserDefault(key: "OpenLinksInExternalBrowser", defaultValue: false, defaults: .standard)
     var openLinksInExternalBrowser: Bool
 
-    @UserDefault(key: "QuickCopyStyleId", defaultValue: "http://www.zotero.org/styles/chicago-note-bibliography", defaults: .standard)
+    @UserDefault(key: "QuickCopyStyleId", defaultValue: Defaults.defaultStyleId, defaults: .standard)
     var quickCopyStyleId: String
 
     // Proper default value is set up in AppDelegate.setupExportDefaults().
@@ -196,12 +198,21 @@ final class Defaults {
 
     // MARK: - Citation / Bibliography Export
 
-    @UserDefault(key: "exportStyleId", defaultValue: "http://www.zotero.org/styles/chicago-note-bibliography", defaults: .standard)
+    @UserDefault(key: "exportStyleId", defaultValue: Defaults.defaultStyleId, defaults: .standard)
     var exportStyleId: String
 
     // Proper default value is set up in AppDelegate.setupExportDefaults().
     @UserDefault(key: "exportLocaleId", defaultValue: "en-US", defaults: .standard)
     var exportLocaleId: String
+
+    /// Desktop: `export.citePaperJournalArticleURL`. When off, citations of journal, magazine and newspaper articles with pages omit the URL.
+    @UserDefault(key: "CiteIncludePaperArticleURLs", defaultValue: false, defaults: .standard)
+    var citeIncludePaperArticleURLs: Bool
+
+    /// Desktop applies `cite.automaticJournalAbbreviations` only to word-processor documents; its Quick Copy and Create Bibliography
+    /// never abbreviate. Off by default so output matches desktop; on, it supplies abbreviated journal titles to styles that use them.
+    @UserDefault(key: "CiteAutomaticJournalAbbreviations", defaultValue: false, defaults: .standard)
+    var citeAutomaticJournalAbbreviations: Bool
 
     #if MAINAPP
     @CodableUserDefault(key: "ExportOutputMethod", defaultValue: .copy, encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder)
@@ -276,7 +287,7 @@ final class Defaults {
         webDavVerified = false
         quickCopyLocaleId = "en-US"
         quickCopyAsHtml = false
-        quickCopyStyleId = "http://www.zotero.org/styles/chicago-note-bibliography"
+        quickCopyStyleId = Defaults.defaultStyleId
         showSubcollectionItems = false
         trashAutoEmptyThreshold = 30
         trashLastAutoEmptyDate = .distantPast

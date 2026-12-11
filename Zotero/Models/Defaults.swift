@@ -221,7 +221,39 @@ final class Defaults {
     /// Styles last used in the bibliography sheet, most recent first. Its Style menu offers them before "More Styles…".
     @UserDefault(key: "RecentExportStyleIds", defaultValue: [], defaults: .standard)
     var recentExportStyleIds: [String]
+
+    /// Desktop: `export.lastTranslator`. The format last used in the Export sheet for items.
+    @UserDefault(key: "ExportLastTranslatorId", defaultValue: ExportFormat.zoteroRdfId, defaults: .standard)
+    var exportLastTranslatorId: String
+
+    /// Desktop: `export.lastNoteTranslator`. The format last used in the Export sheet for notes alone.
+    @UserDefault(key: "ExportLastNoteTranslatorId", defaultValue: ExportFormat.noteMarkdownId, defaults: .standard)
+    var exportLastNoteTranslatorId: String
+
+    /// Desktop: `export.translatorSettings`. The Export sheet's last options for items, as JSON.
+    @UserDefault(key: "ExportTranslatorSettings", defaultValue: "", defaults: .standard)
+    var exportTranslatorSettings: String
+
+    /// Desktop: `export.noteTranslatorSettings`. The Export sheet's last options for notes alone, as JSON.
+    @UserDefault(key: "ExportNoteTranslatorSettings", defaultValue: "", defaults: .standard)
+    var exportNoteTranslatorSettings: String
+
+    /// Formats last used in the Export sheet, most recent first.
+    @UserDefault(key: "RecentExportTranslatorIds", defaultValue: [], defaults: .standard)
+    var recentExportTranslatorIds: [String]
     #endif
+
+    /// Desktop: `export.quickCopy.setting` in `export=` mode. When set, Copy uses this export format (e.g. BibTeX) instead of a style.
+    @UserDefault(key: "QuickCopyExportTranslatorId", defaultValue: "", defaults: .standard)
+    var quickCopyExportTranslatorId: String
+
+    /// Name of the export format in `quickCopyExportTranslatorId`, for menus, which are built before translators load.
+    @UserDefault(key: "QuickCopyExportTranslatorLabel", defaultValue: "", defaults: .standard)
+    var quickCopyExportTranslatorLabel: String
+
+    /// Desktop: `export.noteQuickCopy.setting`. Format notes are copied in: Markdown + Rich Text, Markdown or HTML.
+    @UserDefault(key: "NoteQuickCopyFormat", defaultValue: "markdownRichText", defaults: .standard)
+    var noteQuickCopyFormat: String
 
     // MARK: - Tag picker
 
@@ -289,6 +321,9 @@ final class Defaults {
         quickCopyLocaleId = "en-US"
         quickCopyAsHtml = false
         quickCopyStyleId = Defaults.defaultStyleId
+        quickCopyExportTranslatorId = ""
+        quickCopyExportTranslatorLabel = ""
+        noteQuickCopyFormat = "markdownRichText"
         showSubcollectionItems = false
         trashAutoEmptyThreshold = 30
         trashLastAutoEmptyDate = .distantPast
@@ -297,6 +332,11 @@ final class Defaults {
         itemsSortType = .default
         exportOutputMode = .bibliography
         recentExportStyleIds = []
+        exportLastTranslatorId = ExportFormat.zoteroRdfId
+        exportLastNoteTranslatorId = ExportFormat.noteMarkdownId
+        exportTranslatorSettings = ""
+        exportNoteTranslatorSettings = ""
+        recentExportTranslatorIds = []
         activeLineWidth = 1
         inkColorHex = AnnotationsConfig.defaultActiveColor
         squareColorHex = AnnotationsConfig.defaultActiveColor

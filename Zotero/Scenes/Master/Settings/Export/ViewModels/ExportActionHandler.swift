@@ -6,7 +6,7 @@
 //  Copyright © 2021 Corporation for Digital Scholarship. All rights reserved.
 //
 
-import Foundation
+import UIKit
 
 import CocoaLumberjackSwift
 import RxSwift
@@ -30,9 +30,15 @@ struct ExportActionHandler: ViewModelActionHandler {
             }
 
         case .updateStyle(let style):
-            guard style.identifier != viewModel.state.selectedStyle else { return }
+            guard style.identifier != Defaults.shared.quickCopyStyleId || viewModel.state.exportFormatLabel != nil else { return }
+
+            Defaults.shared.quickCopyExportTranslatorId = ""
+            Defaults.shared.quickCopyExportTranslatorLabel = ""
+            // The Cite menu's "Copy Bibliography" depends on the format
+            UIMenuSystem.main.setNeedsRebuild()
 
             self.update(viewModel: viewModel) { state in
+                state.exportFormatLabel = nil
                 state.selectedStyle = style.title
                 Defaults.shared.quickCopyStyleId = style.identifier
 
@@ -43,6 +49,20 @@ struct ExportActionHandler: ViewModelActionHandler {
                     state.languagePickerEnabled = true
                     state.selectedLanguage = Locale.current.localizedString(forIdentifier: Defaults.shared.quickCopyLocaleId) ?? Defaults.shared.quickCopyLocaleId
                 }
+            }
+
+        case .updateExportFormat(let format):
+            Defaults.shared.quickCopyExportTranslatorId = format.id
+            Defaults.shared.quickCopyExportTranslatorLabel = format.label
+            UIMenuSystem.main.setNeedsRebuild()
+            self.update(viewModel: viewModel) { state in
+                state.exportFormatLabel = format.label
+            }
+
+        case .setNoteFormat(let format):
+            Defaults.shared.noteQuickCopyFormat = format.rawValue
+            self.update(viewModel: viewModel) { state in
+                state.noteFormat = format
             }
         }
     }

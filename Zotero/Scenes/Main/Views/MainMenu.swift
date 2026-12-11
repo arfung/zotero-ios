@@ -30,6 +30,9 @@ import CocoaLumberjackSwift
     @objc optional func zoteroNewSubcollection(_ sender: Any?)
     @objc optional func zoteroCreateBibliographyFromItems(_ sender: Any?)
     @objc optional func zoteroCreateBibliographyFromCollection(_ sender: Any?)
+    @objc optional func zoteroExportItems(_ sender: Any?)
+    @objc optional func zoteroExportCollection(_ sender: Any?)
+    @objc optional func zoteroExportLibrary(_ sender: Any?)
     @objc optional func zoteroExportPdf(_ sender: Any?)
     @objc optional func zoteroExportAnnotatedPdf(_ sender: Any?)
 
@@ -218,6 +221,9 @@ enum MainMenu {
         let export = inline([
             command(L10n.Menu.File.createBibliographyFromItems, #selector(Actions.zoteroCreateBibliographyFromItems(_:))),
             command(L10n.Menu.File.createBibliographyFromCollection, #selector(Actions.zoteroCreateBibliographyFromCollection(_:))),
+            command(L10n.Export.itemsMenu, #selector(Actions.zoteroExportItems(_:))),
+            command(L10n.Export.collectionMenu, #selector(Actions.zoteroExportCollection(_:))),
+            command(L10n.Export.libraryMenu, #selector(Actions.zoteroExportLibrary(_:))),
             command(L10n.Menu.File.exportPdf, #selector(Actions.zoteroExportPdf(_:))),
             command(L10n.Menu.File.exportAnnotatedPdf, #selector(Actions.zoteroExportAnnotatedPdf(_:)))
         ])

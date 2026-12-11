@@ -159,7 +159,7 @@ final class TrashViewController: BaseItemsViewController {
 
         switch action {
         case .createParent, .retrieveMetadata, .duplicate, .trash, .copyBibliography, .copyCitation, .citeWithPage, .createBibliography, .share, .addToCollection, .removeFromCollection, .removeFromRecentlyRead,
-             .filter, .sort, .debugReader, .getStructuredText:
+             .filter, .sort, .debugReader, .getStructuredText, .export, .copyNotes:
             // These actions are not available in trash collection
             break
 

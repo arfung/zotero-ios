@@ -57,6 +57,9 @@ protocol DetailItemsCoordinatorDelegate: AnyObject {
     func copyBibliography(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier, delegate: DetailCopyBibliographyCoordinatorDelegate?)
     func copyCitation(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier)
     func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier)
+    func showExport(using presenter: UIViewController?, for itemIds: [String], libraryId: LibraryIdentifier)
+    func showShare(using presenter: UIViewController, button: UIBarButtonItem?, for itemIds: [String], libraryId: LibraryIdentifier)
+    func copyNotes(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier)
     func showAttachment(key: String, parentKey: String?, libraryId: LibraryIdentifier, readerURL: URL?)
     func show(error: ItemsError)
     func showFilters(filters: [ItemsFilter], filtersDelegate: BaseItemsViewController, button: UIBarButtonItem)
@@ -715,6 +718,10 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
 
     func copyBibliography(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier, delegate: DetailCopyBibliographyCoordinatorDelegate?) {
         DDLogInfo("DetailCoordinator: copy bibliography for \(itemIds)")
+        if QuickCopyFormat.exportFormatLabel != nil, let exportController = controllers.userControllers?.exportController {
+            copy(exportController.copyInQuickCopyFormat(keys: itemIds, libraryId: libraryId), using: presenter, message: L10n.Export.copied)
+            return
+        }
         quickCopy(.bibliography, using: presenter, for: itemIds, libraryId: libraryId, delegate: delegate) { [weak presenter] in
             guard let window = presenter?.view.window else { return }
             CopyConfirmationBanner.show(in: window, message: L10n.Citation.bibliographyCopied)
@@ -769,6 +776,59 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
         controller.modalPresentationStyle = .overCurrentContext
         controller.modalTransitionStyle = .crossDissolve
         presenter.present(controller, animated: true)
+    }
+
+    /// Desktop's File ▸ Export Items…: the Export sheet for the items. A single note is exported under its title.
+    func showExport(using presenter: UIViewController?, for itemIds: [String], libraryId: LibraryIdentifier) {
+        DDLogInfo("DetailCoordinator: show export for \(itemIds)")
+        guard let presenter = presenter ?? navigationController else { return }
+        var name: String?
+        if itemIds.count == 1,
+           let item = try? controllers.userControllers?.dbStorage.perform(request: ReadItemDbRequest(libraryId: libraryId, key: itemIds[0]), on: .main),
+           item.rawType == ItemTypes.note {
+            let title = item.displayTitle.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespaces) ?? ""
+            name = title.isEmpty ? nil : String(title.replacingOccurrences(of: "[/\\\\?%*:|\"<>]", with: "", options: .regularExpression).prefix(120))
+        }
+        ExportCoordinator.present(from: presenter, scope: .items(keys: itemIds, libraryId: libraryId), name: name, controllers: controllers, parent: self)
+    }
+
+    /// The items list's Share: the share sheet with the Quick Copy bibliography, and Create Bibliography… and Export… for other formats.
+    func showShare(using presenter: UIViewController, button: UIBarButtonItem?, for itemIds: [String], libraryId: LibraryIdentifier) {
+        DDLogInfo("DetailCoordinator: show share for \(itemIds)")
+        guard let citationController = controllers.userControllers?.citationController else { return }
+        ItemsShareSheet.present(
+            from: presenter,
+            button: button,
+            itemIds: itemIds,
+            libraryId: libraryId,
+            citationController: citationController,
+            createBibliography: { [weak self, weak presenter] in
+                guard let self, let presenter else { return }
+                showCiteExport(using: presenter, for: itemIds, libraryId: libraryId)
+            },
+            export: { [weak self, weak presenter] in
+                self?.showExport(using: presenter, for: itemIds, libraryId: libraryId)
+            }
+        )
+    }
+
+    /// Copies notes in the note Quick Copy format, Markdown + Rich Text by default, as desktop's ⇧⌘C does for notes.
+    func copyNotes(using presenter: UIViewController, for itemIds: [String], libraryId: LibraryIdentifier) {
+        DDLogInfo("DetailCoordinator: copy notes \(itemIds)")
+        guard let exportController = controllers.userControllers?.exportController else { return }
+        copy(exportController.copyNotes(keys: itemIds, libraryId: libraryId), using: presenter, message: itemIds.count == 1 ? L10n.Export.noteCopied : L10n.Export.notesCopied)
+    }
+
+    private func copy(_ copying: Single<Void>, using presenter: UIViewController, message: String) {
+        _ = copying.subscribe(onSuccess: { [weak presenter] in
+            guard let window = presenter?.view.window else { return }
+            CopyConfirmationBanner.show(in: window, message: message)
+        }, onFailure: { [weak presenter] error in
+            DDLogError("DetailCoordinator: can't copy - \(error)")
+            let controller = UIAlertController(title: L10n.error, message: L10n.Errors.Export.failed, preferredStyle: .alert)
+            controller.addAction(UIAlertAction(title: L10n.ok, style: .cancel))
+            presenter?.present(controller, animated: true)
+        })
     }
 
     func showCiteExport(for itemIds: [String], libraryId: LibraryIdentifier) {

@@ -183,6 +183,7 @@
 		61DE1A1B2FBD000100C0DE01 /* DeletableObjectSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61DE1A1C2FBD000100C0DE01 /* DeletableObjectSpec.swift */; };
 		61DE64D52C5BD0250096776C /* FormattedTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61DE64D42C5BD0250096776C /* FormattedTextView.swift */; };
 		61E24DCC2ABB385E00D75F50 /* OpenItemsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61E24DCB2ABB385E00D75F50 /* OpenItemsController.swift */; };
+		9D5AB6D82F3D317F60C7DA5A /* ExportWebViewHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E3514377854889131231274 /* ExportWebViewHandler.swift */; };
 		61E3CD502D9545DF00ACA004 /* CitationWebViewHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61E3CD4F2D9545DF00ACA004 /* CitationWebViewHandler.swift */; };
 		61EB05B42C9D8EA200152482 /* CreateOrEditReaderAnnotationsDbRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61EB05B22C9D8EA200152482 /* CreateOrEditReaderAnnotationsDbRequest.swift */; };
 		61F0A1A22F9C0A1B00ABCDEF /* document_worker_shim.js in Resources */ = {isa = PBXBuildFile; fileRef = 61F0A1A12F9C0A1B00ABCDEF /* document_worker_shim.js */; };
@@ -1165,6 +1166,7 @@
 		B3B6759526205A3C003231A5 /* CollectionRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B6759426205A3C003231A5 /* CollectionRowView.swift */; };
 		B3B6759B26205A48003231A5 /* CollectionRowView.xib in Resources */ = {isa = PBXBuildFile; fileRef = B3B6759A26205A48003231A5 /* CollectionRowView.xib */; };
 		B3B675A126208BAF003231A5 /* RightButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B675A026208BAF003231A5 /* RightButton.swift */; };
+		F7B2550A091B0B193FBD3A51 /* ExportController.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA35400683D0215D37333E6E /* ExportController.swift */; };
 		B3B78C42266FAED500E91D02 /* CitationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B78C3D266FAED500E91D02 /* CitationController.swift */; };
 		B3B78C44266FAF0800E91D02 /* citation in Resources */ = {isa = PBXBuildFile; fileRef = B3B78C43266FAF0800E91D02 /* citation */; };
 		B3B78C46266FAF8500E91D02 /* WKWebView+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B78C45266FAF8500E91D02 /* WKWebView+Extensions.swift */; };
@@ -1434,6 +1436,9 @@
 		B3FE4B98268DDE4900CE123F /* CitationBibliographyExportAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3FE4B93268DDE4900CE123F /* CitationBibliographyExportAction.swift */; };
 		B3FE4B99268DDE4900CE123F /* CitationBibliographyExportState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3FE4B94268DDE4900CE123F /* CitationBibliographyExportState.swift */; };
 		B3FE4B9A268DDE4900CE123F /* CitationBibliographyExportViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3FE4B96268DDE4900CE123F /* CitationBibliographyExportViewController.swift */; };
+		0A7513A780EA7AEBED5568BE /* ItemsShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5692BC3F0796F3D009B6D59 /* ItemsShareSheet.swift */; };
+		8186A2C82C6FDEA72F800AA9 /* ExportCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5560FE2E7571AE271700099C /* ExportCoordinator.swift */; };
+		F897998C71B21B893340D529 /* ExportViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69C419CCEE2B9B8ADCC024EA /* ExportViewController.swift */; };
 		B3FE4B9C268DDE6100CE123F /* CitationBibliographyExportCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3FE4B9B268DDE6100CE123F /* CitationBibliographyExportCoordinator.swift */; };
 		B3FE79E32B332E5E009FBDBD /* CreateEditDownloadDbRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30548F52B331B1A00853966 /* CreateEditDownloadDbRequest.swift */; };
 		B3FE79E42B333030009FBDBD /* DeleteDownloadDbRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30548F72B331B2500853966 /* DeleteDownloadDbRequest.swift */; };
@@ -1649,6 +1654,7 @@
 		61DE1A1C2FBD000100C0DE01 /* DeletableObjectSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeletableObjectSpec.swift; sourceTree = "<group>"; };
 		61DE64D42C5BD0250096776C /* FormattedTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FormattedTextView.swift; sourceTree = "<group>"; };
 		61E24DCB2ABB385E00D75F50 /* OpenItemsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenItemsController.swift; sourceTree = "<group>"; };
+		0E3514377854889131231274 /* ExportWebViewHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportWebViewHandler.swift; sourceTree = "<group>"; };
 		61E3CD4F2D9545DF00ACA004 /* CitationWebViewHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CitationWebViewHandler.swift; sourceTree = "<group>"; };
 		61EB05B22C9D8EA200152482 /* CreateOrEditReaderAnnotationsDbRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateOrEditReaderAnnotationsDbRequest.swift; sourceTree = "<group>"; };
 		61F0A1A12F9C0A1B00ABCDEF /* document_worker_shim.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = document_worker_shim.js; sourceTree = "<group>"; };
@@ -2542,6 +2548,7 @@
 		B3B6759426205A3C003231A5 /* CollectionRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionRowView.swift; sourceTree = "<group>"; };
 		B3B6759A26205A48003231A5 /* CollectionRowView.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = CollectionRowView.xib; sourceTree = "<group>"; };
 		B3B675A026208BAF003231A5 /* RightButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightButton.swift; sourceTree = "<group>"; };
+		FA35400683D0215D37333E6E /* ExportController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportController.swift; sourceTree = "<group>"; };
 		B3B78C3D266FAED500E91D02 /* CitationController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CitationController.swift; sourceTree = "<group>"; };
 		B3B78C43266FAF0800E91D02 /* citation */ = {isa = PBXFileReference; lastKnownFileType = folder; path = citation; sourceTree = "<group>"; };
 		B3B78C45266FAF8500E91D02 /* WKWebView+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WKWebView+Extensions.swift"; sourceTree = "<group>"; };
@@ -2757,6 +2764,9 @@
 		B3FE4B93268DDE4900CE123F /* CitationBibliographyExportAction.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CitationBibliographyExportAction.swift; sourceTree = "<group>"; };
 		B3FE4B94268DDE4900CE123F /* CitationBibliographyExportState.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CitationBibliographyExportState.swift; sourceTree = "<group>"; };
 		B3FE4B96268DDE4900CE123F /* CitationBibliographyExportViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CitationBibliographyExportViewController.swift; sourceTree = "<group>"; };
+		A5692BC3F0796F3D009B6D59 /* ItemsShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemsShareSheet.swift; sourceTree = "<group>"; };
+		5560FE2E7571AE271700099C /* ExportCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportCoordinator.swift; sourceTree = "<group>"; };
+		69C419CCEE2B9B8ADCC024EA /* ExportViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportViewController.swift; sourceTree = "<group>"; };
 		B3FE4B9B268DDE6100CE123F /* CitationBibliographyExportCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CitationBibliographyExportCoordinator.swift; sourceTree = "<group>"; };
 		B9848C1C2FEC525D709F292F /* DeleteDocumentAnnotationsCacheDbRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteDocumentAnnotationsCacheDbRequest.swift; sourceTree = "<group>"; };
 		BB5CF4FE84148F21217E7790 /* PDFAnnotationsState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFAnnotationsState.swift; sourceTree = "<group>"; };
@@ -4020,6 +4030,7 @@
 				B3B41F0C2848E4E90017CA4B /* Annotation Filter Popover */,
 				B3401D4E2567D8CF00BB8D6E /* Annotation Popover */,
 				B3FE4B8F268DDE4900CE123F /* CitationBibliographyExport */,
+				55F77E97ABBBE947D8EB7F9B /* Export */,
 				61391B7B2B3C6E98003B314A /* CopyBibliography */,
 				B3E67C072AA751A600D7615F /* HTML:EPUB */,
 				B3593EC3241A61C700760E20 /* ItemDetail */,
@@ -4392,6 +4403,7 @@
 		B39E0130283276470091CE4A /* Web View Handling */ = {
 			isa = PBXGroup;
 			children = (
+				0E3514377854889131231274 /* ExportWebViewHandler.swift */,
 				61E3CD4F2D9545DF00ACA004 /* CitationWebViewHandler.swift */,
 				61F0A1AF2F9C0F1B00ABCDEF /* DocumentWorkerHandling.swift */,
 				61F0A1A92F9C0F1B00ABCDEF /* DocumentWorkerJSHandler.swift */,
@@ -4624,6 +4636,7 @@
 			isa = PBXGroup;
 			children = (
 				B3B78C43266FAF0800E91D02 /* citation */,
+				FA35400683D0215D37333E6E /* ExportController.swift */,
 				B3B78C3D266FAED500E91D02 /* CitationController.swift */,
 			);
 			path = Citation;
@@ -5190,6 +5203,16 @@
 				611486502A9CD511002EEBEF /* ci_post_xcodebuild.sh */,
 			);
 			path = ci_scripts;
+			sourceTree = "<group>";
+		};
+		55F77E97ABBBE947D8EB7F9B /* Export */ = {
+			isa = PBXGroup;
+			children = (
+				A5692BC3F0796F3D009B6D59 /* ItemsShareSheet.swift */,
+				5560FE2E7571AE271700099C /* ExportCoordinator.swift */,
+				69C419CCEE2B9B8ADCC024EA /* ExportViewController.swift */,
+			);
+			path = Export;
 			sourceTree = "<group>";
 		};
 		B3FE4B8F268DDE4900CE123F /* CitationBibliographyExport */ = {
@@ -6196,6 +6219,7 @@
 				B36C508E2575221C00A370D3 /* AnnotationEditState.swift in Sources */,
 				B34DF1A825768AAC0019CCD1 /* AnnotationPageLabelActionHandler.swift in Sources */,
 				B30548F82B331B2500853966 /* DeleteDownloadDbRequest.swift in Sources */,
+				9D5AB6D82F3D317F60C7DA5A /* ExportWebViewHandler.swift in Sources */,
 				61E3CD502D9545DF00ACA004 /* CitationWebViewHandler.swift in Sources */,
 				B30565D523FC051E003304F2 /* MarkCollectionAndItemsAsDeletedDbRequest.swift in Sources */,
 				B3235C9224ADE11E0034113B /* StringAttributes.swift in Sources */,
@@ -6407,6 +6431,9 @@
 				B31CC58128646D990055C114 /* ManualLookupState.swift in Sources */,
 				B3D06ADE29DD8C21009C0D98 /* DeleteAutomaticTagsDbRequest.swift in Sources */,
 				B305669A23FC051F003304F2 /* RItem.swift in Sources */,
+				0A7513A780EA7AEBED5568BE /* ItemsShareSheet.swift in Sources */,
+				8186A2C82C6FDEA72F800AA9 /* ExportCoordinator.swift in Sources */,
+				F897998C71B21B893340D529 /* ExportViewController.swift in Sources */,
 				B3FE4B9C268DDE6100CE123F /* CitationBibliographyExportCoordinator.swift in Sources */,
 				B34A4B7026E63C9900B3E993 /* LineWidthView.swift in Sources */,
 				B305662D23FC051F003304F2 /* ItemTitleFormatter.swift in Sources */,
@@ -6567,6 +6594,7 @@
 				B3A1C0092E8500010001AAA9 /* ReaderDocumentViewController.swift in Sources */,
 				B3B557162C884DD600BD6325 /* ZoteroURIConverter.swift in Sources */,
 				B305660323FC051E003304F2 /* ZoteroApiClient.swift in Sources */,
+				F7B2550A091B0B193FBD3A51 /* ExportController.swift in Sources */,
 				B3B78C42266FAED500E91D02 /* CitationController.swift in Sources */,
 				B3B41F1A2848E5A90017CA4B /* AnnotationsFilterAction.swift in Sources */,
 				B305667623FC051F003304F2 /* UIColor+Custom.swift in Sources */,

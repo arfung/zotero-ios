@@ -545,7 +545,7 @@ extension ItemDetailViewController: MainMenuActions {
     /// The Cite menu of the shown item, if it can be cited.
     fileprivate func citeButtonItem() -> UIBarButtonItem? {
         guard citableItemKey != nil, coordinatorDelegate is DetailItemsCoordinatorDelegate else { return nil }
-        let menu = ItemAction.citeMenu { [weak self] kind in
+        let menu = ItemAction.citeMenu(includesExport: true) { [weak self] kind in
             guard let self, let key = citableItemKey, let delegate = coordinatorDelegate as? DetailItemsCoordinatorDelegate else { return }
             let libraryId = viewModel.state.library.identifier
             switch kind {
@@ -557,6 +557,9 @@ extension ItemDetailViewController: MainMenuActions {
 
             case .citeWithPage:
                 delegate.showCitation(using: self, for: [key], libraryId: libraryId, delegate: nil)
+
+            case .export:
+                delegate.showExport(using: self, for: [key], libraryId: libraryId)
 
             default:
                 delegate.showCiteExport(for: [key], libraryId: libraryId)

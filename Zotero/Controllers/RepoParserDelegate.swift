@@ -25,13 +25,16 @@ final class RepoParserDelegate: NSObject, XMLParserDelegate {
         case target = "target"
         case code = "code"
         case style = "style"
+        // JSON objects, e.g. the export options an export translator offers and their defaults
+        case configOptions = "configOptions"
+        case displayOptions = "displayOptions"
 
         var isTranslatorMetadata: Bool {
             switch self {
             case .timestamp, .translator, .style:
                 return false
 
-            case .priority, .label, .creator, .target, .code:
+            case .priority, .label, .creator, .target, .code, .configOptions, .displayOptions:
                 return true
             }
         }
@@ -73,7 +76,7 @@ final class RepoParserDelegate: NSObject, XMLParserDelegate {
             case .code:
                 self.currentTranslator = self.currentTranslator?.withCode(self.currentValue)
 
-            case .creator, .label, .priority, .target:
+            case .creator, .label, .priority, .target, .configOptions, .displayOptions:
                 self.currentTranslator = self.currentTranslator?.withMetadata(key: element.rawValue, value: self.currentValue)
 
             case .style:

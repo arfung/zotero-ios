@@ -158,7 +158,13 @@ extension RItemsTableViewDataSource: ItemsTableViewDataSource {
 
         // Add citation for valid types
         if !CitationController.invalidItemTypes.contains(item.rawType) {
-            actions.append(contentsOf: [ItemAction(type: .copyCitation), ItemAction(type: .copyBibliography), ItemAction(type: .citeWithPage), ItemAction(type: .createBibliography)])
+            actions.append(contentsOf: ItemAction.citeMenuKinds.map({ ItemAction(type: $0) }))
+        } else {
+            // Notes are copied in the note format, and exported with the note formats, as on desktop.
+            if item.rawType == ItemTypes.note {
+                actions.append(ItemAction(type: .copyNotes))
+            }
+            actions.append(ItemAction(type: .export))
         }
 
         let attachment = accessory(forKey: item.key)?.attachment

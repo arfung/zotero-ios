@@ -370,6 +370,7 @@ final class UserControllers {
     let webSocketController: APIWebSocketController
     let fileCleanupController: AttachmentFileCleanupController
     let citationController: CitationController
+    let exportController: ExportController
     let dragDropController: DragDropController
     let webDavController: WebDavController
     let customUrlController: CustomURLController
@@ -473,6 +474,7 @@ final class UserControllers {
         self.fileCleanupController = fileCleanupController
         citationController = CitationController(fileStorage: controllers.fileStorage, dbStorage: dbStorage, bundledDataStorage: controllers.bundledDataStorage)
         dragDropController = DragDropController(citationController: citationController)
+        exportController = ExportController(dbStorage: dbStorage, translatorsController: controllers.translatorsAndStylesController)
         translatorsAndStylesController = controllers.translatorsAndStylesController
         fullSyncDebugger = FullSyncDebugger(syncScheduler: syncScheduler, debugLogging: controllers.debugLogging, sessionController: controllers.sessionController)
         idleTimerController = controllers.idleTimerController

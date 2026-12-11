@@ -111,7 +111,8 @@ final class ItemsTableViewHandler: NSObject {
             let element = UIAction(title: action.title, image: action.image, attributes: (action.isDestructive ? .destructive : [])) { [weak self] _ in
                 self?.delegate.process(action: action.type, at: indexPath, contextualActionCompletion: nil)
             }
-            if ItemAction.citationKinds.contains(action.type) {
+            // Export joins the Cite submenu only when there is one; notes have it on its own.
+            if ItemAction.citationKinds.contains(action.type) && (action.type != .export || citeIndex != nil) {
                 citeIndex = citeIndex ?? children.count
                 citeActions.append(element)
             } else {
@@ -148,7 +149,7 @@ final class ItemsTableViewHandler: NSObject {
             case .removeFromCollection, .removeFromRecentlyRead:
                 contextualAction.backgroundColor = .systemPurple
 
-            case .sort, .filter, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader:
+            case .sort, .filter, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader, .export, .copyNotes:
                 break
             }
             return contextualAction

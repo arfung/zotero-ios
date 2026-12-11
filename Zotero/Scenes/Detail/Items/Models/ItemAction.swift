@@ -30,6 +30,8 @@ struct ItemAction {
         case debugReader
         case removeFromRecentlyRead
         case getStructuredText
+        case export
+        case copyNotes
     }
 
     private enum Image {
@@ -54,7 +56,8 @@ struct ItemAction {
         case .delete, .trash, .removeFromRecentlyRead:
             return true
 
-        case .addToCollection, .duplicate, .removeFromCollection, .restore, .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader, .getStructuredText:
+        case .addToCollection, .duplicate, .removeFromCollection, .restore, .sort, .filter, .createParent, .retrieveMetadata, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader, .getStructuredText,
+             .export, .copyNotes:
             return false
         }
     }
@@ -116,7 +119,12 @@ struct ItemAction {
             self._image = .system("doc.on.doc")
 
         case .copyBibliography:
-            self.title = L10n.Citation.copyBibliography
+            // Like desktop, when Quick Copy is set to an export format, Copy Bibliography copies in that format instead.
+            if let label = QuickCopyFormat.exportFormatLabel {
+                self.title = L10n.Export.copyAs(label)
+            } else {
+                self.title = L10n.Citation.copyBibliography
+            }
             self._image = .system("doc.on.doc")
 
         case .citeWithPage:
@@ -150,13 +158,30 @@ struct ItemAction {
         case .getStructuredText:
             self.title = "Get Structured Text"
             self._image = .system("text.document")
+
+        case .export:
+            self.title = L10n.Export.menu
+            self._image = .system("square.and.arrow.up.on.square")
+
+        case .copyNotes:
+            self.title = L10n.Export.copyNote
+            self._image = .system("doc.on.doc")
         }
     }
 }
 
 extension ItemAction {
     /// Commands that menus group under Cite.
-    static let citationKinds: Set<Kind> = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography]
+    static let citationKinds: Set<Kind> = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .export]
+
+    /// Commands of the Cite submenu, in order. When Quick Copy is set to an export format, Copy Citation isn't offered, as on desktop.
+    static var citeMenuKinds: [Kind] {
+        var kinds: [Kind] = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .export]
+        if QuickCopyFormat.exportFormatLabel != nil {
+            kinds.removeFirst()
+        }
+        return kinds
+    }
 
     /// The Cite submenu of item and reader menus.
     static func citeMenu(children: [UIMenuElement]) -> UIMenu {
@@ -166,8 +191,9 @@ extension ItemAction {
 
 extension ItemAction {
     /// The Cite submenu with a handler for each command, for menus that aren't built from item actions, like the readers'.
-    static func citeMenu(handler: @escaping (Kind) -> Void) -> UIMenu {
-        let kinds: [Kind] = [.copyCitation, .copyBibliography, .citeWithPage, .createBibliography]
+    /// - parameter includesExport: Whether it offers Export…, which the readers leave to their own export commands.
+    static func citeMenu(includesExport: Bool = false, handler: @escaping (Kind) -> Void) -> UIMenu {
+        let kinds = citeMenuKinds.filter({ includesExport || $0 != .export })
         return citeMenu(children: kinds.map({ kind in
             let action = ItemAction(type: kind)
             return UIAction(title: action.title, image: action.image) { _ in handler(kind) }

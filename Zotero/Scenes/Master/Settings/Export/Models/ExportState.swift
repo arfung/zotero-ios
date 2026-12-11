@@ -15,12 +15,17 @@ struct ExportState: ViewModelState {
     var selectedLanguage: String
     var languagePickerEnabled: Bool
     var copyAsHtml: Bool
+    /// Name of the export format Quick Copy uses instead of the style, e.g. "BibTeX".
+    var exportFormatLabel: String?
+    var noteFormat: QuickCopyFormat.Note
 
-    init(style: String, language: String, languagePickerEnabled: Bool, copyAsHtml: Bool) {
+    init(style: String, language: String, languagePickerEnabled: Bool, copyAsHtml: Bool, exportFormatLabel: String?, noteFormat: QuickCopyFormat.Note) {
         self.selectedStyle = style
         self.selectedLanguage = language
         self.languagePickerEnabled = languagePickerEnabled
         self.copyAsHtml = copyAsHtml
+        self.exportFormatLabel = exportFormatLabel
+        self.noteFormat = noteFormat
     }
 
     func cleanup() {}

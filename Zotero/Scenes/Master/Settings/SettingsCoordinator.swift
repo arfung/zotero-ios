@@ -39,7 +39,7 @@ protocol CitationStyleSearchSettingsCoordinatorDelegate: AnyObject {
 }
 
 protocol ExportSettingsCoordinatorDelegate: AnyObject {
-    func showStylePicker(picked: @escaping (Style) -> Void)
+    func showStylePicker(picked: @escaping (Style) -> Void, pickedExportFormat: @escaping (ExportFormat) -> Void)
     func showLocalePicker(picked: @escaping (ExportLocale) -> Void)
 }
 
@@ -129,7 +129,14 @@ final class SettingsCoordinator: NSObject, Coordinator {
             language = Locale.current.localizedString(forLanguageCode: localeId) ?? localeId
         }
 
-        let state = ExportState(style: (style?.title ?? L10n.unknown), language: language, languagePickerEnabled: (style?.defaultLocale.isEmpty ?? true), copyAsHtml: Defaults.shared.quickCopyAsHtml)
+        let state = ExportState(
+            style: (style?.title ?? L10n.unknown),
+            language: language,
+            languagePickerEnabled: (style?.defaultLocale.isEmpty ?? true),
+            copyAsHtml: Defaults.shared.quickCopyAsHtml,
+            exportFormatLabel: QuickCopyFormat.exportFormatLabel,
+            noteFormat: QuickCopyFormat.note
+        )
         let handler = ExportActionHandler()
         let viewModel = ViewModel(initialState: state, handler: handler)
         var view = ExportSettingsView()
@@ -409,12 +416,14 @@ extension SettingsCoordinator: CitationStyleSearchSettingsCoordinatorDelegate {
 }
 
 extension SettingsCoordinator: ExportSettingsCoordinatorDelegate {
-    func showStylePicker(picked: @escaping (Style) -> Void) {
-        let handler = StylePickerActionHandler(dbStorage: self.controllers.bundledDataStorage)
-        let state = StylePickerState(selected: Defaults.shared.quickCopyStyleId)
+    func showStylePicker(picked: @escaping (Style) -> Void, pickedExportFormat: @escaping (ExportFormat) -> Void) {
+        let handler = StylePickerActionHandler(dbStorage: self.controllers.bundledDataStorage, exportController: controllers.userControllers?.exportController)
+        let exportFormatId = QuickCopyFormat.exportFormatLabel != nil ? Defaults.shared.quickCopyExportTranslatorId : nil
+        let state = StylePickerState(selected: exportFormatId == nil ? Defaults.shared.quickCopyStyleId : "", selectedExportFormatId: exportFormatId)
         let viewModel = ViewModel(initialState: state, handler: handler)
 
-        let view = StylePickerView(picked: picked)
+        var view = StylePickerView(picked: picked)
+        view.pickedExportFormat = pickedExportFormat
         let controller = UIHostingController(rootView: view.environmentObject(viewModel))
         controller.preferredContentSize = SettingsCoordinator.defaultSize
         self.navigationController?.pushViewController(controller, animated: true)

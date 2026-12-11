@@ -353,9 +353,32 @@ final class ItemsViewController: BaseItemsViewController {
             viewModel.process(action: .trashItems(selectedKeys))
             completed = true
 
-        case .share, .createBibliography:
+        case .share:
+            guard !selectedKeys.isEmpty else { return }
+            coordinatorDelegate?.showShare(using: self, button: button, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
+            completed = true
+
+        case .createBibliography:
             guard !selectedKeys.isEmpty else { return }
             coordinatorDelegate?.showCiteExport(for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
+            completed = true
+
+        case .export:
+            guard !selectedKeys.isEmpty else { return }
+            var presenter: UIViewController = self
+            if let searchController = navigationItem.searchController, searchController.isActive {
+                presenter = searchController
+            }
+            coordinatorDelegate?.showExport(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
+            completed = true
+
+        case .copyNotes:
+            guard !selectedKeys.isEmpty else { return }
+            var presenter: UIViewController = self
+            if let searchController = navigationItem.searchController, searchController.isActive {
+                presenter = searchController
+            }
+            coordinatorDelegate?.copyNotes(using: presenter, for: dataSource.orderedKeys(selectedKeys), libraryId: library.identifier)
             completed = true
 
         case .citeWithPage:

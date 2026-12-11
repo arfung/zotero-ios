@@ -16,6 +16,8 @@ final class ExpandableCollectionsCollectionViewHandler: NSObject {
 
     private var dataSource: UICollectionViewDiffableDataSource<Int, Collection>!
     private weak var splitDelegate: SplitControllerDelegate?
+    /// Opens the Export sheet for a collection or the library, with the name of the exported file.
+    var exportAction: ((ExportController.Scope, String) -> Void)?
 
     var hasExpandableCollection: Bool {
         let snapshot = self.dataSource.snapshot(for: self.collectionsSection)
@@ -184,6 +186,12 @@ extension ExpandableCollectionsCollectionViewHandler: UICollectionViewDelegate {
                 }
                 actions.append(createBibliography)
 
+                let library = viewModel.state.library
+                let export = UIAction(title: L10n.Export.collectionMenu, image: UIImage(systemName: "square.and.arrow.up.on.square")) { [weak self] _ in
+                    self?.exportAction?(.collection(key: key, libraryId: library.identifier), collection.name)
+                }
+                actions.append(export)
+
                 // CarPlay shows only My Library.
                 if viewModel.state.library.identifier.isMyLibrary {
                     let title = collection.showsInCarPlay ? L10n.Collections.hideFromCarplay : L10n.Collections.showInCarplay
@@ -217,8 +225,16 @@ extension ExpandableCollectionsCollectionViewHandler: UICollectionViewDelegate {
                         actions.append(trash)
                     }
 
-                case .publications, .all, .unfiled, .recentlyRead:
+                case .publications, .unfiled, .recentlyRead:
                     actions.insert(downloadAttachmentsAction(for: collection.identifier, in: viewModel), at: 0)
+
+                case .all:
+                    actions.insert(downloadAttachmentsAction(for: collection.identifier, in: viewModel), at: 0)
+                    let library = viewModel.state.library
+                    let export = UIAction(title: L10n.Export.libraryMenu, image: UIImage(systemName: "square.and.arrow.up.on.square")) { [weak self] _ in
+                        self?.exportAction?(.library(library.identifier), library.name)
+                    }
+                    actions.append(export)
                 }
 
             case .search:

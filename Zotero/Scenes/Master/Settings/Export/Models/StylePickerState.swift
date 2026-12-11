@@ -13,9 +13,13 @@ import RealmSwift
 struct StylePickerState: ViewModelState {
     let selected: String
     var results: Results<RStyle>?
+    /// Export formats offered after the styles, as in desktop's Quick Copy Item Format. Empty when the picker lists only styles.
+    var exportFormats: [ExportFormat] = []
+    let selectedExportFormatId: String?
 
-    init(selected: String) {
+    init(selected: String, selectedExportFormatId: String? = nil) {
         self.selected = selected
+        self.selectedExportFormatId = selectedExportFormatId
     }
 
     func cleanup() {}

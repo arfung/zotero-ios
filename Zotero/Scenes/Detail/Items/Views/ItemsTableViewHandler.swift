@@ -40,8 +40,8 @@ final class ItemsTableViewHandler: NSObject {
         case metadata(ItemsTableViewObject)
         case note(ItemsTableViewObject)
         case attachment(attachment: Attachment, parentKey: String?)
-        case doi(String)
-        case url(URL)
+        case doi(String, itemKey: String)
+        case url(URL, itemKey: String)
         case selectItem(ItemsTableViewObject)
         case deselectItem(ItemsTableViewObject)
     }

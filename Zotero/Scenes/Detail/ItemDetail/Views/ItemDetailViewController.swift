@@ -203,13 +203,17 @@ final class ItemDetailViewController: UIViewController {
                 self?.viewModel.process(action: .changeType(type))
             })
 
+        case .openSnapshotBrowser:
+            guard let url = viewModel.state.snapshotUrl else { return }
+            coordinatorDelegate?.showWebpage(url: url, parentKey: viewModel.state.key, libraryId: viewModel.state.library.identifier, forSaving: true)
+
         case .openUrl(let string):
             guard let url = URL(string: string) else { return }
-            coordinatorDelegate?.show(url: url)
+            coordinatorDelegate?.showWebpage(url: url, parentKey: viewModel.state.data.isAttachment ? nil : viewModel.state.key, libraryId: viewModel.state.library.identifier, forSaving: false)
 
         case .openDoi(let doi):
             guard let encoded = FieldKeys.Item.clean(doi: doi).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return }
-            coordinatorDelegate?.show(doi: encoded)
+            coordinatorDelegate?.showWebpage(doi: encoded, parentKey: viewModel.state.data.isAttachment ? nil : viewModel.state.key, libraryId: viewModel.state.library.identifier)
 
         case .openCollection(let collection):
             coordinatorDelegate?.show(collection: collection, libraryId: viewModel.state.library.identifier)

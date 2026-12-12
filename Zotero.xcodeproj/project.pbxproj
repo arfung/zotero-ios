@@ -774,6 +774,11 @@
 		B34DF1B625768BB70019CCD1 /* TextFieldCell.xib in Resources */ = {isa = PBXBuildFile; fileRef = B34DF1B425768BB70019CCD1 /* TextFieldCell.xib */; };
 		B34F3566275A46BC008B9C76 /* RedirectWebViewHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B34F3565275A46BC008B9C76 /* RedirectWebViewHandler.swift */; };
 		5A0E5A0E5A0E5A0E00000002 /* SnapshotWebViewHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E5A0E5A0E5A0E00000001 /* SnapshotWebViewHandler.swift */; };
+		5A0E5A0E5A0E5A0E00000006 /* SnapshotWebViewHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E5A0E5A0E5A0E00000001 /* SnapshotWebViewHandler.swift */; };
+		5A0E5A0E5A0E5A0E00000007 /* snapshot in Resources */ = {isa = PBXBuildFile; fileRef = 5A0E5A0E5A0E5A0E00000003 /* snapshot */; };
+		5A0E5A0E5A0E5A0E00000008 /* ExtensionScript.js in Resources */ = {isa = PBXBuildFile; fileRef = B3AB38B7238ED023008A1ABB /* ExtensionScript.js */; };
+		5A0E5A0E5A0E5A0E0000000A /* WebpageSnapshotController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E5A0E5A0E5A0E00000009 /* WebpageSnapshotController.swift */; };
+		5A0E5A0E5A0E5A0E0000000C /* WebpageSnapshotBrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E5A0E5A0E5A0E0000000B /* WebpageSnapshotBrowserViewController.swift */; };
 		5A0E5A0E5A0E5A0E00000004 /* snapshot in Resources */ = {isa = PBXBuildFile; fileRef = 5A0E5A0E5A0E5A0E00000003 /* snapshot */; };
 		B3501F5425139B40007961DB /* Rounding+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B340692124A60D6A009ECE48 /* Rounding+Extensions.swift */; };
 		B35104102F2A327C008C8187 /* RemoteVoicesController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B351040F2F2A3278008C8187 /* RemoteVoicesController.swift */; };
@@ -2073,6 +2078,8 @@
 		B34F3565275A46BC008B9C76 /* RedirectWebViewHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RedirectWebViewHandler.swift; sourceTree = "<group>"; };
 		5A0E5A0E5A0E5A0E00000001 /* SnapshotWebViewHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotWebViewHandler.swift; sourceTree = "<group>"; };
 		5A0E5A0E5A0E5A0E00000003 /* snapshot */ = {isa = PBXFileReference; lastKnownFileType = folder; path = snapshot; sourceTree = "<group>"; };
+		5A0E5A0E5A0E5A0E00000009 /* WebpageSnapshotController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebpageSnapshotController.swift; sourceTree = "<group>"; };
+		5A0E5A0E5A0E5A0E0000000B /* WebpageSnapshotBrowserViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebpageSnapshotBrowserViewController.swift; sourceTree = "<group>"; };
 		B34F9FA223743C36004ED34C /* CreatorSummaryFormatterSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreatorSummaryFormatterSpec.swift; sourceTree = "<group>"; };
 		B34F9FA423743C42004ED34C /* ItemTitleFormatterSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemTitleFormatterSpec.swift; sourceTree = "<group>"; };
 		5A0E5A0E5A0E5A0E00000104 /* WebpageSnapshotSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebpageSnapshotSpec.swift; sourceTree = "<group>"; };
@@ -3038,6 +3045,7 @@
 				B3597D0127DA5C280069F019 /* AnnotationSplitter.swift */,
 				D1E2F3A92F1C000100ABC001 /* APIWebSocketController.swift */,
 				B30B40642491222000FAAF6D /* AttachmentCreator.swift */,
+				5A0E5A0E5A0E5A0E00000009 /* WebpageSnapshotController.swift */,
 				B377F2A4249373F300022943 /* AttachmentFileCleanupController.swift */,
 				B30BA03D297ED50B0005021B /* AttributedTagStringGenerator.swift */,
 				B3D427D52CB67EEA0058453A /* AutoEmptyTrashController.swift */,
@@ -4156,6 +4164,7 @@
 				B3593EDD241A61C700760E20 /* ItemDetailTitleCell.swift */,
 				B37AA28128990F6300A1C643 /* ItemDetailTitleContentView.swift */,
 				B3593EE5241A61C700760E20 /* ItemDetailViewController.swift */,
+				5A0E5A0E5A0E5A0E0000000B /* WebpageSnapshotBrowserViewController.swift */,
 				B3593EDF241A61C700760E20 /* ItemDetailViewController.xib */,
 			);
 			path = Views;
@@ -5557,6 +5566,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A0E5A0E5A0E5A0E00000007 /* snapshot in Resources */,
+				5A0E5A0E5A0E5A0E00000008 /* ExtensionScript.js in Resources */,
 				B3593F33241A61C700760E20 /* ItemDetailNoteContentView.xib in Resources */,
 				618D83E72BAAC88C00E7966B /* PrivacyInfo.xcprivacy in Resources */,
 				B32A273D254841B80081E061 /* CreatorEditViewController.xib in Resources */,
@@ -6025,6 +6036,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A0E5A0E5A0E5A0E00000006 /* SnapshotWebViewHandler.swift in Sources */,
+				5A0E5A0E5A0E5A0E0000000A /* WebpageSnapshotController.swift in Sources */,
 				0F204C611AE69E2E2E6E6C81 /* TagEditingViews.swift in Sources */,
 				86681BEC9D18F5C1377F2CCA /* EditLibraryTagsDbRequests.swift in Sources */,
 				01D3842B7A34014130393A8D /* TagColorsSyncState.swift in Sources */,
@@ -6140,6 +6153,7 @@
 				B3DCDF0E240912500039ED0D /* SinglePickerActionHandler.swift in Sources */,
 				B3593F162668E29C00FA4BB2 /* Style.swift in Sources */,
 				B3593F37241A61C700760E20 /* ItemDetailViewController.swift in Sources */,
+				5A0E5A0E5A0E5A0E0000000C /* WebpageSnapshotBrowserViewController.swift in Sources */,
 				B3F6AA362AB3039F005BC22E /* HtmlEpubReaderState.swift in Sources */,
 				B31941DD24531F6600BF6296 /* PDFAnnotationsViewController.swift in Sources */,
 				B373879B28FEA0C7004E5031 /* PDFAnnotationsPreviewHandler.swift in Sources */,

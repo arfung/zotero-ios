@@ -51,6 +51,8 @@ protocol DetailItemsCoordinatorDelegate: AnyObject {
     func perform(addAction: ItemsAddAction, viewModel: ViewModel<ItemsActionHandler>)
     func show(url: URL)
     func show(doi: String)
+    func showWebpage(url: URL, parentKey: String?, libraryId: LibraryIdentifier, forSaving: Bool)
+    func showWebpage(doi: String, parentKey: String?, libraryId: LibraryIdentifier)
     func showDeletionQuestion(count: Int, confirmAction: @escaping () -> Void, cancelAction: @escaping () -> Void)
     func showRemoveFromCollectionQuestion(count: Int, cancelAction: @escaping () -> Void, confirmAction: @escaping () -> Void)
     func showCitation(
@@ -82,6 +84,8 @@ protocol DetailItemDetailCoordinatorDelegate: AnyObject {
     func showTypePicker(selected: String, picked: @escaping (String) -> Void)
     func show(url: URL)
     func show(doi: String)
+    func showWebpage(url: URL, parentKey: String?, libraryId: LibraryIdentifier, forSaving: Bool)
+    func showWebpage(doi: String, parentKey: String?, libraryId: LibraryIdentifier)
     func showCreatorCreation(for itemType: String, saved: @escaping CreatorEditSaveAction)
     func showCreatorEditor(for creator: ItemDetailState.Creator, itemType: String, saved: @escaping CreatorEditSaveAction, deleted: @escaping CreatorEditDeleteAction)
     func showAttachmentError(_ error: Error)
@@ -242,7 +246,7 @@ final class DetailCoordinator: Coordinator {
     private func show(attachment: Attachment, parentKey: String?, libraryId: LibraryIdentifier, sourceItem: UIPopoverPresentationControllerSourceItem, readerURL: URL?) {
         switch attachment.type {
         case .url(let url):
-            show(url: url)
+            showWebpage(url: url, parentKey: parentKey, libraryId: libraryId, forSaving: false)
 
         case .file(let filename, let contentType, _, _, _):
             let file = Files.attachmentFile(in: libraryId, key: attachment.key, filename: filename, contentType: contentType)
@@ -465,6 +469,71 @@ final class DetailCoordinator: Coordinator {
             fixedUrl = components?.url ?? url
         }
         UIApplication.shared.open(fixedUrl)
+    }
+
+    /// Shows a webpage of an item in the app's own browser, from which a snapshot of the page can be saved to the item. Other links, and items
+    /// that can't have files added, open as usual.
+    /// - parameter forSaving: Whether the page is opened to save a snapshot of it, rather than from a link, which follows the setting to open
+    ///   links in the default browser.
+    func showWebpage(url: URL, parentKey: String?, libraryId: LibraryIdentifier, forSaving: Bool) {
+        guard forSaving || !Defaults.shared.openLinksInExternalBrowser, let parentKey, canSaveSnapshot(of: url, to: parentKey, libraryId: libraryId) else {
+            show(url: url)
+            return
+        }
+        showSnapshotBrowser(url: url, parentKey: parentKey, libraryId: libraryId)
+    }
+
+    func showWebpage(doi: String, parentKey: String?, libraryId: LibraryIdentifier) {
+        guard let url = URL(string: "https://doi.org/\(doi)") else { return }
+        guard !Defaults.shared.openLinksInExternalBrowser, let parentKey, canSaveSnapshot(of: url, to: parentKey, libraryId: libraryId) else {
+            show(doi: doi)
+            return
+        }
+        DDLogInfo("DetailCoordinator: show DOI \(doi)")
+        showSnapshotBrowser(url: url, parentKey: parentKey, libraryId: libraryId)
+    }
+
+    private func canSaveSnapshot(of url: URL, to parentKey: String, libraryId: LibraryIdentifier) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil, let dbStorage = controllers.userControllers?.dbStorage,
+              let library = try? dbStorage.perform(request: ReadLibraryDbRequest(libraryId: libraryId), on: .main), library.metadataAndFilesEditable,
+              let item = try? dbStorage.perform(request: ReadItemDbRequest(libraryId: libraryId, key: parentKey), on: .main)
+        else { return false }
+        return item.rawType != ItemTypes.attachment && item.rawType != ItemTypes.note
+    }
+
+    private func showSnapshotBrowser(url: URL, parentKey: String, libraryId: LibraryIdentifier) {
+        DDLogInfo("DetailCoordinator: show snapshot browser")
+        let controller = WebpageSnapshotBrowserViewController(
+            url: url,
+            save: { [weak self] snapshot in
+                guard let self else { throw WebpageSnapshotController.Error.pageNotRead }
+                return try saveSnapshot(snapshot, parentKey: parentKey, libraryId: libraryId)
+            },
+            open: { [weak self] attachment, browser in
+                browser.dismiss(animated: true) {
+                    self?.show(attachment: attachment, parentKey: parentKey, libraryId: libraryId, sourceItem: browser.view, readerURL: nil)
+                }
+            }
+        )
+        let browserNavigationController = UINavigationController(rootViewController: controller)
+        browserNavigationController.modalPresentationStyle = .fullScreen
+        (navigationController?.presentedViewController ?? navigationController)?.present(browserNavigationController, animated: true)
+    }
+
+    /// Saves a snapshot as a new attachment of an item and returns the attachment.
+    private func saveSnapshot(_ snapshot: WebpageSnapshotController.Snapshot, parentKey: String, libraryId: LibraryIdentifier) throws -> Attachment {
+        guard let dbStorage = controllers.userControllers?.dbStorage else { throw WebpageSnapshotController.Error.pageNotRead }
+        let parentTitle = try dbStorage.perform(request: ReadItemDbRequest(libraryId: libraryId, key: parentKey), on: .main).displayTitle
+        let attachment = try WebpageSnapshotController.attachment(for: snapshot, parentTitle: parentTitle, libraryId: libraryId, fileStorage: controllers.fileStorage)
+        let type = controllers.schemaController.localized(itemType: ItemTypes.attachment) ?? ItemTypes.attachment
+        let request = CreateAttachmentsDbRequest(attachments: [attachment], parentKey: parentKey, localizedType: type, collections: [])
+        let result = try dbStorage.perform(request: request, on: .main)
+        guard result.succeeded.contains(where: { $0.key == attachment.key }) else {
+            DDLogError("DetailCoordinator: could not create snapshot attachment - \(result.failed)")
+            throw WebpageSnapshotController.Error.pageNotRead
+        }
+        DDLogInfo("DetailCoordinator: saved snapshot \(attachment.key)")
+        return attachment
     }
 
     private func showWeb(url: URL) {

@@ -32,6 +32,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
         case openTagPicker
         case openTypePicker
         case openFilePicker
+        case openSnapshotBrowser
         case openUrl(String)
         case openDoi(String)
         case openCollection(Collection)
@@ -62,6 +63,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
     enum Row: Hashable, Equatable {
         case addNote
         case addAttachment
+        case saveSnapshot
         case addCreator
         case addTag
         case abstract
@@ -89,7 +91,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
 
         var isAdd: Bool {
             switch self {
-            case .addTag, .addNote, .addCreator, .addAttachment:
+            case .addTag, .addNote, .addCreator, .addAttachment, .saveSnapshot:
                 return true
 
             default:
@@ -175,6 +177,9 @@ final class ItemDetailCollectionViewHandler: NSObject {
 
                 case .addAttachment:
                     return collectionView.dequeueConfiguredReusableCell(using: addRegistration, for: indexPath, item: L10n.ItemDetail.addAttachment)
+
+                case .saveSnapshot:
+                    return collectionView.dequeueConfiguredReusableCell(using: addRegistration, for: indexPath, item: L10n.ItemDetail.saveSnapshot)
 
                 case .addCreator:
                     return collectionView.dequeueConfiguredReusableCell(using: addRegistration, for: indexPath, item: L10n.ItemDetail.addCreator)
@@ -392,7 +397,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
                         case .collection(let collection):
                             self.viewModel.process(action: .deleteCollection(collection.identifier))
 
-                        case .title, .abstract, .addAttachment, .addCreator, .addNote, .addTag, .dateAdded, .dateModified, .type, .field, .library:
+                        case .title, .abstract, .addAttachment, .saveSnapshot, .addCreator, .addNote, .addTag, .dateAdded, .dateModified, .type, .field, .library:
                             break
                         }
                     }
@@ -685,6 +690,9 @@ final class ItemDetailCollectionViewHandler: NSObject {
             })
             if !viewModel.state.data.isAttachment && state.library.metadataAndFilesEditable {
                 attachments += [.addAttachment]
+                if !state.isEditing && state.snapshotUrl != nil {
+                    attachments += [.saveSnapshot]
+                }
             }
             return attachments
 
@@ -941,6 +949,9 @@ extension ItemDetailCollectionViewHandler: UICollectionViewDelegate {
         case .addAttachment:
             observer.on(.next(.openFilePicker))
 
+        case .saveSnapshot:
+            observer.on(.next(.openSnapshotBrowser))
+
         case .addCreator:
             observer.on(.next(.openCreatorCreation))
 
@@ -1016,7 +1027,7 @@ extension ItemDetailCollectionViewHandler: UICollectionViewDelegate {
         let menu: UIMenu?
 
         switch row {
-        case .addNote, .addAttachment, .addCreator, .addTag, .library, .abstract:
+        case .addNote, .addAttachment, .saveSnapshot, .addCreator, .addTag, .library, .abstract:
             return nil
 
         case .attachment(let attachment, _):

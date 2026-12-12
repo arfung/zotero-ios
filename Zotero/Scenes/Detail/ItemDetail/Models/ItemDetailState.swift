@@ -288,6 +288,13 @@ struct ItemDetailState: ViewModelState {
         return AttachmentCreator.mainPdfAttachment(from: self.attachments, parentUrl: url)?.key
     }
 
+    /// The webpage to save a snapshot of: the item's URL, if it's a webpage address.
+    var snapshotUrl: URL? {
+        guard !data.isAttachment, let value = data.fields[FieldKeys.Item.url]?.value.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: value), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
     init(type: DetailType, libraryId: LibraryIdentifier, preScrolledChildKey: String?, userId: Int) {
         switch type {
         case .preview(let key):

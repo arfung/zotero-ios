@@ -52,6 +52,54 @@ protocol ParentWithSidebarController: UIViewController {
     func add(controller: UIViewController)
 }
 
+/// Strip over the edge of the reader sidebar, which resizes the sidebar when dragged with a finger or a pointer.
+final class SidebarResizeHandleView: UIView, UIPointerInteractionDelegate {
+    /// Wide enough to catch a finger, though the edge it lies over is a hairline.
+    static let width: CGFloat = 24
+    private static let lineWidth: CGFloat = 4
+
+    /// Whether the edge can be dragged now. Touches pass through the strip while it can't.
+    var isEnabled: () -> Bool = { true }
+    /// Shows the edge being dragged.
+    var isHighlighted = false {
+        didSet {
+            UIView.animate(withDuration: 0.15) { self.line.alpha = self.isHighlighted ? 1 : 0 }
+        }
+    }
+    private let line = UIView()
+
+    init() {
+        super.init(frame: .zero)
+        line.backgroundColor = Asset.Colors.zoteroBlueWithDarkMode.color
+        line.layer.cornerRadius = Self.lineWidth / 2
+        line.alpha = 0
+        line.isUserInteractionEnabled = false
+        line.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(line)
+        NSLayoutConstraint.activate([
+            line.centerXAnchor.constraint(equalTo: centerXAnchor),
+            line.widthAnchor.constraint(equalToConstant: Self.lineWidth),
+            line.topAnchor.constraint(equalTo: topAnchor),
+            line.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+        addInteraction(UIPointerInteraction(delegate: self))
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        return isEnabled() && super.point(inside: point, with: event)
+    }
+
+    func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        // The pointer becomes a bar on the edge, which follows it up and down, as on the divider of a split view.
+        let bar = CGRect(x: bounds.midX - Self.lineWidth / 2, y: 0, width: Self.lineWidth, height: 44)
+        return UIPointerStyle(shape: .roundedRect(bar, radius: Self.lineWidth / 2), constrainedAxes: .horizontal)
+    }
+}
+
 extension UIViewController {
     /// Whether the navigation bar shares its row with the status bar, which leaves room for only a few buttons. On the outer screen of
     /// iPhone Duo the status bar sits in the top trailing corner, beside the navigation bar, and the window keeps a safe area inset on

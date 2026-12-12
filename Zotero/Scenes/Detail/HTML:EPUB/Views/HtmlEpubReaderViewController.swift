@@ -113,6 +113,9 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     weak var sidebarController: HtmlEpubSidebarViewController?
     weak var sidebarControllerLeft: NSLayoutConstraint?
     private weak var sidebarControllerWidth: NSLayoutConstraint?
+    private weak var sidebarResizeHandle: SidebarResizeHandleView?
+    /// Width of the sidebar when the drag of its edge began.
+    private var sidebarWidthBeforeResize: CGFloat = 0
     var navigationBarHeight: CGFloat {
         return self.navigationController?.navigationBar.frame.height ?? 0.0
     }
@@ -1455,6 +1458,28 @@ extension HtmlEpubReaderViewController: ParentWithSidebarController {
             separator.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
 
+        // The edge of the sidebar is dragged to resize it, and double tapped to give it back its standard width.
+        let resizeHandle = SidebarResizeHandleView()
+        resizeHandle.translatesAutoresizingMaskIntoConstraints = false
+        resizeHandle.isEnabled = { [weak self] in
+            guard let self else { return false }
+            return isSidebarVisible && !isCompactWidth
+        }
+        let resizePan = UIPanGestureRecognizer(target: self, action: #selector(resizeSidebar(_:)))
+        resizePan.allowedScrollTypesMask = []
+        resizeHandle.addGestureRecognizer(resizePan)
+        let resizeReset = UITapGestureRecognizer(target: self, action: #selector(resetSidebarWidth(_:)))
+        resizeReset.numberOfTapsRequired = 2
+        resizeHandle.addGestureRecognizer(resizeReset)
+        view.insertSubview(resizeHandle, aboveSubview: separator)
+        NSLayoutConstraint.activate([
+            resizeHandle.centerXAnchor.constraint(equalTo: separator.centerXAnchor),
+            resizeHandle.widthAnchor.constraint(equalToConstant: SidebarResizeHandleView.width),
+            resizeHandle.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            resizeHandle.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        sidebarResizeHandle = resizeHandle
+
         self.sidebarController = sidebarController
         intraDocumentNavigationHandler?.updateButtonsZPosition()
         sidebarControllerLeft = sidebarLeftConstraint
@@ -1467,13 +1492,69 @@ extension HtmlEpubReaderViewController {
     /// Follows the view rather than the screen the app started on, so that the sidebar still fits when the window changes size, like
     /// when iPhone Duo folds or unfolds or iPhone rotates.
     var sidebarWidth: CGFloat {
-        return PDFReaderLayout.sidebarWidth(forViewWidth: view.bounds.width, traitCollection: traitCollection)
+        return sidebarWidth(forViewWidth: view.bounds.width)
+    }
+
+    /// Width of the sidebar in a view of the given width: the one the person gave it by dragging its edge, where it's beside the document,
+    /// and the standard one otherwise.
+    private func sidebarWidth(forViewWidth width: CGFloat) -> CGFloat {
+        let resizedWidth = Defaults.shared.readerSidebarWidth
+        guard resizedWidth > 0, !traitCollection.isCompactReaderWidth(size: CGSize(width: width, height: 0)) else {
+            return PDFReaderLayout.sidebarWidth(forViewWidth: width, traitCollection: traitCollection)
+        }
+        return PDFReaderLayout.resizedSidebarWidth(resizedWidth, forViewWidth: width)
+    }
+
+    @objc private func resizeSidebar(_ recognizer: UIPanGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            sidebarWidthBeforeResize = sidebarControllerWidth?.constant ?? sidebarWidth
+            sidebarResizeHandle?.isHighlighted = true
+
+        case .changed:
+            // The sidebar is on the leading side, which is the right one in a right-to-left language.
+            let direction: CGFloat = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1
+            let width = sidebarWidthBeforeResize + recognizer.translation(in: view).x * direction
+            Defaults.shared.readerSidebarWidth = Double(PDFReaderLayout.resizedSidebarWidth(width, forViewWidth: view.bounds.width))
+            applySidebarWidth(animated: false)
+
+        case .ended, .cancelled, .failed:
+            sidebarResizeHandle?.isHighlighted = false
+
+        default:
+            break
+        }
+    }
+
+    @objc private func resetSidebarWidth(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended else { return }
+        Defaults.shared.readerSidebarWidth = 0
+        applySidebarWidth(animated: true)
+    }
+
+    /// Lays out the visible sidebar and the document beside it after the width of the sidebar changed.
+    private func applySidebarWidth(animated: Bool) {
+        layoutSidebar(forViewWidth: view.bounds.width)
+        if toolbarState.visible {
+            annotationToolbarHandler?.recalculateConstraints()
+        }
+        let layout: () -> Void = { [weak self] in
+            guard let self else { return }
+            annotationToolbarController?.prepareForSizeChange()
+            view.layoutIfNeeded()
+            annotationToolbarController?.sizeDidChange()
+        }
+        if animated {
+            UIView.animate(withDuration: 0.25, animations: layout)
+        } else {
+            layout()
+        }
     }
 
     /// Fits the sidebar to a view of the given width, as it changes between covering the document and sitting beside it.
     fileprivate func layoutSidebar(forViewWidth width: CGFloat) {
         guard let sidebarControllerWidth else { return }
-        let sidebarWidth = PDFReaderLayout.sidebarWidth(forViewWidth: width, traitCollection: traitCollection)
+        let sidebarWidth = sidebarWidth(forViewWidth: width)
         sidebarControllerWidth.constant = sidebarWidth
         if isSidebarVisible {
             documentControllerLeft?.constant = isCompactWidth ? 0 : sidebarWidth

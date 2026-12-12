@@ -482,6 +482,12 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         if documentController.view.frame.width < AnnotationToolbarHandler.minToolbarWidth && toolbarState.visible && toolbarState.position == .top {
             closeAnnotationToolbar()
         }
+
+        // The space for the toolbar can change while its own size doesn't, like when iPhone Duo folds in landscape, so it checks again
+        // how many tools fit.
+        if toolbarState.visible {
+            annotationToolbarController?.view.setNeedsLayout()
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {

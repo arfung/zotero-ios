@@ -324,10 +324,10 @@ extension TrashViewController: ItemsTableViewHandlerDelegate {
         case .attachment(let attachment, let parentKey):
             viewModel.process(action: .openAttachment(attachment: attachment, parentKey: parentKey))
 
-        case .doi(let doi):
+        case .doi(let doi, _):
             coordinatorDelegate?.show(doi: doi)
 
-        case .url(let url):
+        case .url(let url, _):
             coordinatorDelegate?.show(url: url)
 
         case .selectItem(let object):

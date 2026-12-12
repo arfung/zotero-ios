@@ -587,11 +587,11 @@ extension ItemsViewController: ItemsTableViewHandlerDelegate {
         case .attachment(let attachment, let parentKey):
             viewModel.process(action: .openAttachment(attachment: attachment, parentKey: parentKey))
 
-        case .doi(let doi):
-            coordinatorDelegate?.show(doi: doi)
+        case .doi(let doi, let itemKey):
+            coordinatorDelegate?.showWebpage(doi: doi, parentKey: itemKey, libraryId: viewModel.state.library.identifier)
 
-        case .url(let url):
-            coordinatorDelegate?.show(url: url)
+        case .url(let url, let itemKey):
+            coordinatorDelegate?.showWebpage(url: url, parentKey: itemKey, libraryId: viewModel.state.library.identifier, forSaving: false)
 
         case .selectItem(let object):
             viewModel.process(action: .selectItem(object.key))

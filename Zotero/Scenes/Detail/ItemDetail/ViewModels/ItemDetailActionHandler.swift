@@ -80,9 +80,6 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         case .addAttachments(let urls):
             self.addAttachments(from: urls, in: viewModel)
 
-        case .saveSnapshot(let html, let url):
-            saveSnapshot(html: html, url: url, in: viewModel)
-
         case .openAttachment(let key):
             self.openAttachment(with: key, in: viewModel)
 
@@ -504,89 +501,54 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
     private func addAttachments(from urls: [URL], in viewModel: ViewModel<ItemDetailActionHandler>) {
         createAttachments(from: urls, in: viewModel) { [weak viewModel] attachments, failedCopyNames in
             guard let viewModel = viewModel else { return }
-            self.add(attachments: attachments, failedCopyNames: failedCopyNames, in: viewModel)
-        }
-    }
 
-    /// Adds attachments, whose files are already in place, to the item.
-    private func add(attachments: [Attachment], failedCopyNames: [String], in viewModel: ViewModel<ItemDetailActionHandler>) {
-        if attachments.isEmpty {
-            self.update(viewModel: viewModel) { state in
-                state.error = .cantAddAttachments(.couldNotMoveFromSource(failedCopyNames))
+            if attachments.isEmpty {
+                self.update(viewModel: viewModel) { state in
+                    state.error = .cantAddAttachments(.couldNotMoveFromSource(failedCopyNames))
+                }
+                return
             }
-            return
-        }
-
-        self.update(viewModel: viewModel) { state in
-            for attachment in attachments {
-                let index = state.attachments.index(of: attachment, sortedBy: { $0.title.caseInsensitiveCompare($1.title) == .orderedAscending })
-                state.attachments.insert(attachment, at: index)
-                state.backgroundProcessedItems.insert(attachment.key)
-            }
-
-            state.reload = .section(.attachments)
-
-            if !failedCopyNames.isEmpty {
-                state.error = .cantAddAttachments(.couldNotMoveFromSource(failedCopyNames))
-            }
-        }
-
-        let type = self.schemaController.localized(itemType: ItemTypes.attachment) ?? ItemTypes.attachment
-        let request = CreateAttachmentsDbRequest(attachments: attachments, parentKey: viewModel.state.key, localizedType: type, collections: [])
-
-        self.perform(request: request, invalidateRealm: true) { [weak viewModel] result in
-            guard let viewModel = viewModel else { return }
 
             self.update(viewModel: viewModel) { state in
                 for attachment in attachments {
-                    state.backgroundProcessedItems.remove(attachment.key)
+                    let index = state.attachments.index(of: attachment, sortedBy: { $0.title.caseInsensitiveCompare($1.title) == .orderedAscending })
+                    state.attachments.insert(attachment, at: index)
+                    state.backgroundProcessedItems.insert(attachment.key)
                 }
+
                 state.reload = .section(.attachments)
 
-                switch result {
-                case .failure(let error):
-                    DDLogError("ItemDetailActionHandler: could not create attachments - \(error)")
-                    state.error = .cantAddAttachments(.allFailedCreation)
-                    state.attachments.removeAll(where: { attachment in return attachments.contains(where: { $0.key == attachment.key }) })
+                if !failedCopyNames.isEmpty {
+                    state.error = .cantAddAttachments(.couldNotMoveFromSource(failedCopyNames))
+                }
+            }
 
-                case .success(let (_, failed)):
-                    guard !failed.isEmpty else { return }
-                    state.error = .cantAddAttachments(.someFailedCreation(failed.map({ $0.1 })))
-                    state.attachments.removeAll(where: { attachment in return failed.contains(where: { $0.0 == attachment.key }) })
+            let type = self.schemaController.localized(itemType: ItemTypes.attachment) ?? ItemTypes.attachment
+            let request = CreateAttachmentsDbRequest(attachments: attachments, parentKey: viewModel.state.key, localizedType: type, collections: [])
+
+            self.perform(request: request, invalidateRealm: true) { [weak viewModel] result in
+                guard let viewModel = viewModel else { return }
+
+                self.update(viewModel: viewModel) { state in
+                    for attachment in attachments {
+                        state.backgroundProcessedItems.remove(attachment.key)
+                    }
+                    state.reload = .section(.attachments)
+
+                    switch result {
+                    case .failure(let error):
+                        DDLogError("ItemDetailActionHandler: could not create attachments - \(error)")
+                        state.error = .cantAddAttachments(.allFailedCreation)
+                        state.attachments.removeAll(where: { attachment in return attachments.contains(where: { $0.key == attachment.key }) })
+
+                    case .success(let (_, failed)):
+                        guard !failed.isEmpty else { return }
+                        state.error = .cantAddAttachments(.someFailedCreation(failed.map({ $0.1 })))
+                        state.attachments.removeAll(where: { attachment in return failed.contains(where: { $0.0 == attachment.key }) })
+                    }
                 }
             }
         }
-    }
-
-    /// Attaches a snapshot of the item's webpage to the item.
-    private func saveSnapshot(html: String, url: URL, in viewModel: ViewModel<ItemDetailActionHandler>) {
-        let attachment: Attachment
-        do {
-            attachment = try createSnapshotAttachment(html: html, url: url, parentTitle: viewModel.state.data.title, libraryId: viewModel.state.library.identifier)
-        } catch {
-            DDLogError("ItemDetailActionHandler: could not store snapshot - \(error)")
-            self.update(viewModel: viewModel) { state in
-                state.error = .cantSaveSnapshot
-            }
-            return
-        }
-        add(attachments: [attachment], failedCopyNames: [], in: viewModel)
-    }
-
-    /// Writes a snapshot to its attachment file and returns its attachment. Like a PDF added to an item, the file is named after the item.
-    private func createSnapshotAttachment(html: String, url: URL, parentTitle: String, libraryId: LibraryIdentifier) throws -> Attachment {
-        let key = KeyGenerator.newKey
-        let name = parentTitle.isEmpty ? (url.host ?? L10n.Shareext.snapshotTitle) : String(parentTitle.prefix(100))
-        let filename = FilenameFormatter.validate(filename: name) + "." + WebpageSnapshot.fileExtension
-        let file = Files.attachmentFile(in: libraryId, key: key, filename: filename, contentType: WebpageSnapshot.mimeType)
-        try fileStorage.write(Data(html.utf8), to: file, options: .atomic)
-        return Attachment(
-            type: .file(filename: filename, contentType: WebpageSnapshot.mimeType, location: .local, linkType: .importedUrl, compressed: false),
-            title: L10n.Shareext.snapshotTitle,
-            url: url.absoluteString,
-            key: key,
-            libraryId: libraryId
-        )
     }
 
     private func createAttachments(from urls: [URL], in viewModel: ViewModel<ItemDetailActionHandler>, completion: @escaping (([Attachment], [String])) -> Void) {

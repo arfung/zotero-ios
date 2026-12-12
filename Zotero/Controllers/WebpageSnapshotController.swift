@@ -69,4 +69,20 @@ enum WebpageSnapshotController {
             throw Error.blankPage
         }
     }
+
+    /// Writes a snapshot to its attachment file and returns its attachment. Like a PDF added to an item, the file is named after the item.
+    static func attachment(for snapshot: Snapshot, parentTitle: String, libraryId: LibraryIdentifier, fileStorage: FileStorage) throws -> Attachment {
+        let key = KeyGenerator.newKey
+        let name = parentTitle.isEmpty ? (snapshot.url.host ?? L10n.Shareext.snapshotTitle) : String(parentTitle.prefix(100))
+        let filename = FilenameFormatter.validate(filename: name) + "." + WebpageSnapshot.fileExtension
+        let file = Files.attachmentFile(in: libraryId, key: key, filename: filename, contentType: WebpageSnapshot.mimeType)
+        try fileStorage.write(Data(snapshot.html.utf8), to: file, options: .atomic)
+        return Attachment(
+            type: .file(filename: filename, contentType: WebpageSnapshot.mimeType, location: .local, linkType: .importedUrl, compressed: false),
+            title: L10n.Shareext.snapshotTitle,
+            url: snapshot.url.absoluteString,
+            key: key,
+            libraryId: libraryId
+        )
+    }
 }

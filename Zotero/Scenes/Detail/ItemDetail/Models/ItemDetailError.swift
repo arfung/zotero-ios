@@ -22,7 +22,6 @@ enum ItemDetailError: Error, Equatable, Hashable {
     case cantTrashItem
     case cantSaveNote
     case cantAddAttachments(AttachmentAddError)
-    case cantSaveSnapshot
     case cantSaveTags
     case cantRemoveItem
     case cantRemoveParent

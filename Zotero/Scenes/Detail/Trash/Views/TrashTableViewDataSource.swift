@@ -84,10 +84,10 @@ extension TrashTableViewDataSource {
             return .attachment(attachment: attachment, parentKey: parentKey)
 
         case .doi(let doi):
-            return .doi(doi)
+            return .doi(doi, itemKey: object.key)
 
         case .url(let url):
-            return .url(url)
+            return .url(url, itemKey: object.key)
         }
     }
 

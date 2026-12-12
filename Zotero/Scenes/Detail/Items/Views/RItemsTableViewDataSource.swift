@@ -132,10 +132,10 @@ extension RItemsTableViewDataSource: ItemsTableViewDataSource {
             return .attachment(attachment: attachment, parentKey: parentKey)
 
         case .doi(let doi):
-            return .doi(doi)
+            return .doi(doi, itemKey: item.key)
 
         case .url(let url):
-            return .url(url)
+            return .url(url, itemKey: item.key)
         }
     }
 

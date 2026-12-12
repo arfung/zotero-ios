@@ -54,7 +54,9 @@ class ItemDetailFieldMultilineEditContentView: UIView {
     func setup(with field: ItemDetailState.Field, titleWidth: CGFloat) {
         titleLabel.text = field.name
         titleWidthConstraint.constant = titleWidth
-        valueTextView.text = field.value
+        if valueTextView.text != field.value {
+            valueTextView.text = field.value
+        }
     }
 }
 

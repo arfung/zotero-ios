@@ -39,7 +39,7 @@ class ItemDetailFieldEditContentView: UIView {
         NotificationCenter.default
             .rx
             .notification(UITextField.textDidChangeNotification, object: valueTextField)
-            .observe(on: MainScheduler.instance)
+            // Posted on the main thread. Report the change right away, so that the state is current when the cell is reconfigured with it while typing fast.
             .subscribe(onNext: { [weak self] _ in
                 guard let self else { return }
                 textChanged?(valueTextField.text ?? "")
@@ -52,7 +52,10 @@ class ItemDetailFieldEditContentView: UIView {
 
         titleLabel.text = field.name
         titleWidthConstraint.constant = titleWidth
-        valueTextField.text = value
+        // Setting the same text would reset the cursor and any marked text of an input method while the field is being edited.
+        if valueTextField.text != value {
+            valueTextField.text = value
+        }
 
         let height = ceil(valueTextField.font!.capHeight + layoutMargins.top + layoutMargins.bottom)
         heightConstraint.constant = height

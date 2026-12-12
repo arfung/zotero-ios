@@ -94,6 +94,8 @@ final class ItemDetailTitleContentView: UIView {
 
     func setup(with title: NSAttributedString, isEditing: Bool) {
         textView.isEditable = isEditing
+        // Setting the same text would reset the cursor and any marked text of an input method while the title is being edited.
+        guard !textView.attributedText.isEqual(to: title) else { return }
         delegate.set(text: title, to: textView)
     }
     

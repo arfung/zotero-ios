@@ -234,6 +234,132 @@ final class UpdatableObjectSpec: QuickSpec {
                     expect(item.effectiveLastRead).to(equal(date))
                 }
             }
+
+            context("when a newer remote version is stored over local changes") {
+                let key = "MERGETST"
+
+                func json(version: Int, dateModified: String, title: String, extra: String, tags: [String]) -> [String: Any] {
+                    let data: [String: Any] = [
+                        "key": key,
+                        "version": version,
+                        "itemType": "book",
+                        "title": title,
+                        "extra": extra,
+                        "tags": tags.map({ ["tag": $0] }),
+                        "collections": [String](),
+                        "relations": [String: Any](),
+                        "creators": [[String: Any]](),
+                        "dateAdded": "2026-12-01T10:00:00Z",
+                        "dateModified": dateModified
+                    ]
+                    return ["key": key, "version": version, "library": ["id": 0, "type": "user", "name": "Test"], "data": data]
+                }
+
+                func store(_ json: [String: Any], base: [String: Any]?) {
+                    let response = try! ItemResponse(response: json, schemaController: TestControllers.schemaController)
+                    let sources = base.flatMap({ base in ItemMergeSources(remoteJsons: [key: json], lastSyncedJson: { _ in base }) })
+                    let request = StoreItemsDbResponseRequest(
+                        responses: [response],
+                        schemaController: TestControllers.schemaController,
+                        dateParser: TestControllers.dateParser,
+                        preferResponseData: true,
+                        denyIncorrectCreator: false,
+                        mergeSources: sources
+                    )
+                    try! realm.write {
+                        _ = try request.process(in: realm)
+                    }
+                }
+
+                func item() -> RItem {
+                    return realm.objects(RItem.self).uniqueObject(key: key, libraryId: .custom(.myLibrary))!
+                }
+
+                func field(_ fieldKey: String) -> RItemField {
+                    return item().fields.filter(.key(fieldKey)).first!
+                }
+
+                func editExtra(_ value: String, at date: String) {
+                    try! realm.write {
+                        let item = item()
+                        let extra = item.fields.filter(.key(FieldKeys.Item.extra)).first!
+                        extra.value = value
+                        extra.changed = true
+                        item.changes.append(RObjectChange.create(changes: RItemChanges.fields))
+                        item.changeType = .user
+                        item.dateModified = Formatter.iso8601.date(from: date)!
+                    }
+                }
+
+                it("keeps a local field change which the remote didn't change and takes the remote changes") {
+                    let base = json(version: 1, dateModified: "2026-12-10T10:00:00Z", title: "Base", extra: "", tags: [])
+                    store(base, base: nil)
+                    editExtra("local", at: "2026-12-11T10:00:00Z")
+
+                    store(json(version: 2, dateModified: "2026-12-12T10:00:00Z", title: "Remote", extra: "", tags: []), base: base)
+
+                    expect(item().version).to(equal(2))
+                    expect(field(FieldKeys.Item.title).value).to(equal("Remote"))
+                    expect(field(FieldKeys.Item.title).changed).to(beFalse())
+                    expect(field(FieldKeys.Item.extra).value).to(equal("local"))
+                    expect(field(FieldKeys.Item.extra).changed).to(beTrue())
+                    expect(item().changedFields).to(equal(.fields))
+                    expect(item().updateParameters?[FieldKeys.Item.extra] as? String).to(equal("local"))
+                }
+
+                it("applies a locally renamed tag to the remote tags") {
+                    let base = json(version: 1, dateModified: "2026-12-10T10:00:00Z", title: "Base", extra: "", tags: ["Old", "Keep"])
+                    store(base, base: nil)
+                    try! realm.write {
+                        let item = item()
+                        realm.delete(item.tags.filter(.tagName("Old")))
+                        let tag = RTag.create(name: "New", libraryId: .custom(.myLibrary))
+                        realm.add(tag)
+                        let typedTag = RTypedTag()
+                        typedTag.type = .manual
+                        realm.add(typedTag)
+                        typedTag.item = item
+                        typedTag.tag = tag
+                        item.changes.append(RObjectChange.create(changes: RItemChanges.tags))
+                        item.dateModified = Formatter.iso8601.date(from: "2026-12-11T10:00:00Z")!
+                    }
+
+                    // The remote removed "Old" (e.g. the tag was deleted on another device) and added "Remote".
+                    store(json(version: 2, dateModified: "2026-12-12T10:00:00Z", title: "Base", extra: "", tags: ["Keep", "Remote"]), base: base)
+
+                    expect(Set(item().tags.compactMap({ $0.tag?.name }))).to(equal(["New", "Keep", "Remote"]))
+                    expect(item().changedFields).to(equal(.tags))
+                }
+
+                it("lets the later edit win when both changed the same field") {
+                    let base = json(version: 1, dateModified: "2026-12-10T10:00:00Z", title: "Base", extra: "", tags: [])
+                    store(base, base: nil)
+                    editExtra("older local", at: "2026-12-11T10:00:00Z")
+                    store(json(version: 2, dateModified: "2026-12-12T10:00:00Z", title: "Base", extra: "newer remote", tags: []), base: base)
+
+                    expect(field(FieldKeys.Item.extra).value).to(equal("newer remote"))
+                    expect(item().isChanged).to(beFalse())
+
+                    let base2 = json(version: 2, dateModified: "2026-12-12T10:00:00Z", title: "Base", extra: "newer remote", tags: [])
+                    editExtra("newer local", at: "2026-12-12T12:00:00Z")
+                    store(json(version: 3, dateModified: "2026-12-12T11:00:00Z", title: "Base", extra: "older remote", tags: []), base: base2)
+
+                    expect(field(FieldKeys.Item.extra).value).to(equal("newer local"))
+                    expect(item().changedFields).to(equal(.fields))
+                    expect(item().version).to(equal(3))
+                }
+
+                it("lets the remote win when the last synced version isn't known") {
+                    let base = json(version: 1, dateModified: "2026-12-10T10:00:00Z", title: "Base", extra: "", tags: [])
+                    store(base, base: nil)
+                    editExtra("local", at: "2026-12-11T10:00:00Z")
+
+                    store(json(version: 2, dateModified: "2026-12-12T10:00:00Z", title: "Remote", extra: "", tags: []), base: nil)
+
+                    expect(field(FieldKeys.Item.extra).value).to(equal(""))
+                    expect(item().isChanged).to(beFalse())
+                }
+            }
         }
     }
 }

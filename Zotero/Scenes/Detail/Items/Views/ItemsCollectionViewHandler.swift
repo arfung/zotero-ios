@@ -1,0 +1,425 @@
+//
+//  ItemsCollectionViewHandler.swift
+//  Zotero
+//
+//  Created by Michal Rentka on 24/02/2020.
+//  Copyright © 2020 Corporation for Digital Scholarship. All rights reserved.
+//
+
+import UIKit
+
+import CocoaLumberjackSwift
+import RealmSwift
+import RxSwift
+
+typealias ItemContextualActionCompletion = (Bool) -> Void
+
+protocol ItemsCollectionViewHandlerDelegate: AnyObject {
+    var isInViewHierarchy: Bool { get }
+    var collectionKey: String? { get }
+    var library: Library { get }
+
+    func process(action: ItemAction.Kind, at indexPath: IndexPath, contextualActionCompletion: ItemContextualActionCompletion?)
+    func process(tapAction action: ItemsCollectionViewHandler.TapAction)
+    func process(dragAndDropAction action: ItemsCollectionViewHandler.DragAndDropAction)
+}
+
+/// What a row of the items list shows.
+struct ItemsListCellData {
+    let model: ItemCellModel
+    let disclosure: ItemCell.Disclosure
+    /// Whether the row is an attachment or a note shown under its expanded parent.
+    let isChild: Bool
+}
+
+/// The rows of the items list. Rows are counted in the list, which includes the children of expanded items.
+protocol ItemsCollectionViewDataSource: AnyObject {
+    var count: Int { get }
+    var selectedItems: Set<AnyHashable> { get }
+    var handler: ItemsCollectionViewHandler? { get set }
+
+    func object(at index: Int) -> ItemsTableViewObject?
+    func cellData(at index: Int) -> ItemsListCellData?
+    func isSelected(at index: Int) -> Bool
+    func tapAction(for indexPath: IndexPath) -> ItemsCollectionViewHandler.TapAction?
+    func createTrailingCellActions(at index: Int) -> [ItemAction]?
+    func createContextMenuActions(at index: Int) -> [ItemAction]
+    /// Shows or hides the children of the item in the row.
+    func toggleExpansion(at index: Int)
+}
+
+final class ItemsCollectionViewHandler: NSObject {
+    enum TapAction {
+        case metadata(ItemsTableViewObject)
+        case note(ItemsTableViewObject)
+        case attachment(attachment: Attachment, parentKey: String?)
+        case doi(String, itemKey: String)
+        case url(URL, itemKey: String)
+        case selectItem(ItemsTableViewObject)
+        case deselectItem(ItemsTableViewObject)
+    }
+
+    enum DragAndDropAction {
+        case moveItems(keys: Set<String>, toKey: String)
+        case tagItem(key: String, libraryId: LibraryIdentifier, tags: Set<String>)
+    }
+
+    private unowned let collectionView: UICollectionView
+    private unowned let delegate: ItemsCollectionViewHandlerDelegate
+    private unowned let dataSource: ItemsCollectionViewDataSource
+    private unowned let dragDropController: DragDropController?
+    private var cellRegistration: UICollectionView.CellRegistration<ItemCell, Int>!
+
+    private var reloadAnimationsDisabled: Bool
+
+    var isEditing: Bool {
+        return collectionView.isEditing
+    }
+
+    /// Rows selected in the list.
+    var selectedRows: [Int] {
+        return (collectionView.indexPathsForSelectedItems ?? []).map({ $0.item }).sorted()
+    }
+
+    init(
+        collectionView: UICollectionView,
+        delegate: ItemsCollectionViewHandlerDelegate,
+        dataSource: ItemsCollectionViewDataSource,
+        dragDropController: DragDropController?
+    ) {
+        self.collectionView = collectionView
+        self.delegate = delegate
+        self.dataSource = dataSource
+        self.dragDropController = dragDropController
+        reloadAnimationsDisabled = false
+
+        super.init()
+
+        dataSource.handler = self
+        setupCollectionView()
+    }
+
+    deinit {
+        DDLogInfo("ItemsCollectionViewHandler deinitialized")
+    }
+
+    // MARK: - Reloads
+
+    func attachmentAccessoriesChanged() {
+        // Rows which aren't shown are configured with the new accessories when they appear.
+        collectionView.reconfigureItems(at: collectionView.indexPathsForVisibleItems)
+    }
+
+    func reloadAll() {
+        collectionView.reloadData()
+    }
+
+    /// Updates the rows. `deletions` and `modifications` are rows before the update, `insertions` rows after it.
+    /// `updateSnapshot` changes the data source to the state after the update. `reconfigurations` are rows after the update which only show something new.
+    func reload(
+        modifications: [IndexPath],
+        insertions: [IndexPath],
+        deletions: [IndexPath],
+        reconfigurations: [IndexPath] = [],
+        updateSnapshot: () -> Void,
+        completion: (() -> Void)? = nil
+    ) {
+        if !delegate.isInViewHierarchy || reloadAnimationsDisabled {
+            // If view controller is outside of view hierarchy, performing batch updates with animations is pointless, as nothing would be seen, and can fail.
+            // Simple reload will suffice.
+            updateSnapshot()
+            collectionView.reloadData()
+            completion?()
+            return
+        }
+
+        collectionView.performBatchUpdates({
+            updateSnapshot()
+            collectionView.deleteItems(at: deletions)
+            collectionView.reloadItems(at: modifications)
+            collectionView.insertItems(at: insertions)
+        }, completion: { _ in
+            completion?()
+        })
+        if !reconfigurations.isEmpty {
+            collectionView.reconfigureItems(at: reconfigurations)
+        }
+    }
+
+    /// Disables batched updates of the list. Instead it just reloads.
+    func disableReloadAnimations() {
+        reloadAnimationsDisabled = true
+    }
+
+    /// Enables batched updates of the list.
+    func enableReloadAnimations() {
+        reloadAnimationsDisabled = false
+    }
+
+    // MARK: - Actions
+
+    private func createContextMenu(at indexPath: IndexPath) -> UIMenu {
+        var children: [UIMenuElement] = []
+        // Citation commands are grouped in a Cite submenu, where the first of them would be
+        var citeActions: [UIMenuElement] = []
+        var citeIndex: Int?
+        for action in dataSource.createContextMenuActions(at: indexPath.item) {
+            let element = UIAction(title: action.title, image: action.image, attributes: (action.isDestructive ? .destructive : [])) { [weak self] _ in
+                self?.delegate.process(action: action.type, at: indexPath, contextualActionCompletion: nil)
+            }
+            // Export joins the Cite submenu only when there is one; notes have it on its own.
+            if ItemAction.citationKinds.contains(action.type) && (action.type != .export || citeIndex != nil) {
+                citeIndex = citeIndex ?? children.count
+                citeActions.append(element)
+            } else {
+                children.append(element)
+            }
+        }
+        if let citeIndex {
+            children.insert(ItemAction.citeMenu(children: citeActions), at: citeIndex)
+        }
+        return UIMenu(title: "", children: children)
+    }
+
+    private func createSwipeConfiguration(from itemActions: [ItemAction], at indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard !collectionView.isEditing && delegate.library.metadataEditable else { return nil }
+        let actions = itemActions.map({ action -> UIContextualAction in
+            let contextualAction = UIContextualAction(style: (action.isDestructive ? .destructive : .normal), title: action.title, handler: { [weak self] _, _, completion in
+                guard let self else {
+                    completion(false)
+                    return
+                }
+                delegate.process(action: action.type, at: indexPath, contextualActionCompletion: completion)
+            })
+            contextualAction.image = action.image
+            switch action.type {
+            case .delete, .trash:
+                contextualAction.backgroundColor = .systemRed
+
+            case .duplicate, .restore:
+                contextualAction.backgroundColor = .systemBlue
+
+            case .addToCollection, .createParent, .retrieveMetadata, .getStructuredText:
+                contextualAction.backgroundColor = .systemOrange
+
+            case .removeFromCollection, .removeFromRecentlyRead:
+                contextualAction.backgroundColor = .systemPurple
+
+            case .sort, .filter, .copyCitation, .copyBibliography, .citeWithPage, .createBibliography, .share, .download, .removeDownload, .debugReader, .export, .copyNotes, .generateReport:
+                break
+            }
+            return contextualAction
+        })
+        return UISwipeActionsConfiguration(actions: actions)
+    }
+
+    func sourceItemForCell(for key: String) -> UIPopoverPresentationControllerSourceItem {
+        return visibleCell(for: key) ?? collectionView
+    }
+
+    private func visibleCell(for key: String) -> ItemCell? {
+        return collectionView.visibleCells.first(where: { ($0 as? ItemCell)?.key == key }) as? ItemCell
+    }
+
+    func set(editing: Bool, animated: Bool) {
+        guard collectionView.isEditing != editing else { return }
+        if !editing {
+            // Unlike a table view, a collection view keeps its selection when editing ends.
+            deselectAll()
+        }
+        collectionView.isEditing = editing
+    }
+
+    func updateCell(key: String, withAccessory accessory: ItemCellModel.Accessory?) {
+        visibleCell(for: key)?.set(accessory: accessory)
+    }
+
+    func updateCell(key: String, withSubtitle subtitle: ItemCellModel.Subtitle?) {
+        visibleCell(for: key)?.set(subtitle: subtitle)
+    }
+
+    func performTapAction(forIndexPath indexPath: IndexPath) {
+        guard let action = dataSource.tapAction(for: indexPath) else {
+            collectionView.deselectItem(at: indexPath, animated: true)
+            return
+        }
+        switch action {
+        case .attachment, .doi, .metadata, .note, .url:
+            collectionView.deselectItem(at: indexPath, animated: true)
+
+        case .selectItem:
+            break
+
+        case .deselectItem: // this should never happen
+            DDLogError("ItemsCollectionViewHandler: deselect item action called in didSelectItemAt")
+            return
+        }
+        delegate.process(tapAction: action)
+    }
+
+    /// Selects the rows of the selected items.
+    func selectAll() {
+        for row in 0..<dataSource.count where dataSource.isSelected(at: row) {
+            collectionView.selectItem(at: IndexPath(item: row, section: 0), animated: false, scrollPosition: [])
+        }
+    }
+
+    func deselectAll() {
+        collectionView.indexPathsForSelectedItems?.forEach({ indexPath in
+            collectionView.deselectItem(at: indexPath, animated: false)
+        })
+    }
+
+    /// Shows or hides the children of the item in the row.
+    func toggleExpansion(at row: Int) {
+        dataSource.toggleExpansion(at: row)
+    }
+
+    // MARK: - Setups
+
+    private func setupCollectionView() {
+        var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
+        configuration.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
+            guard let self else { return nil }
+            return dataSource.createTrailingCellActions(at: indexPath.item).flatMap({ self.createSwipeConfiguration(from: $0, at: indexPath) })
+        }
+        collectionView.collectionViewLayout = UICollectionViewCompositionalLayout.list(using: configuration)
+        collectionView.delegate = self
+        collectionView.dataSource = self
+        collectionView.dragDelegate = self
+        collectionView.dropDelegate = self
+        collectionView.allowsMultipleSelectionDuringEditing = true
+        // keyboardDismissMode is device based, regardless of horizontal size class.
+        collectionView.keyboardDismissMode = collectionView.traitCollection.userInterfaceIdiom == .phone ? .interactive : .none
+        collectionView.shouldGroupAccessibilityChildren = true
+
+        cellRegistration = UICollectionView.CellRegistration<ItemCell, Int> { [weak self] cell, _, row in
+            guard let self, let data = dataSource.cellData(at: row) else {
+                DDLogError("ItemsCollectionViewHandler: row \(row) out of bounds (\(self?.dataSource.count ?? 0))")
+                return
+            }
+            cell.set(item: data.model, disclosure: data.disclosure, isChild: data.isChild)
+            cell.toggleExpansion = { [weak self, weak cell] in
+                guard let self, let cell, let indexPath = collectionView.indexPath(for: cell) else { return }
+                toggleExpansion(at: indexPath.item)
+            }
+
+            var accessories: [UICellAccessory] = [.multiselect(displayed: .whenEditing)]
+            if let disclosure = cell.disclosureAccessory {
+                accessories.append(disclosure)
+            }
+            if data.model.hasDetailButton {
+                accessories.append(.detail(displayed: .whenNotEditing, actionHandler: { [weak self, weak cell] in
+                    guard let self, let cell, let indexPath = collectionView.indexPath(for: cell), let object = dataSource.object(at: indexPath.item) else { return }
+                    delegate.process(tapAction: object.isNote ? .note(object) : .metadata(object))
+                }))
+            }
+            cell.accessories = accessories
+
+            cell.set(openAction: UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self, weak cell] _ in
+                guard let self, let cell, let indexPath = collectionView.indexPath(for: cell) else { return false }
+                performTapAction(forIndexPath: indexPath)
+                return true
+            }))
+        }
+    }
+}
+
+extension ItemsCollectionViewHandler: UICollectionViewDataSource {
+    func numberOfSections(in collectionView: UICollectionView) -> Int {
+        return 1
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        return dataSource.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        return collectionView.dequeueConfiguredReusableCell(using: cellRegistration, for: indexPath, item: indexPath.item)
+    }
+}
+
+extension ItemsCollectionViewHandler: UICollectionViewDelegate {
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        performTapAction(forIndexPath: indexPath)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didDeselectItemAt indexPath: IndexPath) {
+        guard collectionView.isEditing, let object = dataSource.object(at: indexPath.item) else { return }
+        delegate.process(tapAction: .deselectItem(object))
+    }
+
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        // Rows are reloaded without their selection, so a row shows whether its item is selected when it appears.
+        guard collectionView.isEditing else { return }
+        let isSelected = dataSource.isSelected(at: indexPath.item)
+        guard cell.isSelected != isSelected else { return }
+        if isSelected {
+            collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
+        } else {
+            collectionView.deselectItem(at: indexPath, animated: false)
+        }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, shouldBeginMultipleSelectionInteractionAt indexPath: IndexPath) -> Bool {
+        return collectionView.isEditing
+    }
+
+    func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
+        guard !collectionView.isEditing, let indexPath = indexPaths.first else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ -> UIMenu? in
+            return self?.createContextMenu(at: indexPath)
+        }
+    }
+}
+
+extension ItemsCollectionViewHandler: UICollectionViewDragDelegate {
+    func collectionView(_ collectionView: UICollectionView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
+        guard let dragDropController, let item = dataSource.object(at: indexPath.item) as? RItem else { return [] }
+        let localContext = (session.localContext as? DragDropController.LocalContext) ?? dragDropController.startContext(libraryIdentifier: item.libraryIdentifier)
+        session.localContext = localContext
+        guard localContext.addToContext(item: item) else { return [] }
+        return [dragDropController.dragItem(from: item, localContext: localContext)]
+    }
+
+    func collectionView(_ collectionView: UICollectionView, itemsForAddingTo session: any UIDragSession, at indexPath: IndexPath, point: CGPoint) -> [UIDragItem] {
+        guard let dragDropController,
+              let item = dataSource.object(at: indexPath.item) as? RItem,
+              let localContext = session.localContext as? DragDropController.LocalContext,
+              localContext.addToContext(item: item)
+        else { return [] }
+        return [dragDropController.dragItem(from: item, localContext: localContext)]
+    }
+}
+
+extension ItemsCollectionViewHandler: UICollectionViewDropDelegate {
+    func collectionView(_ collectionView: UICollectionView, performDropWith coordinator: UICollectionViewDropCoordinator) {
+        guard let indexPath = coordinator.destinationIndexPath, let object = dataSource.object(at: indexPath.item) else { return }
+        switch coordinator.proposal.operation {
+        case .copy:
+            let key = object.key
+            guard let localContext = coordinator.session.localDragSession?.localContext as? DragDropController.LocalContext, !localContext.keys.isEmpty else { break }
+            delegate.process(dragAndDropAction: .moveItems(keys: localContext.keys, toKey: key))
+
+        default:
+            break
+        }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, dropSessionDidUpdate session: UIDropSession, withDestinationIndexPath destinationIndexPath: IndexPath?) -> UICollectionViewDropProposal {
+        let library = delegate.library
+        guard library.metadataEditable,
+              let localContext = session.localDragSession?.localContext as? DragDropController.LocalContext,
+              localContext.libraryIdentifier == library.identifier,
+              !localContext.keys.isEmpty,
+              let destinationIndexPath,
+              destinationIndexPath.item < dataSource.count,
+              let object = dataSource.object(at: destinationIndexPath.item),
+              !object.isNote,
+              !object.isAttachment,
+              !localContext.keys.contains(object.key),
+              !session.items.compactMap({ $0.localObject as? RItem }).contains(where: { $0.rawType != ItemTypes.attachment && $0.rawType != ItemTypes.note })
+        else { return UICollectionViewDropProposal(operation: .forbidden) }
+        return UICollectionViewDropProposal(operation: .copy, intent: .insertIntoDestinationIndexPath)
+    }
+}

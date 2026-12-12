@@ -58,6 +58,8 @@ final class RItem: Object {
         "children.trash",
         "children.deleted",
         "children.syncState",
+        // Titles of attachments and notes shown under expanded items.
+        "children.displayTitle",
         "tags"
     ]
     static let observableKeypathsForItemDetail: [String] = ["version", "changeType", "children.version"]

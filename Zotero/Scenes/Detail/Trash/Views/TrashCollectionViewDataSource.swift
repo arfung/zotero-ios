@@ -1,5 +1,5 @@
 //
-//  TrashTableViewDataSource.swift
+//  TrashCollectionViewDataSource.swift
 //  Zotero
 //
 //  Created by Michal Rentka on 19.09.2024.
@@ -11,12 +11,12 @@ import OrderedCollections
 
 import CocoaLumberjackSwift
 
-final class TrashTableViewDataSource: NSObject, ItemsTableViewDataSource {
+final class TrashCollectionViewDataSource: NSObject, ItemsCollectionViewDataSource {
     private let viewModel: ViewModel<TrashActionHandler>
     private unowned let schemaController: SchemaController
     private unowned let fileDownloader: AttachmentDownloader?
 
-    weak var handler: ItemsTableViewHandler?
+    weak var handler: ItemsCollectionViewHandler?
     private var snapshot: TrashState.Snapshot?
 
     init(viewModel: ViewModel<TrashActionHandler>, schemaController: SchemaController, fileDownloader: AttachmentDownloader?) {
@@ -40,7 +40,7 @@ final class TrashTableViewDataSource: NSObject, ItemsTableViewDataSource {
     }
 }
 
-extension TrashTableViewDataSource {
+extension TrashCollectionViewDataSource {
     var count: Int {
         return snapshot?.count ?? 0
     }
@@ -57,12 +57,21 @@ extension TrashTableViewDataSource {
         return trashObject(at: index)
     }
 
+    func isSelected(at index: Int) -> Bool {
+        guard let key = key(at: index) else { return false }
+        return viewModel.state.selectedItems.contains(key)
+    }
+
+    func toggleExpansion(at index: Int) {
+        // The trash lists trashed attachments and notes on their own.
+    }
+
     private func trashObject(at index: Int) -> TrashObject? {
         return snapshot?.key(for: index).flatMap({ snapshot?.object(for: $0) })
     }
 
-    func tapAction(for indexPath: IndexPath) -> ItemsTableViewHandler.TapAction? {
-        guard let object = trashObject(at: indexPath.row) else { return nil }
+    func tapAction(for indexPath: IndexPath) -> ItemsCollectionViewHandler.TapAction? {
+        guard let object = trashObject(at: indexPath.item) else { return nil }
 
         if viewModel.state.isEditing {
             return .selectItem(object)
@@ -129,37 +138,15 @@ extension TrashTableViewDataSource {
     }
 }
 
-extension TrashTableViewDataSource {
-    func numberOfSections(in tableView: UITableView) -> Int {
-        return 1
-    }
-
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return count
-    }
-
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: ItemsTableViewHandler.cellId, for: indexPath)
-
-        guard let key = key(at: indexPath.row), let object = trashObject(at: indexPath.row) else {
-            DDLogError("TrashTableViewDataSource: indexPath.row (\(indexPath.row)) out of bounds (\(count))")
-            return cell
+extension TrashCollectionViewDataSource {
+    func cellData(at index: Int) -> ItemsListCellData? {
+        guard let key = key(at: index), let object = trashObject(at: index) else {
+            DDLogError("TrashCollectionViewDataSource: row (\(index)) out of bounds (\(count))")
+            return nil
         }
+        return ItemsListCellData(model: model(for: object, key: key), disclosure: .none, isChild: false)
 
-        if let cell = cell as? ItemCell, let model = model(for: object, key: key) {
-            cell.set(item: model)
-
-            let openInfoAction = UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self] _ in
-                guard let self else { return false }
-                handler?.performTapAction(forIndexPath: indexPath)
-                return true
-            })
-            cell.accessibilityCustomActions = [openInfoAction]
-        }
-
-        return cell
-
-        func model(for object: TrashObject, key: TrashKey) -> ItemCellModel? {
+        func model(for object: TrashObject, key: TrashKey) -> ItemCellModel {
             viewModel.process(action: .cacheItemDataIfNeeded(key))
             let data = viewModel.state.itemDataCache[key]
             if let item = object as? RItem {

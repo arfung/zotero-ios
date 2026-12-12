@@ -53,6 +53,10 @@ final class MainViewController: UISplitViewController {
     private var isChangingItemPane = false
     /// The width from which the collections, the items and the item info fit side by side. In narrower windows the collections slide over the items.
     private static let tiledColumnsMinimumWidth: CGFloat = 1060
+    /// The narrowest the items get beside the item pane. In narrower windows the pane is shown over the items, and only when the person asks.
+    private static let minimumItemsColumnWidth: CGFloat = 360
+    /// The width the window is changing to, while it changes.
+    private var transitionWidth: CGFloat?
     private lazy var tagFilterViewModel: ViewModel<TagFilterActionHandler>? = {
         guard let dbStorage = controllers.userControllers?.dbStorage else { return nil }
         let state = TagFilterState(selectedTags: [], showAutomatic: Defaults.shared.tagPickerShowAutomaticTags, displayAll: Defaults.shared.tagPickerDisplayAllTags)
@@ -128,6 +132,7 @@ final class MainViewController: UISplitViewController {
             preferredInspectorColumnWidthFraction = 0.28
             minimumInspectorColumnWidth = 320
             maximumInspectorColumnWidth = 440
+            minimumSecondaryColumnWidth = Self.minimumItemsColumnWidth
             updateSplitBehavior(forWidth: view.bounds.width)
         } else {
             preferredPrimaryColumnWidthFraction = 1 / 3
@@ -155,8 +160,8 @@ final class MainViewController: UISplitViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if #available(iOS 26.0, *), showsItemDetailInInspector, !isShowing(.inspector) {
-            changingItemPane { show(.inspector) }
+        if #available(iOS 26.0, *), showsItemDetailInInspector, inspectorFitsBesideItems, !isShowing(.inspector) {
+            setInspectorShown(true)
         }
         guard let detailCoordinator else { return }
         set(userActivity: .mainActivity().set(title: detailCoordinator.displayTitle))
@@ -165,6 +170,7 @@ final class MainViewController: UISplitViewController {
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         // Expanding re-adds the inspector as a column, which raises an exception while it's still presented as a sheet.
         dismissInspectorSheet()
+        transitionWidth = size.width
         // The columns the split view shows or hides as it collapses or expands aren't the person's choice, e.g. the inspector it hides
         // before it's collapsed.
         changingItemPane {
@@ -172,6 +178,18 @@ final class MainViewController: UISplitViewController {
         }
         if #available(iOS 26.0, *) {
             updateSplitBehavior(forWidth: size.width)
+            // As the window changes size, e.g. an unfolded iPhone Duo turning from portrait to landscape, the split view can show the inspector
+            // again after it hid it for lack of room, even where the person hid the pane.
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                guard let self else { return }
+                transitionWidth = nil
+                guard hasItemPane, Defaults.shared.itemPaneHidden, isShowing(.inspector) else { return }
+                setInspectorShown(false)
+            }
+        } else {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                self?.transitionWidth = nil
+            }
         }
     }
 
@@ -209,6 +227,29 @@ final class MainViewController: UISplitViewController {
         return hasItemPane && !Defaults.shared.itemPaneHidden
     }
 
+    /// Hides the item pane where it's showing, and otherwise shows it. Where it doesn't fit beside the items, e.g. an unfolded iPhone Duo in
+    /// portrait, the system hides it without the person hiding it, and it's then shown over the items.
+    func toggleItemPane() {
+        guard #available(iOS 26.0, *), hasItemPane else { return }
+        setItemPaneHidden(isShowing(.inspector))
+    }
+
+    /// Whether the item pane fits beside the items. Where it doesn't, e.g. an unfolded iPhone Duo in portrait, the system shows it over the
+    /// items, so it's shown only when the person asks for it.
+    @available(iOS 26.0, *)
+    private var inspectorFitsBesideItems: Bool {
+        return (transitionWidth ?? view.bounds.width) >= minimumSecondaryColumnWidth + minimumInspectorColumnWidth
+    }
+
+    /// Whether the item pane is shown over the items rather than beside them, where it doesn't fit beside them.
+    private var isInspectorOverItems: Bool {
+        guard let inspectorView = inspectorNavigationController?.view, inspectorView.window != nil,
+              let secondaryView = viewController(for: .secondary)?.view, secondaryView.window != nil else { return false }
+        let inspectorFrame = inspectorView.convert(inspectorView.bounds, to: view)
+        let secondaryFrame = secondaryView.convert(secondaryView.bounds, to: view)
+        return secondaryFrame.intersection(inspectorFrame).width > 1
+    }
+
     /// Shows or hides the item pane, and remembers it.
     func setItemPaneHidden(_ hidden: Bool) {
         guard #available(iOS 26.0, *), hasItemPane else { return }
@@ -217,21 +258,8 @@ final class MainViewController: UISplitViewController {
             // The pane shows the item selected while it was hidden.
             detailCoordinator?.itemPaneWillShow()
         }
-        // Showing or hiding the inspector can show or hide the sidebar too. The sidebar stays as it was.
-        let sidebarWasShown = isShowing(.primary)
-        changingItemPane {
-            if hidden {
-                hide(.inspector)
-            } else if !isShowing(.inspector) {
-                show(.inspector)
-            }
-        }
-        if isShowing(.primary) != sidebarWasShown {
-            if sidebarWasShown {
-                show(.primary)
-            } else {
-                hide(.primary)
-            }
+        if hidden || !isShowing(.inspector) {
+            setInspectorShown(!hidden)
         }
         detailCoordinator?.itemDetailPlacementDidChange()
     }
@@ -246,7 +274,27 @@ final class MainViewController: UISplitViewController {
         guard let inspectorNavigationController else { return }
         inspectorNavigationController.setViewControllers([controller], animated: false)
         if #available(iOS 26.0, *), showsItemDetailInInspector, !isShowing(.inspector) {
-            changingItemPane { show(.inspector) }
+            setInspectorShown(true)
+        }
+    }
+
+    /// Shows or hides the inspector, which isn't the person showing or hiding the item pane. Showing or hiding the inspector can show or hide
+    /// the sidebar too. The sidebar stays as it was.
+    @available(iOS 26.0, *)
+    private func setInspectorShown(_ shown: Bool) {
+        let sidebarWasShown = isShowing(.primary)
+        changingItemPane {
+            if shown {
+                show(.inspector)
+            } else {
+                hide(.inspector)
+            }
+            guard !isCollapsed, isShowing(.primary) != sidebarWasShown else { return }
+            if sidebarWasShown {
+                show(.primary)
+            } else {
+                hide(.primary)
+            }
         }
     }
 
@@ -345,6 +393,9 @@ extension MainViewController: UISplitViewControllerDelegate {
 
     func splitViewController(_ svc: UISplitViewController, willHide column: UISplitViewController.Column) {
         guard #available(iOS 26.0, *), column == .inspector, !isChangingItemPane, !isCollapsedOrCollapsing, !Defaults.shared.itemPaneHidden else { return }
+        // Shown over the items where it doesn't fit beside them, it's dismissed like a popover, e.g. with a tap on the items. The pane
+        // stays as the person left it, for when there's room beside the items again.
+        guard !isInspectorOverItems else { return }
         // Hidden by the system or the person, not because the split view collapses.
         Defaults.shared.itemPaneHidden = true
         DispatchQueue.main.async { [weak self] in
@@ -361,10 +412,10 @@ extension MainViewController: UISplitViewControllerDelegate {
     func splitViewControllerDidExpand(_ svc: UISplitViewController) {
         if #available(iOS 26.0, *), hasItemPane {
             // The split view restores the inspector as it was before it collapsed, which isn't always as the person left the pane.
-            if !Defaults.shared.itemPaneHidden, !isShowing(.inspector) {
-                changingItemPane { show(.inspector) }
+            if !Defaults.shared.itemPaneHidden, inspectorFitsBesideItems, !isShowing(.inspector) {
+                setInspectorShown(true)
             } else if Defaults.shared.itemPaneHidden, isShowing(.inspector) {
-                changingItemPane { hide(.inspector) }
+                setInspectorShown(false)
             }
         }
         (primaryController as? MasterContainerViewController)?.updateBottomSheetForSplitView()
@@ -493,7 +544,7 @@ extension MainViewController: MainMenuActions {
 
         default:
             if #available(iOS 26.0, *), command.action == #selector(toggleInspector(_:)) {
-                command.title = showsItemDetailInInspector ? L10n.Menu.View.hideItemPane : L10n.Menu.View.showItemPane
+                command.title = hasItemPane && isShowing(.inspector) ? L10n.Menu.View.hideItemPane : L10n.Menu.View.showItemPane
             }
         }
     }
@@ -501,7 +552,7 @@ extension MainViewController: MainMenuActions {
     /// Shows or hides the item pane beside the items.
     @available(iOS 26.0, *)
     override func toggleInspector(_ sender: Any?) {
-        setItemPaneHidden(!isItemPaneHidden)
+        toggleItemPane()
     }
 
     @objc func zoteroShowSettings(_ sender: Any?) {

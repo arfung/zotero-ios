@@ -61,6 +61,7 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
     var navigationBarTrailingFixedItems: [UIBarButtonItem] = []
     var navigationBarOverflowItems: [UIBarButtonItem] = []
     private(set) var isCompactWidth: Bool
+    private var lastIsBarSharingRowWithStatusBar: Bool?
     @CodableUserDefault(key: "PDFReaderToolbarState", defaultValue: AnnotationToolbarHandler.State(position: .leading, visible: true), encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder)
     var toolbarState: AnnotationToolbarHandler.State
     @UserDefault(key: "PDFReaderStatusBarVisible", defaultValue: true)
@@ -498,6 +499,20 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         readAloudHandler?.readAloudControlsShouldChange(isNavbarHidden: isNavigationBarHidden)
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        updateNavigationBarButtonsForStatusBarIfNeeded()
+    }
+
+    /// The status bar moves beside the navigation bar or above it as the window changes, like when iPhone Duo folds or unfolds or
+    /// rotates, which changes how many buttons fit in the bar.
+    private func updateNavigationBarButtonsForStatusBarIfNeeded() {
+        let isBarSharingRowWithStatusBar = isNavigationBarSharingRowWithStatusBar
+        guard lastIsBarSharingRowWithStatusBar != isBarSharingRowWithStatusBar else { return }
+        lastIsBarSharingRowWithStatusBar = isBarSharingRowWithStatusBar
+        applyNavigationBarButtons(windowSize: windowSize)
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
 
@@ -519,12 +534,16 @@ class PDFReaderViewController: UIViewController, ReaderViewController, DocumentK
         }
 
         applyNavigationBarButtons(windowSize: size)
+        // The window still has its old size and safe area here, so where the status bar goes is checked again once it has the new ones.
+        lastIsBarSharingRowWithStatusBar = nil
 
-        coordinator.animate { [weak self] _ in
+        coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
             annotationToolbarHandler?.viewWillTransitionToNewSize()
             intraDocumentNavigationHandler?.containerViewWillTransitionToNewSize()
-        }
+        }, completion: { [weak self] _ in
+            self?.updateNavigationBarButtonsForStatusBarIfNeeded()
+        })
     }
 
     override var prefersStatusBarHidden: Bool {

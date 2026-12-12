@@ -518,8 +518,7 @@ final class ItemsViewController: BaseItemsViewController {
             break
 
         case .itemPane:
-            guard let mainController = splitViewController as? MainViewController else { return }
-            mainController.setItemPaneHidden(!mainController.isItemPaneHidden)
+            (splitViewController as? MainViewController)?.toggleItemPane()
 
         case .select:
             viewModel.process(action: .startEditing)

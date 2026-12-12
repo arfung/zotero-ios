@@ -685,6 +685,12 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         if documentController.view.frame.width < AnnotationToolbarHandler.minToolbarWidth && toolbarState.visible && toolbarState.position == .top {
             closeAnnotationToolbar()
         }
+
+        // The space for the toolbar can change while its own size doesn't, like when iPhone Duo folds in landscape, so it checks again how
+        // many tools fit.
+        if toolbarState.visible {
+            annotationToolbarController?.view.setNeedsLayout()
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -1235,7 +1241,25 @@ extension HtmlEpubReaderViewController: AnnotationToolbarDelegate {
     }
 
     var maxAvailableToolbarSize: CGFloat {
-        return view.frame.width
+        switch toolbarState.position {
+        case .top, .pinned:
+            return view.frame.width
+
+        case .leading, .trailing:
+            // The toolbar stands at the side from below the bars, so its room is the height left, which in landscape on an iPhone, e.g. a folded
+            // iPhone Duo, is much less than the width.
+            let inset = isCompactSize(for: .vertical) ? AnnotationToolbarHandler.toolbarCompactInset : AnnotationToolbarHandler.toolbarFullInset
+            let top = inset + (annotationToolbarHandler?.topOffsets(statusBarVisible: statusBarVisible).total ?? 0)
+            var bottom = view.bounds.height - view.safeAreaInsets.bottom
+            if let intraDocumentNavigationHandler {
+                if toolbarState.position == .leading, intraDocumentNavigationHandler.showsBackButton {
+                    bottom = min(intraDocumentNavigationHandler.backButton.convert(intraDocumentNavigationHandler.backButton.bounds, to: view).minY, bottom)
+                } else if toolbarState.position == .trailing, intraDocumentNavigationHandler.showsForwardButton {
+                    bottom = min(intraDocumentNavigationHandler.forwardButton.convert(intraDocumentNavigationHandler.forwardButton.bounds, to: view).minY, bottom)
+                }
+            }
+            return bottom - top - inset
+        }
     }
 
     func isCompactSize(for rotation: AnnotationToolbarViewController.Rotation) -> Bool {

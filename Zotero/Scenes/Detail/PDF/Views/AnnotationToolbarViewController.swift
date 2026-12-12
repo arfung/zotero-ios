@@ -104,6 +104,8 @@ class AnnotationToolbarViewController: UIViewController {
     private var lastAppliedIsCompactSize: Bool?
     private var lastLaidOutVariableDimension: CGFloat = 0
     private var lastSeenMaxAvailableSize: CGFloat = 0
+    /// The size of a tool button along the toolbar, for each rotation, as last laid out.
+    private var lastButtonSize: [Rotation: CGFloat] = [:]
     private var lastGestureRecognizerTouch: UITouch?
 
     private var isCompactSize: Bool {
@@ -278,9 +280,13 @@ class AnnotationToolbarViewController: UIViewController {
         }
         guard let maxAvailableSize = delegate?.maxAvailableToolbarSize, maxAvailableSize > 0 else { return }
 
+        // The "more" button has no size while it's hidden, i.e. while all the tools fit, so the last size it had is used then.
         let referenceButton = toolsStackView.arrangedSubviews.last!
-        let buttonSize = (rotation == .horizontal) ? referenceButton.frame.width : referenceButton.frame.height
-        guard buttonSize > 0 else { return }
+        let measuredButtonSize = (rotation == .horizontal) ? referenceButton.frame.width : referenceButton.frame.height
+        if measuredButtonSize > 0 {
+            lastButtonSize[rotation] = measuredButtonSize
+        }
+        guard let buttonSize = lastButtonSize[rotation], buttonSize > 0 else { return }
 
         let remainingSize = availableToolsSize(maxAvailableSize: maxAvailableSize)
         if remainingSize < 0 {

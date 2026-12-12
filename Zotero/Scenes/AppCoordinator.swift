@@ -394,7 +394,8 @@ extension AppCoordinator: AppDelegateCoordinatorDelegate {
             // then the current detail coordinator will be replaced, so wait for the new one for the specific library and collection.
             mainController.getDetailCoordinator(for: !mainController.isCollapsed ? libraryId : nil, and: !mainController.isCollapsed ? collectionId : nil) { coordinator in
                 guard let detailNavigationController = coordinator.navigationController else { return }
-                if (detailNavigationController.topViewController as? ItemDetailViewController)?.key != key {
+                let shownItemDetail = mainController.inspectedItemDetailController ?? (detailNavigationController.topViewController as? ItemDetailViewController)
+                if shownItemDetail?.key != key {
                     coordinator.showItemDetail(for: .preview(key: key), libraryId: libraryId, scrolledToKey: childKey, animated: itemDetailAnimated)
                 }
                 if detailNavigationController.parent == nil, mainController.isCollapsed, let navigationController = mainController.masterCoordinator?.navigationController {

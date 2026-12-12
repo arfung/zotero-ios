@@ -47,6 +47,10 @@ final class MainViewController: UISplitViewController {
         }
     }
     private var detailCoordinatorGetter: (libraryId: LibraryIdentifier?, collectionId: CollectionIdentifier?, completion: (DetailCoordinator) -> Void)?
+    /// The item info beside the items, in the split view's inspector column (iOS 26). Nil before iOS 26, where the item info is pushed over the items.
+    private var inspectorNavigationController: UINavigationController?
+    /// The width from which the collections, the items and the item info fit side by side. In narrower windows the collections slide over the items.
+    private static let tiledColumnsMinimumWidth: CGFloat = 1060
     private lazy var tagFilterViewModel: ViewModel<TagFilterActionHandler>? = {
         guard let dbStorage = controllers.userControllers?.dbStorage else { return nil }
         let state = TagFilterState(selectedTags: [], showAutomatic: Defaults.shared.tagPickerShowAutomaticTags, displayAll: Defaults.shared.tagPickerDisplayAllTags)
@@ -62,7 +66,8 @@ final class MainViewController: UISplitViewController {
         if #available(iOS 26.0.0, *) {
             // Column-style, so that the collections get the floating Liquid Glass sidebar and the system's button to show and hide it.
             super.init(style: .doubleColumn)
-            // The items move aside for the collections in every orientation, as before, instead of being covered by them.
+            // Where the collections, the items and the item info fit side by side, the items move aside for the collections.
+            // In narrower windows the collections slide over the items (see `updateSplitBehavior(forWidth:)`).
             preferredSplitBehavior = .tile
             primaryBackgroundStyle = .sidebar
         } else {
@@ -70,6 +75,11 @@ final class MainViewController: UISplitViewController {
         }
         setupControllers()
         preferredDisplayMode = .oneBesideSecondary
+        if #available(iOS 26.0, *) {
+            let inspectorNavigationController = UINavigationController(rootViewController: ItemInspectorPlaceholderViewController())
+            setViewController(inspectorNavigationController, for: .inspector)
+            self.inspectorNavigationController = inspectorNavigationController
+        }
 
         func setupControllers() {
             let masterController = MasterContainerViewController()
@@ -108,9 +118,19 @@ final class MainViewController: UISplitViewController {
                 self.setNeedsUpdateOfVerticalBarConfiguration()
             }
         }
-        preferredPrimaryColumnWidthFraction = 1 / 3
-        maximumPrimaryColumnWidth = .infinity
         minimumPrimaryColumnWidth = 320
+        if #available(iOS 26.0, *) {
+            // Three columns: the items get what the collections and the item info leave.
+            preferredPrimaryColumnWidthFraction = 1 / 4
+            maximumPrimaryColumnWidth = 400
+            preferredInspectorColumnWidthFraction = 0.28
+            minimumInspectorColumnWidth = 320
+            maximumInspectorColumnWidth = 440
+            updateSplitBehavior(forWidth: view.bounds.width)
+        } else {
+            preferredPrimaryColumnWidthFraction = 1 / 3
+            maximumPrimaryColumnWidth = .infinity
+        }
 
         DDLogInfo("MainViewController: viewDidLoad")
     }
@@ -133,8 +153,63 @@ final class MainViewController: UISplitViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if #available(iOS 26.0, *), inspectorNavigationController != nil, !isCollapsed, !isShowing(.inspector) {
+            show(.inspector)
+        }
         guard let detailCoordinator else { return }
         set(userActivity: .mainActivity().set(title: detailCoordinator.displayTitle))
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        if #available(iOS 26.0, *) {
+            updateSplitBehavior(forWidth: size.width)
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if #available(iOS 26.0, *) {
+            updateSplitBehavior(forWidth: view.bounds.width)
+        }
+    }
+
+    /// Tiles the three columns where they fit, and otherwise lets the collections slide over the items and the item info, like the system's apps.
+    @available(iOS 26.0, *)
+    private func updateSplitBehavior(forWidth width: CGFloat) {
+        guard width > 0 else { return }
+        let behavior: UISplitViewController.SplitBehavior = width >= Self.tiledColumnsMinimumWidth ? .tile : .displace
+        guard preferredSplitBehavior != behavior else { return }
+        preferredSplitBehavior = behavior
+        preferredDisplayMode = behavior == .tile ? .oneBesideSecondary : .secondaryOnly
+    }
+
+    // MARK: - Item info
+
+    /// Whether the item info is shown beside the items, rather than pushed over them.
+    var showsItemDetailInInspector: Bool {
+        return inspectorNavigationController != nil && !isCollapsed
+    }
+
+    /// The item info beside the items.
+    var inspectedItemDetailController: ItemDetailViewController? {
+        return inspectorNavigationController?.viewControllers.first as? ItemDetailViewController
+    }
+
+    /// Shows the item info beside the items.
+    func showInInspector(_ controller: UIViewController) {
+        guard let inspectorNavigationController else { return }
+        inspectorNavigationController.setViewControllers([controller], animated: false)
+        if #available(iOS 26.0, *), !isCollapsed, !isShowing(.inspector) {
+            show(.inspector)
+        }
+    }
+
+    /// Shows that no item is selected beside the items.
+    func clearInspector() {
+        guard let inspectorNavigationController, #available(iOS 26.0, *) else { return }
+        guard !(inspectorNavigationController.viewControllers.first is ItemInspectorPlaceholderViewController) else { return }
+        inspectorNavigationController.setViewControllers([ItemInspectorPlaceholderViewController()], animated: false)
     }
 
     /// Where the system offers a vertical bar at the side (iPhone Duo), it's used on the narrow outer screen, where it leaves more rows for the
@@ -184,6 +259,8 @@ final class MainViewController: UISplitViewController {
             detailCoordinator.childCoordinators = []
         }
         detailCoordinator = newDetailCoordinator
+        // The item info belongs to the previous list.
+        clearInspector()
 
         showDetailViewController(navigationController, sender: nil)
     }
@@ -193,12 +270,29 @@ extension MainViewController: UISplitViewControllerDelegate {
     // The column-style split view (iOS 26) collapses and expands without `collapseSecondaryViewController(_:for:)` and
     // `separateSecondaryViewController(for:)`, which hide and show the sidebar's tag filter
 
+    func splitViewController(_ svc: UISplitViewController, topColumnForCollapsingToProposedTopColumn proposedTopColumn: UISplitViewController.Column) -> UISplitViewController.Column {
+        // Collapsed, a showing inspector would be presented as a sheet over everything. The item info is pushed instead.
+        hideInspectorIfShowing()
+        return proposedTopColumn
+    }
+
     func splitViewControllerDidCollapse(_ svc: UISplitViewController) {
+        hideInspectorIfShowing()
         (primaryController as? MasterContainerViewController)?.updateBottomSheetForSplitView()
+        detailCoordinator?.itemDetailPlacementDidChange()
     }
 
     func splitViewControllerDidExpand(_ svc: UISplitViewController) {
+        if #available(iOS 26.0, *), inspectorNavigationController != nil, !isShowing(.inspector) {
+            show(.inspector)
+        }
         (primaryController as? MasterContainerViewController)?.updateBottomSheetForSplitView()
+        detailCoordinator?.itemDetailPlacementDidChange()
+    }
+
+    private func hideInspectorIfShowing() {
+        guard #available(iOS 26.0, *), inspectorNavigationController != nil, isShowing(.inspector) else { return }
+        hide(.inspector)
     }
 }
 
@@ -342,5 +436,18 @@ extension MainViewController: MainMenuActions {
             dismiss(animated: true)
         }
         masterCoordinator?.showCollections(for: libraryId, preselectedCollection: .custom(.all), animated: true)
+    }
+}
+
+/// What the item info column shows while no item is selected.
+@available(iOS 26.0, *)
+final class ItemInspectorPlaceholderViewController: UIViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        var configuration = UIContentUnavailableConfiguration.empty()
+        configuration.text = L10n.Items.noItemSelected
+        configuration.textProperties.color = .secondaryLabel
+        contentUnavailableConfiguration = configuration
     }
 }

@@ -50,6 +50,19 @@ final class ItemDetailViewController: UIViewController {
     var key: String {
         return viewModel.state.key
     }
+    /// Whether it shows an existing item, rather than one being created or duplicated.
+    var isPreview: Bool {
+        if case .preview = viewModel.state.type {
+            return true
+        }
+        return false
+    }
+    var libraryId: LibraryIdentifier {
+        return viewModel.state.library.identifier
+    }
+    var isEditingItem: Bool {
+        return viewModel.state.isEditing
+    }
 
     weak var coordinatorDelegate: (DetailItemDetailCoordinatorDelegate & DetailNoteEditorCoordinatorDelegate)?
 
@@ -71,6 +84,10 @@ final class ItemDetailViewController: UIViewController {
 
         navigationController?.setToolbarHidden(true, animated: false)
         collectionView.isHidden = true
+        if #available(iOS 17.0, *) {
+            // Run the list to the bottom edge, so no strip shows below it beside the items.
+            view.keyboardLayoutGuide.usesBottomSafeArea = false
+        }
         collectionView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor).isActive = true
         setupFileObservers()
 
@@ -229,7 +246,7 @@ final class ItemDetailViewController: UIViewController {
     /// - parameter state: New state.
     private func update(to state: ItemDetailState) {
         if state.hideController {
-            navigationController?.popViewController(animated: true)
+            coordinatorDelegate?.hide(itemDetail: self)
             return
         }
 
@@ -484,7 +501,7 @@ extension ItemDetailViewController: ConflictViewControllerReceiver {
     }
 
     func canDeleteObject(completion: @escaping (Bool) -> Void) {
-        coordinatorDelegate?.showDeletedAlertForItem(completion: completion)
+        coordinatorDelegate?.showDeletedAlertForItem(key: key, completion: completion)
     }
 }
 

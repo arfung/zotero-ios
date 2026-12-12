@@ -39,6 +39,10 @@ protocol ItemsCollectionViewDataSource: AnyObject {
     var handler: ItemsCollectionViewHandler? { get set }
 
     func object(at index: Int) -> ItemsTableViewObject?
+    /// Stable identifier of the object at given index, used to find the object again after the list changes.
+    func identifier(at index: Int) -> AnyHashable?
+    /// Current index of the object with given identifier.
+    func index(of identifier: AnyHashable) -> Int?
     func cellData(at index: Int) -> ItemsListCellData?
     func isSelected(at index: Int) -> Bool
     func tapAction(for indexPath: IndexPath) -> ItemsCollectionViewHandler.TapAction?
@@ -191,14 +195,29 @@ final class ItemsCollectionViewHandler: NSObject {
 
     // MARK: - Actions
 
-    private func createContextMenu(at indexPath: IndexPath) -> UIMenu {
+    /// Resolves the current index path of the object with given identifier, so that actions created earlier apply to the same object even if rows
+    /// moved in the meantime (e.g. an item was expanded, or a sync changed the list).
+    private func indexPath(for identifier: AnyHashable) -> IndexPath? {
+        return dataSource.index(of: identifier).flatMap({ IndexPath(item: $0, section: 0) })
+    }
+
+    private func process(action: ItemAction.Kind, for identifier: AnyHashable, contextualActionCompletion: ItemContextualActionCompletion?) {
+        guard let indexPath = indexPath(for: identifier) else {
+            contextualActionCompletion?(false)
+            return
+        }
+        delegate.process(action: action, at: indexPath, contextualActionCompletion: contextualActionCompletion)
+    }
+
+    private func createContextMenu(for identifier: AnyHashable) -> UIMenu? {
+        guard let indexPath = indexPath(for: identifier) else { return nil }
         var children: [UIMenuElement] = []
         // Citation commands are grouped in a Cite submenu, where the first of them would be
         var citeActions: [UIMenuElement] = []
         var citeIndex: Int?
         for action in dataSource.createContextMenuActions(at: indexPath.item) {
             let element = UIAction(title: action.title, image: action.image, attributes: (action.isDestructive ? .destructive : [])) { [weak self] _ in
-                self?.delegate.process(action: action.type, at: indexPath, contextualActionCompletion: nil)
+                self?.process(action: action.type, for: identifier, contextualActionCompletion: nil)
             }
             // Export joins the Cite submenu only when there is one; notes have it on its own.
             if ItemAction.citationKinds.contains(action.type) && (action.type != .export || citeIndex != nil) {
@@ -214,7 +233,7 @@ final class ItemsCollectionViewHandler: NSObject {
         return UIMenu(title: "", children: children)
     }
 
-    private func createSwipeConfiguration(from itemActions: [ItemAction], at indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+    private func createSwipeConfiguration(from itemActions: [ItemAction], for identifier: AnyHashable) -> UISwipeActionsConfiguration? {
         guard !collectionView.isEditing && delegate.library.metadataEditable else { return nil }
         let actions = itemActions.map({ action -> UIContextualAction in
             let contextualAction = UIContextualAction(style: (action.isDestructive ? .destructive : .normal), title: action.title, handler: { [weak self] _, _, completion in
@@ -222,7 +241,7 @@ final class ItemsCollectionViewHandler: NSObject {
                     completion(false)
                     return
                 }
-                delegate.process(action: action.type, at: indexPath, contextualActionCompletion: completion)
+                process(action: action.type, for: identifier, contextualActionCompletion: completion)
             })
             contextualAction.image = action.image
             switch action.type {
@@ -385,8 +404,10 @@ final class ItemsCollectionViewHandler: NSObject {
     private func setupCollectionView() {
         var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
         configuration.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
-            guard let self else { return nil }
-            return dataSource.createTrailingCellActions(at: indexPath.item).flatMap({ self.createSwipeConfiguration(from: $0, at: indexPath) })
+            // Accessibility can ask for swipe actions while batch updates are in progress. UIKit then can't resolve the cell's index path and passes
+            // an empty one, whose `item` traps.
+            guard let self, indexPath.count == 2, let identifier = dataSource.identifier(at: indexPath.item) else { return nil }
+            return dataSource.createTrailingCellActions(at: indexPath.item).flatMap({ self.createSwipeConfiguration(from: $0, for: identifier) })
         }
         collectionView.collectionViewLayout = UICollectionViewCompositionalLayout.list(using: configuration)
         collectionView.delegate = self
@@ -497,9 +518,9 @@ extension ItemsCollectionViewHandler: UICollectionViewDelegate {
     }
 
     func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
-        guard !collectionView.isEditing, let indexPath = indexPaths.first else { return nil }
+        guard !collectionView.isEditing, let indexPath = indexPaths.first, indexPath.count == 2, let identifier = dataSource.identifier(at: indexPath.item) else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ -> UIMenu? in
-            return self?.createContextMenu(at: indexPath)
+            return self?.createContextMenu(for: identifier)
         }
     }
 }

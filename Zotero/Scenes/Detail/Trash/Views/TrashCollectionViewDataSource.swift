@@ -57,6 +57,15 @@ extension TrashCollectionViewDataSource {
         return trashObject(at: index)
     }
 
+    func identifier(at index: Int) -> AnyHashable? {
+        return key(at: index)
+    }
+
+    func index(of identifier: AnyHashable) -> Int? {
+        guard let key = identifier as? TrashKey else { return nil }
+        return snapshot?.sortedKeys.firstIndex(of: key)
+    }
+
     func isSelected(at index: Int) -> Bool {
         guard let key = key(at: index) else { return false }
         return viewModel.state.selectedItems.contains(key)

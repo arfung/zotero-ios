@@ -85,6 +85,12 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         case .endReadAloudAnnotationSession(let annotation, let key):
             endReadAloudAnnotationSession(annotation: annotation, key: key, in: viewModel)
 
+        case .focusSelectedAnnotationInDocument:
+            guard let key = viewModel.state.selectedAnnotationKey else { return }
+            update(viewModel: viewModel) { state in
+                state.focusDocumentKey = key
+            }
+
         case .saveAnnotations(let params):
             saveAnnotations(params: params, in: viewModel)
 
@@ -1208,6 +1214,11 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             }
 
             let (sortedKeys, annotations, json) = processAnnotations(items: annotationItems)
+            // A preselected annotation which doesn't exist or can't be shown (e.g. an image annotation selected in the PDF reader which opened standalone
+            // reading mode) can't be navigated to, so the document opens where it would without it.
+            let selectedAnnotationKey = viewModel.state.selectedAnnotationKey.flatMap { key in
+                annotations[key].flatMap({ viewModel.state.kind.supports(annotationType: $0.type) ? key : nil })
+            }
             let documentData: HtmlEpubReaderState.DocumentData
             switch viewModel.state.kind {
             case .document:
@@ -1223,7 +1234,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                     initialPreviewRects: viewModel.state.initialPreviewRects,
                     // 0 is "fit to width" for a PDF, whose scale is otherwise a percentage
                     scale: item.readerScale ?? (type == "pdf" ? 0 : 1),
-                    selectedAnnotationKey: viewModel.state.selectedAnnotationKey
+                    selectedAnnotationKey: selectedAnnotationKey
                 )
 
             case .standaloneReadingMode(let sourceType):
@@ -1238,7 +1249,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                     initialPageIndex: viewModel.state.initialPageIndex,
                     initialPreviewRects: nil,
                     scale: 1,
-                    selectedAnnotationKey: viewModel.state.selectedAnnotationKey
+                    selectedAnnotationKey: selectedAnnotationKey
                 )
             }
 
@@ -1259,6 +1270,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.itemToken = itemToken
                 state.annotationsToken = annotationsToken
                 state.libraryToken = libraryToken
+                state.selectedAnnotationKey = selectedAnnotationKey
+                state.focusSidebarKey = selectedAnnotationKey
                 state.changes = [.annotations, .lastReadAloudPosition]
             }
         } catch let error {

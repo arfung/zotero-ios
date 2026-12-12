@@ -405,6 +405,39 @@ extension RItemsCollectionViewDataSource: ItemsCollectionViewDataSource {
         return item(at: index)
     }
 
+    /// A child row is identified with its parent, because an item can be both in the results and shown under its expanded parent.
+    private struct RowIdentifier: Hashable {
+        let key: String
+        let parentKey: String?
+    }
+
+    func identifier(at index: Int) -> AnyHashable? {
+        guard let snapshot, let row = rows.row(at: index) else { return nil }
+        switch row {
+        case .item(let index):
+            guard index < snapshot.count else { return nil }
+            return RowIdentifier(key: snapshot[index].key, parentKey: nil)
+
+        case .child(let expansion, let child):
+            let expansion = rows.expansions[expansion]
+            let item = expansion.children[child]
+            guard !item.isInvalidated else { return nil }
+            return RowIdentifier(key: item.key, parentKey: expansion.key)
+        }
+    }
+
+    func index(of identifier: AnyHashable) -> Int? {
+        guard let identifier = identifier as? RowIdentifier, let snapshot else { return nil }
+        if let parentKey = identifier.parentKey {
+            guard let position = rows.expansions.firstIndex(where: { $0.key == parentKey }),
+                  let child = rows.expansions[position].children.firstIndex(where: { !$0.isInvalidated && $0.key == identifier.key })
+            else { return nil }
+            return rows.childRows(ofExpansionAt: position).lowerBound + child
+        }
+        guard let index = snapshot.index(matching: NSPredicate(format: "key = %@", identifier.key)) else { return nil }
+        return rows.row(ofItemAt: index)
+    }
+
     private func item(at index: Int) -> RItem? {
         guard let snapshot, let row = rows.row(at: index) else { return nil }
         switch row {

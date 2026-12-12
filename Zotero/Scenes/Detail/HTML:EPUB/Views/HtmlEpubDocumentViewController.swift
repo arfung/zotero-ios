@@ -714,15 +714,20 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
             }
             javascript += ", viewState: {\(viewState)}"
             if let key = data.selectedAnnotationKey {
-                javascript += ", location: {annotationID: '\(key)'}"
-            } else if let pageIndex = data.initialPageIndex, let rects = data.initialPreviewRects, !rects.isEmpty {
+                javascript += ", selectedAnnotationIDs: ['\(key)']"
+            }
+            if let pageIndex = data.initialPageIndex, let rects = data.initialPreviewRects, !rects.isEmpty {
                 // The reader scrolls to the position and highlights it briefly.
                 let rectsJson = rects.map({ "[\($0.minX),\($0.minY),\($0.maxX),\($0.maxY)]" }).joined(separator: ",")
                 javascript += ", location: {position: {pageIndex: \(pageIndex), rects: [\(rectsJson)]}}"
             } else if let pageIndex = data.initialPageIndex {
                 // Standalone reading mode opens at the page the reader of the source document was showing, so the text
-                // starts roughly where the user was.
+                // starts roughly where the user was. A selected annotation is scrolled to only once the view is initialized
+                // (`HtmlEpubReaderViewController.documentContentInitialized`), because it doesn't have to be in the
+                // structured text (a note, text left out of it) and the view would then stay at the start of the document.
                 javascript += ", location: {pageIndex: \(pageIndex)}"
+            } else if let key = data.selectedAnnotationKey {
+                javascript += ", location: {annotationID: '\(key)'}"
             }
             javascript += "});"
 

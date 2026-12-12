@@ -575,7 +575,8 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
 
     /// Clears the read-aloud spotlight in the reader.
     override func clearReadAloudSpotlight() {
-        webViewHandler.call(javascript: "setReadAloudSpotlight({});")
+        // Read aloud reports it's stopped as the reader is set up, before the page has loaded, when there is nothing to clear yet
+        webViewHandler.call(javascript: "window.setReadAloudSpotlight?.({});")
             .subscribe(onFailure: { error in
                 DDLogError("HtmlEpubDocumentViewController: clearing read aloud spotlight failed - \(error)")
             })

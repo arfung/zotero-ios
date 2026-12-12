@@ -50,7 +50,9 @@ struct SubmitUpdateSyncAction: SyncAction {
                 let newVersion = response.allHeaderFields.lastModifiedVersion
                 var settings: [MarkSettingsAsSyncedDbRequest.Setting] = []
                 for params in self.parameters {
+                    // Tag colors have a key without a library, they're marked as synced below
                     guard let uid = params.keys.first,
+                          uid != TagColorsSyncState.settingKey,
                           let (key, libraryId) = try? SettingKeyParser.parse(key: uid) else { continue }
                     settings.append(MarkSettingsAsSyncedDbRequest.Setting(uid: uid, key: key, libraryId: libraryId))
                 }

@@ -74,3 +74,50 @@ The project is set up to be signed by Zotero's team, so to install it on a devic
 1. Connect your device, tap **Trust** on it, choose it as the run destination in Xcode, and press Run. If Xcode asks for Developer Mode, turn it on in the device's **Settings → Privacy & Security → Developer Mode**.
 
 The app installs next to the official Zotero app, with its own database, so sign in and let it sync. To save a page with a snapshot, open it in Safari, tap Share and choose your build of Zotero. Snapshots can be turned off in the app's **Settings → Saving → Save Webpage Snapshots**.
+
+I've made a bunch of back-end modernization updates to the app. I'm putting these at the bottom of the readme because most users will be interested in the features rather than the plumbing.
+
+## Framework updates:
+
+Beyond the Liquid Glass changes, the fork moves the app onto newer Apple frameworks and APIs. Everything new is behind availability checks, so iOS 16–25 keep working.
+
+**Documents and reading**
+
+- **PDFKit reader.** By default, PDFs open in a reader drawn by Apple's PDFKit, using the same toolbar, sidebar and view model as the snapshot/EPUB reader.
+- **No Nutrient (PSPDFKit) dependency in the PDF path.** With PDFKit or PDF.js, annotated-PDF export and reading-mode figures go through the document worker, cover previews use PDFKit, and CarPlay page counts use Core Graphics.
+- **PencilKit.** Apple Pencil ink is drawn on a `PKCanvasView` over the document, which cuts latency. Each stroke is then saved as a Zotero ink annotation (iOS 17+).
+- **Trackpad and keyboard zoom.** Pinch gestures from an indirect pointer are recognized and passed to the reader, and ⌘+ / ⌘− / ⌘0 zoom.
+- **`UIFindInteraction`.** Find on Page in the snapshot browser uses the system find bar.
+
+**System integration**
+
+- **App Intents and App Shortcuts.** Get Citation, Get Bibliography, Export Items and Open Item, with item, collection, style and export-format entities.
+- **Core Spotlight.** Items in all libraries are indexed after each sync, and a result opens the item. This can be turned off in Settings ▸ General.
+- **iPad menu bar (`UIMenuBuilder`).** File, Edit, View, Go, Item, Tools and Help menus with key commands. Commands go through the responder chain, and the screens handle the iPadOS 27 system commands (Close, Show Sidebar, Undo/Redo).
+- **Document types (`UTType`).** `.csl` citation styles are a declared document type, so Files, Mail and Safari offer Zotero, and styles can be imported with `UIDocumentPickerViewController`.
+- **Printing.** Bibliographies and reports print through `UIPrintInteractionController`.
+- **Share sheet.** The Quick Copy bibliography is built only when an activity asks for it (`UIActivityItemProvider`). Copy puts HTML, RTF and plain text on the pasteboard.
+- **Background tasks.** Each database write holds a background task, so iOS no longer kills the app while it is suspended holding the database file lock (0xdead10cc).
+
+**Windows, multitasking and iPhone Duo**
+
+- **Layouts follow the window, not the device.** Size classes decide popover vs. sheet, sidebars and toolbar placement instead of checking iPad vs. iPhone. Display scale is read from traits instead of `UIScreen.main`. This makes Stage Manager and resizable windows work.
+- **`registerForTraitChanges` (iOS 17+).** Replaces `traitCollectionDidChange`, which stays as the iOS 16 fallback.
+- **Scene geometry.** Uses `windowScene(_:didUpdateEffectiveGeometry:)` on iOS 26 and each view's own window scene, instead of walking the app's global windows.
+- **Vertical bar (`UIVerticalBarBehavior`).** The library's controls use the system's side bar on the iPhone Duo outer screen and stay at the top when it is unfolded.
+- **Column-style `UISplitViewController`**, with the system sidebar button.
+- **Sheet detents (`UISheetPresentationController`).** Short sheets (tool options, font size, filters) open at half height.
+
+**Modernized UI code**
+
+- **SwiftUI.** `NavigationStack`, `foregroundStyle`, and `toolbar` with cancellation and confirmation placements.
+- **Standard bar items.** Spinners become the system progress item, and toggles become selectable items with menu fallbacks. Reading-mode progress shows as a badge.
+- **SF Symbols, semantic system colors and Dynamic Type text styles** replace custom images, hand-made light/dark colors and fixed font sizes. The app icon is a single `AppIcon.icon`.
+- **UICollectionView.** Main items list moved from table to `UICollectionView` [in progress]
+
+**Web views and the share extension**
+
+- **Webpage snapshots with SingleFile in `WKWebView`.** The share extension captures the page as Safari shows it and fetches its resources natively.
+- **Snapshot browser.** An in-app browser keeps sign-ins between visits, so you can log into paywalled pages and save them. Item links now open in this browser instead of `SFSafariViewController`.
+- **Headless web views.** Citeproc and Zotero's export translators (BibTeX, RIS and others) run on data from the local database, with no window needed. App Intents use this too.
+- **Threading.** Shared items are processed on the main thread, which WebKit requires, and each loading stage has a time limit so the share sheet no longer hangs.

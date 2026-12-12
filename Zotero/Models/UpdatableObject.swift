@@ -266,6 +266,10 @@ extension RItem: Updatable {
     func deleteChanges(uuids: [String], database: Realm) {
         database.delete(self.changes.filter("identifier in %@", uuids))
         self.changeType = .syncResponse
+        // Fields changed after the submitted parameters were read (e.g. a rename while an upload was in flight) have their own change, which remains. The
+        // `changed` flags aren't tied to a change, so they are kept until no field change remains; otherwise those fields wouldn't be submitted and the
+        // response to the next submission would overwrite them with the older remote values.
+        guard !self.changedFields.contains(.fields) else { return }
         self.fields.filter("changed = true").forEach { field in
             field.changed = false
         }

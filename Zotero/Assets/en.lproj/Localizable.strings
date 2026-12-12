@@ -818,6 +818,8 @@
 "menu.view.zoom_out" = "Zoom Out";
 "menu.view.show_sidebar" = "Show Sidebar";
 "menu.view.hide_sidebar" = "Hide Sidebar";
+"menu.view.show_item_pane" = "Show Item Pane";
+"menu.view.hide_item_pane" = "Hide Item Pane";
 "menu.view.show_annotation_toolbar" = "Show Annotation Toolbar";
 "menu.view.hide_annotation_toolbar" = "Hide Annotation Toolbar";
 "menu.view.reading_mode" = "Reading Mode";

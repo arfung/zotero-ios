@@ -130,11 +130,17 @@ enum MainMenu {
     }
 
     /// Selectors of the system menu: Close closes the document in the reader rather than the window, Show Sidebar shows the collections
-    /// or the sidebar of the reader, Undo and Redo undo changes of annotations.
+    /// or the sidebar of the reader, Show Inspector shows the item pane, Undo and Redo undo changes of annotations.
     static let performClose = NSSelectorFromString("performClose:")
     static let undo = NSSelectorFromString("undo:")
     static let redo = NSSelectorFromString("redo:")
-    private static let systemActions: Set<Selector> = [performClose, undo, redo, #selector(UIResponder.toggleSidebar(_:))]
+    private static var systemActions: Set<Selector> {
+        var actions: Set<Selector> = [performClose, undo, redo, #selector(UIResponder.toggleSidebar(_:))]
+        if #available(iOS 26.0, *) {
+            actions.insert(#selector(UIResponder.toggleInspector(_:)))
+        }
+        return actions
+    }
 
     /// Every selector sent by a command of this menu, see `MainMenuRouter`.
     private(set) static var actions: Set<Selector> = []
@@ -329,6 +335,11 @@ enum MainMenu {
         ])
         for menu in [readerPanels, layout, zoom, library].reversed() {
             builder.insertChild(menu, atStartOfMenu: .view)
+        }
+        if #available(iOS 26.0, *), builder.command(for: #selector(UIResponder.toggleInspector(_:)), propertyList: nil) == nil {
+            // The system menu has no inspector command here, so the item pane gets its own, after Show Sidebar.
+            let itemPane = keyCommand(L10n.Menu.View.showItemPane, #selector(UIResponder.toggleInspector(_:)), input: "i", modifiers: [.command, .alternate])
+            builder.insertChild(inline([itemPane]), atEndOfMenu: .view)
         }
 
         // Go

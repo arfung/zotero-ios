@@ -194,6 +194,7 @@ final class ItemsViewController: BaseItemsViewController {
         if state.changes.contains(.editing) {
             handler?.set(editing: state.isEditing, animated: true)
             setupRightBarButtonItems(expectedItems: rightBarButtonItemTypes(for: state))
+            updateItemPaneButton()
             toolbarController?.createToolbarItems(data: toolbarData(from: state))
         }
 
@@ -207,6 +208,7 @@ final class ItemsViewController: BaseItemsViewController {
 
         if state.changes.contains(.selection) || state.changes.contains(.library) {
             setupRightBarButtonItems(expectedItems: rightBarButtonItemTypes(for: state))
+            updateItemPaneButton()
             toolbarController?.reloadToolbarItems(for: toolbarData(from: state))
         }
 
@@ -261,10 +263,24 @@ final class ItemsViewController: BaseItemsViewController {
     func updateItemDetailPlacement() {
         guard let handler else { return }
         let mainController = splitViewController as? MainViewController
-        handler.showsItemDetailBeside = mainController?.showsItemDetailInInspector ?? false
-        if handler.showsItemDetailBeside {
+        handler.showsItemDetailBeside = mainController?.hasItemPane ?? false
+        handler.isItemPaneHidden = mainController?.isItemPaneHidden ?? false
+        if mainController?.showsItemDetailInInspector == true {
             handler.inspectedKey = mainController?.inspectedItemDetailController?.key
         }
+        setupRightBarButtonItems(expectedItems: rightBarButtonItemTypes(for: viewModel.state))
+        updateItemPaneButton()
+    }
+
+    /// The item selected in the list for the item pane.
+    var itemPaneKey: String? {
+        return handler?.inspectedKey
+    }
+
+    private func updateItemPaneButton() {
+        guard let item = navigationItem.rightBarButtonItems?.first(where: { $0.tag == RightBarButtonItem.itemPane.rawValue }) else { return }
+        let isHidden = (splitViewController as? MainViewController)?.isItemPaneHidden ?? false
+        item.accessibilityLabel = isHidden ? L10n.Menu.View.showItemPane : L10n.Menu.View.hideItemPane
     }
 
     /// The item info beside the list shows the item, or nothing.
@@ -501,6 +517,10 @@ final class ItemsViewController: BaseItemsViewController {
         case .emptyTrash:
             break
 
+        case .itemPane:
+            guard let mainController = splitViewController as? MainViewController else { return }
+            mainController.setItemPaneHidden(!mainController.isItemPaneHidden)
+
         case .select:
             viewModel.process(action: .startEditing)
         }
@@ -585,6 +605,10 @@ final class ItemsViewController: BaseItemsViewController {
         var selectItems = rightBarButtonSelectItemTypes(for: state)
         if state.library.metadataEditable, state.collection.identifier != .custom(.publications) {
             selectItems.insert(.add, at: 0)
+        }
+        if (splitViewController as? MainViewController)?.hasItemPane == true {
+            // At the trailing end, next to the pane it shows and hides.
+            selectItems.append(.itemPane)
         }
         return selectItems
 

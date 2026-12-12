@@ -156,16 +156,20 @@ final class MainViewController: UISplitViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if #available(iOS 26.0, *), showsItemDetailInInspector, !isShowing(.inspector) {
-            isChangingItemPane = true
-            show(.inspector)
-            isChangingItemPane = false
+            changingItemPane { show(.inspector) }
         }
         guard let detailCoordinator else { return }
         set(userActivity: .mainActivity().set(title: detailCoordinator.displayTitle))
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
-        super.viewWillTransition(to: size, with: coordinator)
+        // Expanding re-adds the inspector as a column, which raises an exception while it's still presented as a sheet.
+        dismissInspectorSheet()
+        // The columns the split view shows or hides as it collapses or expands aren't the person's choice, e.g. the inspector it hides
+        // before it's collapsed.
+        changingItemPane {
+            super.viewWillTransition(to: size, with: coordinator)
+        }
         if #available(iOS 26.0, *) {
             updateSplitBehavior(forWidth: size.width)
         }
@@ -215,13 +219,13 @@ final class MainViewController: UISplitViewController {
         }
         // Showing or hiding the inspector can show or hide the sidebar too. The sidebar stays as it was.
         let sidebarWasShown = isShowing(.primary)
-        isChangingItemPane = true
-        if hidden {
-            hide(.inspector)
-        } else if !isShowing(.inspector) {
-            show(.inspector)
+        changingItemPane {
+            if hidden {
+                hide(.inspector)
+            } else if !isShowing(.inspector) {
+                show(.inspector)
+            }
         }
-        isChangingItemPane = false
         if isShowing(.primary) != sidebarWasShown {
             if sidebarWasShown {
                 show(.primary)
@@ -242,9 +246,7 @@ final class MainViewController: UISplitViewController {
         guard let inspectorNavigationController else { return }
         inspectorNavigationController.setViewControllers([controller], animated: false)
         if #available(iOS 26.0, *), showsItemDetailInInspector, !isShowing(.inspector) {
-            isChangingItemPane = true
-            show(.inspector)
-            isChangingItemPane = false
+            changingItemPane { show(.inspector) }
         }
     }
 
@@ -320,7 +322,19 @@ extension MainViewController: UISplitViewControllerDelegate {
     }
 
     func splitViewController(_ svc: UISplitViewController, willShow column: UISplitViewController.Column) {
-        guard #available(iOS 26.0, *), column == .inspector, !isChangingItemPane, !isCollapsed, Defaults.shared.itemPaneHidden else { return }
+        guard #available(iOS 26.0, *), column == .inspector, !isChangingItemPane else { return }
+        if isCollapsedOrCollapsing {
+            // The system can show the inspector while collapsed, e.g. after the split view collapsed under a full screen reader and the
+            // reader closes. It would be a sheet over the items, and expanding while it's presented raises an exception. Once the
+            // system's transition is done, it's hidden again.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isCollapsed else { return }
+                self.hideInspectorIfShowing()
+                self.dismissInspectorSheet()
+            }
+            return
+        }
+        guard Defaults.shared.itemPaneHidden else { return }
         // Shown by the system, e.g. from its own command: the pane isn't hidden anymore.
         Defaults.shared.itemPaneHidden = false
         detailCoordinator?.itemPaneWillShow()
@@ -330,7 +344,7 @@ extension MainViewController: UISplitViewControllerDelegate {
     }
 
     func splitViewController(_ svc: UISplitViewController, willHide column: UISplitViewController.Column) {
-        guard #available(iOS 26.0, *), column == .inspector, !isChangingItemPane, !isCollapsed, !Defaults.shared.itemPaneHidden else { return }
+        guard #available(iOS 26.0, *), column == .inspector, !isChangingItemPane, !isCollapsedOrCollapsing, !Defaults.shared.itemPaneHidden else { return }
         // Hidden by the system or the person, not because the split view collapses.
         Defaults.shared.itemPaneHidden = true
         DispatchQueue.main.async { [weak self] in
@@ -345,10 +359,13 @@ extension MainViewController: UISplitViewControllerDelegate {
     }
 
     func splitViewControllerDidExpand(_ svc: UISplitViewController) {
-        if #available(iOS 26.0, *), showsItemDetailInInspector, !isShowing(.inspector) {
-            isChangingItemPane = true
-            show(.inspector)
-            isChangingItemPane = false
+        if #available(iOS 26.0, *), hasItemPane {
+            // The split view restores the inspector as it was before it collapsed, which isn't always as the person left the pane.
+            if !Defaults.shared.itemPaneHidden, !isShowing(.inspector) {
+                changingItemPane { show(.inspector) }
+            } else if Defaults.shared.itemPaneHidden, isShowing(.inspector) {
+                changingItemPane { hide(.inspector) }
+            }
         }
         (primaryController as? MasterContainerViewController)?.updateBottomSheetForSplitView()
         detailCoordinator?.itemDetailPlacementDidChange()
@@ -356,9 +373,30 @@ extension MainViewController: UISplitViewControllerDelegate {
 
     private func hideInspectorIfShowing() {
         guard #available(iOS 26.0, *), inspectorNavigationController != nil, isShowing(.inspector) else { return }
+        changingItemPane { hide(.inspector) }
+    }
+
+    /// Whether the split view is collapsed, or collapsing: it hides the inspector before it's collapsed, e.g. as it lays out again under a
+    /// full screen reader.
+    private var isCollapsedOrCollapsing: Bool {
+        return isCollapsed || traitCollection.horizontalSizeClass == .compact
+    }
+
+    /// Columns shown or hidden in `change` aren't the person's choice of showing or hiding the item pane.
+    private func changingItemPane(_ change: () -> Void) {
+        let wasChangingItemPane = isChangingItemPane
         isChangingItemPane = true
-        hide(.inspector)
-        isChangingItemPane = false
+        change()
+        isChangingItemPane = wasChangingItemPane
+    }
+
+    /// Removes the inspector where the collapsed split view presents it as a sheet.
+    private func dismissInspectorSheet() {
+        guard let inspectorNavigationController, isCollapsed, inspectorNavigationController.presentingViewController != nil,
+              !inspectorNavigationController.isBeingDismissed else { return }
+        hideInspectorIfShowing()
+        guard inspectorNavigationController.presentingViewController != nil, !inspectorNavigationController.isBeingDismissed else { return }
+        inspectorNavigationController.presentingViewController?.dismiss(animated: false)
     }
 }
 

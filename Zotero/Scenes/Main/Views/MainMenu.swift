@@ -156,7 +156,7 @@ enum MainMenu {
     static let readerSettingValue = "value"
 
     enum ReaderSetting: String {
-        case appearance, pageFitting, pageMode, pageSpreads, scrollDirection
+        case appearance, pageFitting, pageMode, pageSpreads, scrollDirection, pageTransition
     }
 
     static func readerSetting(from sender: Any?) -> (ReaderSetting, UInt)? {
@@ -308,6 +308,10 @@ enum MainMenu {
                 (L10n.Pdf.Settings.PageFitting.fit, HtmlEpubSettings.PdfPageFitting.page.rawValue),
                 (L10n.Pdf.Settings.PageFitting.fill, HtmlEpubSettings.PdfPageFitting.width.rawValue),
                 (L10n.Pdf.Settings.PageFitting.automatic, HtmlEpubSettings.PdfPageFitting.automatic.rawValue)
+            ])),
+            UIMenu(title: L10n.Pdf.Settings.PageTransition.title, children: settingCommands(.pageTransition, [
+                (L10n.Pdf.Settings.PageTransition.jump, HtmlEpubSettings.EpubPageTransition.jump.rawValue),
+                (L10n.Pdf.Settings.PageTransition.continuous, HtmlEpubSettings.EpubPageTransition.continuous.rawValue)
             ])),
             UIMenu(title: L10n.Pdf.Settings.ScrollDirection.title, children: settingCommands(.scrollDirection, [
                 (L10n.Pdf.Settings.ScrollDirection.vertical, HtmlEpubSettings.PdfScrollDirection.vertical.rawValue),

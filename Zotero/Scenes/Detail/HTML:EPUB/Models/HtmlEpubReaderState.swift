@@ -272,6 +272,11 @@ struct HtmlEpubReaderState: ViewModelState {
         return !kind.isStandaloneReadingMode && originalFile.ext.lowercased() == "pdf"
     }
 
+    /// The document is an EPUB displayed as such, not the structured text of one.
+    var isEpubDocument: Bool {
+        return !kind.isStandaloneReadingMode && originalFile.ext.lowercased() == "epub"
+    }
+
     var readerFile: File {
         readerDirectory.copy(withName: "view", ext: "html")
     }

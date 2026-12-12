@@ -640,6 +640,11 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
             webViewHandler.call(javascript: "setPenExclusive({ penExclusive: \(!state.settings.drawWithFinger) });").subscribe().disposed(by: disposeBag)
         }
 
+        if state.changes.contains(.settings) && state.isEpubDocument && didCreateView {
+            // The reader ignores a mode it's already in and keeps the place in the text when it changes.
+            webViewHandler.call(javascript: "window._view.setFlowMode('\(state.settings.epubPageTransition.readerValue)');").subscribe().disposed(by: disposeBag)
+        }
+
         func search(term: String) {
             webViewHandler.call(javascript: "search({ term: \(WebViewEncoder.encodeForJavascript(term.data(using: .utf8))) });")
                 .observe(on: MainScheduler.instance)
@@ -694,6 +699,8 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
                 lastPdfLayout = pdfLayoutId(of: state.settings)
                 let fitting = "'\(state.settings.pdfPageFitting.readerValue)'"
                 viewState = "scale: \(data.scale > 0 ? "\(data.scale)" : fitting), scrollMode: \(state.settings.pdfScrollMode), spreadMode: \(state.settings.pdfSpreadMode)"
+            } else if data.type == "epub" {
+                viewState = "scale: \(data.scale), flowMode: '\(state.settings.epubPageTransition.readerValue)'"
             } else {
                 viewState = "scale: \(data.scale)"
             }

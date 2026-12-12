@@ -41,6 +41,8 @@ class ItemDetailAbstractEditContentView: UIView {
     }
 
     func setup(with abstract: String) {
+        // Setting the same text while it's being edited would move the cursor to the end and drop any marked text of an input method.
+        if contentTextView.isFirstResponder && contentTextView.text == abstract { return }
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.alignment = .justified
         paragraphStyle.minimumLineHeight = ItemDetailLayout.lineHeight

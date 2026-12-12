@@ -55,7 +55,8 @@ final class FormattedTextView: TextKit1TextView {
             NotificationCenter.default
                 .rx
                 .notification(Self.textDidChangeNotification, object: self)
-                .observe(on: MainScheduler.instance)
+                // Posted on the main thread. Report the change right away: when it's deferred while typing fast, observers which set the text back (e.g. a
+                // reconfigured cell) can apply a value which misses the latest keystrokes.
                 .subscribe(onNext: { [weak self] _ in
                     guard let self else { return }
                     attributedTextObservable.onNext(attributedText)

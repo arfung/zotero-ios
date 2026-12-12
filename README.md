@@ -6,18 +6,19 @@ This fork is my sandbox for adding improvements to Zotero for iOS quickly, with 
 
 ## Improvements so far:
 
+1. [In progress] **Three panel view.** Like Zotero desktop (and native apps like Mail), Zotero now has three panel view on wider screens: (1) collections, (2) items in collection, (3) info for selected item.
 1. **Web snapshots from the share sheet.** Saving a web page from the share sheet also saves a snapshot of the page as an attachment, as the desktop version of Zotero does. I believe that web snapshot here is superior to the desktop implementation, as it brings over more WebGL graphics.
-2. **Save web snapshot from the Zotero web viewer.** When viewing a web page through URL in Zotero record, the viewer has a “save snapshot” option that will save a web snapshot and attach it to the Zotero record.
-3. **Better zoom in the snapshot viewer.** Snapshots zoom in a more consistent and functional way, with pinch, trackpad pinch and keyboard shortcuts. The change is in a [fork of zotero/reader](https://github.com/arfung/reader/tree/snapshot-pinch-zoom), the reader that desktop Zotero also uses.
-4. **PDFKit instead of Nutrient.** PDFs open in PDFKit, Apple's PDF framework, instead of the Nutrient (PSPDFKit) commercial SDK. A switch in `FeatureGates.xcconfig` chooses the PDF engine: PDFKit (the default), PDF.js (used by desktop Zotero) or Nutrient (used by the official Zotero for iOS). Apple Pencil ink is drawn with PencilKit.
-5. **Menus.** Added a full set of menus and menu items according to iPadOS standards.
-6. **Metadata for added files.** When you add a PDF or EPUB with Add File, Zotero looks up its metadata and creates a parent item, as the desktop version does.
-7. **Advanced Search.** Added the advanced search dialog and functionality, matching the desktop version (Edit → Find → Advanced Search…, or the filter menu in the items list).
-8. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons, and the items list uses Liquid Glass bars. Note that these edits changed a lot of the interface code.
-9. **Citation and Bibliography.** Extensive citation and bibliography formats, copying, report generation, and export.
-10. **Tags.** Feature parity on tags: colors, split, merge, delete (contextual menu click on tags to expose).
-11. **Spotlight search.** Spotlight search results now include Zotero items.
-12. **Shortcuts support.** Zotero now provides shortcut commands.
+1. **Save web snapshot from the Zotero web viewer.** When viewing a web page through URL in Zotero record, the viewer has a “save snapshot” option that will save a web snapshot and attach it to the Zotero record.
+1. **Better zoom in the snapshot viewer.** Snapshots zoom in a more consistent and functional way, with pinch, trackpad pinch and keyboard shortcuts. The change is in a [fork of zotero/reader](https://github.com/arfung/reader/tree/snapshot-pinch-zoom), the reader that desktop Zotero also uses.
+1. **PDFKit instead of Nutrient.** PDFs open in PDFKit, Apple's PDF framework, instead of the Nutrient (PSPDFKit) commercial SDK. A switch in `FeatureGates.xcconfig` chooses the PDF engine: PDFKit (the default), PDF.js (used by desktop Zotero) or Nutrient (used by the official Zotero for iOS). Apple Pencil ink is drawn with PencilKit.
+1. **Menus.** Added a full set of menus and menu items according to iPadOS standards.
+1. **Metadata for added files.** When you add a PDF or EPUB with Add File, Zotero looks up its metadata and creates a parent item, as the desktop version does.
+1. **Advanced Search.** Added the advanced search dialog and functionality, matching the desktop version (Edit → Find → Advanced Search…, or the filter menu in the items list).
+1. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons, and the items list uses Liquid Glass bars. Note that these edits changed a lot of the interface code.
+1. **Citation and Bibliography.** Extensive citation and bibliography formats, copying, report generation, and export.
+1. **Tags.** Feature parity on tags: colors, split, merge, delete (contextual menu click on tags to expose).
+1. **Spotlight search.** Spotlight search results now include Zotero items.
+1. **Shortcuts support.** Zotero now provides shortcut commands.
 
 ## Smaller changes:
 

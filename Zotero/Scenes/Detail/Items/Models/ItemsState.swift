@@ -117,7 +117,8 @@ struct ItemsState: ViewModelState {
     var error: ItemsError?
     var itemKeyToDuplicate: String?
     // Used to indicate which row should update directly a cell element (e.g. attachment view). The update is done directly to cell instead of tableView reload.
-    var updateItem: ItemUpdate?
+    /// Rows to update without reloading them, e.g. for download progress. An attachment can be shown in its own row and as its parent's accessory.
+    var updateItems: [ItemUpdate]
     var attachmentToOpen: String?
     var downloadBatchData: DownloadBatchData?
     var remoteDownloadBatchData: DownloadBatchData?
@@ -152,6 +153,7 @@ struct ItemsState: ViewModelState {
         self.identifierLookupBatchData = identifierLookupBatchData
         self.searchTerm = searchTerm
         self.itemTitles = [:]
+        self.updateItems = []
 
         switch libraryId {
         case .custom:
@@ -166,6 +168,6 @@ struct ItemsState: ViewModelState {
         error = nil
         changes = []
         itemKeyToDuplicate = nil
-        updateItem = nil
+        updateItems = []
     }
 }

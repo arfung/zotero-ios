@@ -18,7 +18,7 @@ import WebKit
 final class ItemsViewController: BaseItemsViewController {
     private let viewModel: ViewModel<ItemsActionHandler>
 
-    private var dataSource: RItemsTableViewDataSource!
+    private var dataSource: RItemsCollectionViewDataSource!
     private var resultsToken: NotificationToken?
     private var libraryToken: NotificationToken?
     override var library: Library {
@@ -44,14 +44,14 @@ final class ItemsViewController: BaseItemsViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        dataSource = RItemsTableViewDataSource(
+        dataSource = RItemsCollectionViewDataSource(
             viewModel: viewModel,
             fileDownloader: controllers.userControllers?.fileDownloader,
             recognizerController: controllers.userControllers?.recognizerController,
             schemaController: controllers.schemaController
         )
-        handler = ItemsTableViewHandler(
-            tableView: tableView,
+        handler = ItemsCollectionViewHandler(
+            collectionView: collectionView,
             delegate: self,
             dataSource: dataSource,
             dragDropController: controllers.userControllers?.dragDropController
@@ -178,14 +178,16 @@ final class ItemsViewController: BaseItemsViewController {
             self.startObserving(results: results)
         } else if state.changes.contains(.attachmentsRemoved) {
             handler?.attachmentAccessoriesChanged()
-        } else if let itemUpdate = state.updateItem {
-            switch itemUpdate.kind {
-            case .accessory:
-                let accessory = state.itemAccessories[itemUpdate.key].flatMap({ ItemCellModel.createAccessory(from: $0, fileDownloader: controllers.userControllers?.fileDownloader) })
-                handler?.updateCell(key: itemUpdate.key, withAccessory: accessory)
+        } else {
+            for itemUpdate in state.updateItems {
+                switch itemUpdate.kind {
+                case .accessory:
+                    let accessory = state.itemAccessories[itemUpdate.key].flatMap({ ItemCellModel.createAccessory(from: $0, fileDownloader: controllers.userControllers?.fileDownloader) })
+                    handler?.updateCell(key: itemUpdate.key, withAccessory: accessory)
 
-            case .subtitle(let subtitle):
-                handler?.updateCell(key: itemUpdate.key, withSubtitle: subtitle)
+                case .subtitle(let subtitle):
+                    handler?.updateCell(key: itemUpdate.key, withSubtitle: subtitle)
+                }
             }
         }
 
@@ -258,7 +260,7 @@ final class ItemsViewController: BaseItemsViewController {
         if !viewModel.state.isEditing {
             viewModel.process(action: .startEditing)
         }
-        if viewModel.state.selectedItems.count != dataSource.count {
+        if viewModel.state.selectedItems.count != dataSource.itemCount {
             viewModel.process(action: .toggleSelectionState)
         }
     }
@@ -284,6 +286,8 @@ final class ItemsViewController: BaseItemsViewController {
             break
 
         case .addToCollection:
+            // Attachments and notes of items can't be in collections, so only items are added.
+            let selectedKeys = dataSource.keysWithoutChildren(selectedKeys)
             guard !selectedKeys.isEmpty, let coordinatorDelegate else { return }
             completed = nil
             coordinatorDelegate.showCollectionsPicker(
@@ -545,7 +549,7 @@ final class ItemsViewController: BaseItemsViewController {
             identifierLookupBatchData: state.identifierLookupBatchData,
             showsDocumentWorkerRecorder: controllers.userControllers?.documentWorkerController.recorder != nil,
             // Counted from the list's frozen snapshot: counting `state.results` would run its query on the main thread.
-            itemCount: dataSource.count
+            itemCount: dataSource.itemCount
         )
     }
 
@@ -560,7 +564,7 @@ final class ItemsViewController: BaseItemsViewController {
             if !state.isEditing {
                 return [.select]
             }
-            if state.selectedItems.count == dataSource.count {
+            if state.selectedItems.count == dataSource.itemCount {
                 return [.deselectAll, .done]
             }
             return [.selectAll, .done]
@@ -568,7 +572,7 @@ final class ItemsViewController: BaseItemsViewController {
     }
 }
 
-extension ItemsViewController: ItemsTableViewHandlerDelegate {
+extension ItemsViewController: ItemsCollectionViewHandlerDelegate {
     var collectionKey: String? {
         return collection.identifier.key
     }
@@ -577,7 +581,7 @@ extension ItemsViewController: ItemsTableViewHandlerDelegate {
         return view.window != nil
     }
 
-    func process(tapAction: ItemsTableViewHandler.TapAction) {
+    func process(tapAction: ItemsCollectionViewHandler.TapAction) {
         resetActiveSearch()
 
         switch tapAction {
@@ -623,14 +627,14 @@ extension ItemsViewController: ItemsTableViewHandlerDelegate {
             }
             return
         }
-        guard let object = dataSource.object(at: indexPath.row) else {
+        guard let object = dataSource.object(at: indexPath.item) else {
             contextualActionCompletion?(false)
             return
         }
         process(action: action, for: [object.key], button: nil, contextualActionCompletion: contextualActionCompletion)
     }
 
-    func process(dragAndDropAction action: ItemsTableViewHandler.DragAndDropAction) {
+    func process(dragAndDropAction action: ItemsCollectionViewHandler.DragAndDropAction) {
         switch action {
         case .moveItems(let keys, let toKey):
             viewModel.process(action: .moveItems(keys: keys, toItemKey: toKey))
@@ -688,9 +692,13 @@ extension ItemsViewController: ItemsToolbarControllerDelegate {
 
 extension ItemsViewController: DetailCoordinatorAttachmentProvider {
     func attachment(for key: String, parentKey: String?, libraryId: LibraryIdentifier) -> (Attachment, UIPopoverPresentationControllerSourceItem)? {
-        guard let accessory = viewModel.state.itemAccessories[parentKey ?? key], let attachment = accessory.attachment, let handler else { return nil }
-        let sourceItem = handler.sourceItemForCell(for: (parentKey ?? key))
-        return (attachment, sourceItem)
+        guard let handler else { return nil }
+        // An attachment is shown in its own row when its parent is expanded, and as the accessory of its parent when it's the main one.
+        for rowKey in [key, parentKey].compactMap({ $0 }) {
+            guard let attachment = viewModel.state.itemAccessories[rowKey]?.attachment, attachment.key == key else { continue }
+            return (attachment, handler.sourceItemForCell(for: rowKey))
+        }
+        return nil
     }
 }
 
@@ -738,7 +746,7 @@ extension ItemsViewController {
         if viewModel.state.isEditing {
             return viewModel.state.selectedItems
         }
-        guard let row = tableView.indexPathForSelectedRow?.row, let key = dataSource.object(at: row)?.key else { return [] }
+        guard let row = handler?.selectedRows.first, let key = dataSource.object(at: row)?.key else { return [] }
         return [key]
     }
 

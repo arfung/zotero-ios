@@ -47,7 +47,7 @@ extension ItemTypes {
                 return attachmentData.linked ? Asset.Images.ItemTypes.epubLinked.name : Asset.Images.ItemTypes.epub.name
 
             case "text/html":
-                return ""
+                return Asset.Images.ItemTypes.webPageSnapshot.name
 
             default:
                 return Asset.Images.ItemTypes.document.name

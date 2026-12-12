@@ -266,17 +266,26 @@ final class ItemsActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
             }
 
         case .individual(let key, let parentKey, let libraryId):
-            let updateKey = parentKey ?? key
-
             // Check whether the deleted file was in this library and there is a cached accessory for it.
-            guard viewModel.state.library.identifier == libraryId,
-                  let accessory = viewModel.state.itemAccessories[updateKey],
-                  let updatedAccessory = accessory.updatedAttachment(update: { attachment in attachment.changed(location: .remote, condition: { $0 == .local }) }) else { return }
+            guard viewModel.state.library.identifier == libraryId else { return }
+            let updates = rowKeys(showingAttachment: key, parentKey: parentKey, in: viewModel.state).compactMap({ rowKey -> (String, ItemAccessory)? in
+                guard let updatedAccessory = viewModel.state.itemAccessories[rowKey]?.updatedAttachment(update: { attachment in attachment.changed(location: .remote, condition: { $0 == .local }) })
+                else { return nil }
+                return (rowKey, updatedAccessory)
+            })
+            guard !updates.isEmpty else { return }
             self.update(viewModel: viewModel) { state in
-                state.itemAccessories[updateKey] = updatedAccessory
-                state.updateItem = ItemsState.ItemUpdate(key: updateKey, kind: .accessory)
+                for (rowKey, accessory) in updates {
+                    state.itemAccessories[rowKey] = accessory
+                    state.updateItems.append(ItemsState.ItemUpdate(key: rowKey, kind: .accessory))
+                }
             }
         }
+    }
+
+    /// Keys of the rows which show the attachment: its own when its parent is expanded, and its parent's when it's the parent's main attachment.
+    private func rowKeys(showingAttachment key: String, parentKey: String?, in state: ItemsState) -> [String] {
+        return [key, parentKey].compactMap({ $0 }).filter({ state.itemAccessories[$0]?.attachment?.key == key })
     }
 
     private func changeAttachmentsToRemoteLocation(in accessories: inout [String: ItemAccessory]) {
@@ -306,34 +315,37 @@ final class ItemsActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
     }
 
     private func process(downloadUpdate: AttachmentDownloader.Update, batchData: ItemsState.DownloadBatchData?, in viewModel: ViewModel<ItemsActionHandler>) {
-        let updateKey = downloadUpdate.parentKey ?? downloadUpdate.key
-        guard let accessory = viewModel.state.itemAccessories[updateKey], let attachment = accessory.attachment, attachment.key == downloadUpdate.key else {
+        let updateKeys = rowKeys(showingAttachment: downloadUpdate.key, parentKey: downloadUpdate.parentKey, in: viewModel.state)
+        guard let attachment = updateKeys.first.flatMap({ viewModel.state.itemAccessories[$0]?.attachment }) else {
             updateViewModel()
             return
         }
+        let updates = updateKeys.map({ ItemsState.ItemUpdate(key: $0, kind: .accessory) })
 
         switch downloadUpdate.kind {
         case .ready(let compressed):
             DDLogInfo("ItemsActionHandler: download update \(attachment.key); \(attachment.libraryId); kind \(downloadUpdate.kind)")
             guard let updatedAttachment = attachment.changed(location: .local, compressed: compressed) else { return }
             updateViewModel { state in
-                state.itemAccessories[updateKey] = .attachment(attachment: updatedAttachment, parentKey: downloadUpdate.parentKey)
-                state.updateItem = ItemsState.ItemUpdate(key: updateKey, kind: .accessory)
+                for key in updateKeys {
+                    state.itemAccessories[key] = .attachment(attachment: updatedAttachment, parentKey: downloadUpdate.parentKey)
+                }
+                state.updateItems = updates
             }
 
         case .progress:
             // If file is being extracted, the extraction is usually very quick and sends multiple quick progress updates, due to switching between queues and small delays those updates are then
-            // received here, but the file downloader is already done and we're unnecessarily reloading the table view with the same progress. So we're filtering out those unnecessary updates
+            // received here, but the file downloader is already done and we're unnecessarily reloading the list with the same progress. So we're filtering out those unnecessary updates
             guard let currentProgress = fileDownloader.data(for: downloadUpdate.key, parentKey: downloadUpdate.parentKey, libraryId: downloadUpdate.libraryId).progress, currentProgress < 1
             else { return }
             updateViewModel { state in
-                state.updateItem = ItemsState.ItemUpdate(key: updateKey, kind: .accessory)
+                state.updateItems = updates
             }
 
         case .cancelled, .failed:
             DDLogInfo("ItemsActionHandler: download update \(attachment.key); \(attachment.libraryId); kind \(downloadUpdate.kind)")
             updateViewModel { state in
-                state.updateItem = ItemsState.ItemUpdate(key: updateKey, kind: .accessory)
+                state.updateItems = updates
             }
         }
 
@@ -370,7 +382,7 @@ final class ItemsActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
     private func process(metadataRetrievalUpdate: RecognizerController.Update.Kind, itemKey: String, in viewModel: ViewModel<ItemsActionHandler>) {
         guard let item = viewModel.state.results?.filter("key == %@", itemKey).first else { return }
         update(viewModel: viewModel) { state in
-            state.updateItem = ItemsState.ItemUpdate(key: itemKey, kind: .subtitle(ItemCellModel.createSubtitle(for: item, update: metadataRetrievalUpdate)))
+            state.updateItems = [ItemsState.ItemUpdate(key: itemKey, kind: .subtitle(ItemCellModel.createSubtitle(for: item, update: metadataRetrievalUpdate)))]
         }
     }
 
@@ -387,7 +399,11 @@ final class ItemsActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
     }
 
     private func cacheItemAccessoryIfNeeded(for item: RItem, in viewModel: ViewModel<ItemsActionHandler>) {
-        guard let accessory = ItemAccessory.create(from: item, fileStorage: fileStorage, urlDetector: urlDetector) else { return }
+        guard var accessory = ItemAccessory.create(from: item, fileStorage: fileStorage, urlDetector: urlDetector) else { return }
+        if case .attachment(let attachment, nil) = accessory, let parentKey = item.parent?.key {
+            // An attachment shown under its expanded parent is opened and downloaded as the parent's.
+            accessory = .attachment(attachment: attachment, parentKey: parentKey)
+        }
         update(viewModel: viewModel) { state in
             state.itemAccessories[item.key] = accessory
         }
@@ -760,6 +776,11 @@ final class ItemsActionHandler: BaseItemsActionHandler, ViewModelActionHandler {
                 let item = items[idx]
                 state.itemAccessories[item.key] = ItemAccessory.create(from: item, fileStorage: fileStorage, urlDetector: urlDetector)
                 state.itemTitles[item.key] = self.htmlAttributedStringConverter.convert(text: item.displayTitle, baseAttributes: [.font: state.itemTitleFont])
+                // Attachments and notes shown under the item are cached again when they're shown.
+                for child in item.children {
+                    state.itemAccessories[child.key] = nil
+                    state.itemTitles[child.key] = nil
+                }
             }
 
             for idx in insertions {

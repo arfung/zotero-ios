@@ -29,10 +29,10 @@ class BaseItemsViewController: UIViewController {
     unowned let controllers: Controllers
     let disposeBag: DisposeBag
 
-    weak var tableView: UITableView!
+    weak var collectionView: UICollectionView!
     var toolbarController: ItemsToolbarController?
     var refreshController: SyncRefreshController?
-    var handler: ItemsTableViewHandler?
+    var handler: ItemsCollectionViewHandler?
     weak var tagFilterDelegate: ItemsTagFilterDelegate?
     weak var coordinatorDelegate: (DetailItemsCoordinatorDelegate & DetailNoteEditorCoordinatorDelegate)?
     private let debugReaderQueue: DispatchQueue?
@@ -62,7 +62,7 @@ class BaseItemsViewController: UIViewController {
                 self.sizeClassesDidChange(previousTraitCollection: previousTraitCollection)
             }
         }
-        createTableView()
+        createCollectionView()
         if #available(iOS 26.0.0, *) {
             // The items continue below the toolbar, whose items float above them (Liquid Glass), but end above the keyboard
             view.keyboardLayoutGuide.usesBottomSafeArea = false
@@ -72,23 +72,24 @@ class BaseItemsViewController: UIViewController {
         setupTitle()
         setupSearchBar()
         if let scheduler = controllers.userControllers?.syncScheduler {
-            refreshController = SyncRefreshController(libraryId: library.identifier, view: tableView, syncScheduler: scheduler)
+            refreshController = SyncRefreshController(libraryId: library.identifier, view: collectionView, syncScheduler: scheduler)
         }
         startObservingSyncProgress()
 
-        func createTableView() {
-            let tableView = UITableView()
-            tableView.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(tableView)
+        func createCollectionView() {
+            // The handler gives it its list layout.
+            let collectionView = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
+            collectionView.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(collectionView)
 
             NSLayoutConstraint.activate([
-                tableView.topAnchor.constraint(equalTo: view.topAnchor),
-                tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                tableView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-                tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+                collectionView.topAnchor.constraint(equalTo: view.topAnchor),
+                collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                collectionView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+                collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
             ])
 
-            self.tableView = tableView
+            self.collectionView = collectionView
         }
     }
 
@@ -158,7 +159,7 @@ class BaseItemsViewController: UIViewController {
         present(controller, animated: true)
     }
 
-    /// Starts observing progress of sync. The sync progress needs to be observed to optimize `UITableView` reloads for big syncs of items in current library.
+    /// Starts observing progress of sync. The sync progress needs to be observed to optimize the list's reloads for big syncs of items in current library.
     private func startObservingSyncProgress() {
         guard let syncController = controllers.userControllers?.syncScheduler.syncController else { return }
 
@@ -170,7 +171,7 @@ class BaseItemsViewController: UIViewController {
                 case .object(let object, let progress, _, let libraryId):
                     if library.identifier == libraryId && object == .item {
                         if let progress = progress, progress.total >= BaseItemsViewController.itemBatchingLimit {
-                            // Disable batched reloads when there are a lot of upcoming updates. Batched updates kill tableView performance when many are performed in short period of time.
+                            // Disable batched reloads when there are a lot of upcoming updates. Batched updates kill the list's performance when many are performed in short period of time.
                             handler?.disableReloadAnimations()
                         }
                     } else {
@@ -220,7 +221,7 @@ class BaseItemsViewController: UIViewController {
         }
     }
 
-    func processDebugReaderAction(tapAction: ItemsTableViewHandler.TapAction, completion: @escaping (() -> Void)) {
+    func processDebugReaderAction(tapAction: ItemsCollectionViewHandler.TapAction, completion: @escaping (() -> Void)) {
         guard case .attachment = tapAction else { return }
         let alertController = UIAlertController(title: "Debug Reader", message: "Enter <reader commit hash> or <build zip URL>", preferredStyle: .alert)
         alertController.addTextField { textField in
@@ -485,7 +486,7 @@ extension BaseItemsViewController: MainMenuActions {
     private var availableItemActions: Set<ItemAction.Kind> {
         let data = toolbarData
         guard data.isEditing, !data.selectedItems.isEmpty else { return [] }
-        if data.selectedItems.count == 1, let row = tableView?.indexPathsForSelectedRows?.first?.row {
+        if data.selectedItems.count == 1, let row = handler?.selectedRows.first {
             return Set(contextMenuActions(at: row).map({ $0.type }))
         }
         var actions = Set(toolbarController?.editingActions.map({ $0.type }) ?? [])

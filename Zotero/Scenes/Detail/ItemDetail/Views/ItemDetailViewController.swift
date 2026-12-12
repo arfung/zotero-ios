@@ -203,6 +203,12 @@ final class ItemDetailViewController: UIViewController {
                 self?.viewModel.process(action: .changeType(type))
             })
 
+        case .openSnapshotBrowser:
+            guard let url = viewModel.state.snapshotUrl else { return }
+            coordinatorDelegate?.showSnapshotBrowser(url: url, saved: { [weak self] snapshot in
+                self?.viewModel.process(action: .saveSnapshot(html: snapshot.html, url: snapshot.url))
+            })
+
         case .openUrl(let string):
             guard let url = URL(string: string) else { return }
             coordinatorDelegate?.show(url: url)

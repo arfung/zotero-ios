@@ -32,6 +32,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
         case openTagPicker
         case openTypePicker
         case openFilePicker
+        case openSnapshotBrowser
         case openUrl(String)
         case openDoi(String)
         case openCollection(Collection)
@@ -62,7 +63,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
     enum Row: Hashable, Equatable {
         case addNote
         case addAttachment
-        case saveSnapshot(isSaving: Bool)
+        case saveSnapshot
         case addCreator
         case addTag
         case abstract
@@ -177,9 +178,8 @@ final class ItemDetailCollectionViewHandler: NSObject {
                 case .addAttachment:
                     return collectionView.dequeueConfiguredReusableCell(using: addRegistration, for: indexPath, item: L10n.ItemDetail.addAttachment)
 
-                case .saveSnapshot(let isSaving):
-                    let title = isSaving ? L10n.ItemDetail.savingSnapshot : L10n.ItemDetail.saveSnapshot
-                    return collectionView.dequeueConfiguredReusableCell(using: addRegistration, for: indexPath, item: title)
+                case .saveSnapshot:
+                    return collectionView.dequeueConfiguredReusableCell(using: addRegistration, for: indexPath, item: L10n.ItemDetail.saveSnapshot)
 
                 case .addCreator:
                     return collectionView.dequeueConfiguredReusableCell(using: addRegistration, for: indexPath, item: L10n.ItemDetail.addCreator)
@@ -691,7 +691,7 @@ final class ItemDetailCollectionViewHandler: NSObject {
             if !viewModel.state.data.isAttachment && state.library.metadataAndFilesEditable {
                 attachments += [.addAttachment]
                 if !state.isEditing && state.snapshotUrl != nil {
-                    attachments += [.saveSnapshot(isSaving: state.isSavingSnapshot)]
+                    attachments += [.saveSnapshot]
                 }
             }
             return attachments
@@ -949,9 +949,8 @@ extension ItemDetailCollectionViewHandler: UICollectionViewDelegate {
         case .addAttachment:
             observer.on(.next(.openFilePicker))
 
-        case .saveSnapshot(let isSaving):
-            guard !isSaving else { return }
-            viewModel.process(action: .saveSnapshot)
+        case .saveSnapshot:
+            observer.on(.next(.openSnapshotBrowser))
 
         case .addCreator:
             observer.on(.next(.openCreatorCreation))

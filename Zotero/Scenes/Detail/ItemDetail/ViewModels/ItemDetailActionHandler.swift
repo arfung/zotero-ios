@@ -28,7 +28,6 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
     private unowned let fileDownloader: AttachmentDownloader
     private unowned let fileCleanupController: AttachmentFileCleanupController
     private unowned let htmlAttributedStringConverter: HtmlAttributedStringConverter
-    private unowned let webpageSnapshotController: WebpageSnapshotController
     let backgroundQueue: DispatchQueue
     private let backgroundScheduler: SerialDispatchQueueScheduler
     private let disposeBag: DisposeBag
@@ -42,8 +41,7 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         urlDetector: UrlDetector,
         fileDownloader: AttachmentDownloader,
         fileCleanupController: AttachmentFileCleanupController,
-        htmlAttributedStringConverter: HtmlAttributedStringConverter,
-        webpageSnapshotController: WebpageSnapshotController
+        htmlAttributedStringConverter: HtmlAttributedStringConverter
     ) {
         let queue = DispatchQueue(label: "org.zotero.ItemDetailActionHandler.background", qos: .userInitiated)
         self.apiClient = apiClient
@@ -55,7 +53,6 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         self.fileDownloader = fileDownloader
         self.fileCleanupController = fileCleanupController
         self.htmlAttributedStringConverter = htmlAttributedStringConverter
-        self.webpageSnapshotController = webpageSnapshotController
         self.backgroundQueue = queue
         self.backgroundScheduler = SerialDispatchQueueScheduler(queue: queue, internalSerialQueueName: "org.zotero.ItemDetailActionHandler.backgroundScheduler")
         self.disposeBag = DisposeBag()
@@ -83,8 +80,8 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         case .addAttachments(let urls):
             self.addAttachments(from: urls, in: viewModel)
 
-        case .saveSnapshot:
-            saveSnapshot(in: viewModel)
+        case .saveSnapshot(let html, let url):
+            saveSnapshot(html: html, url: url, in: viewModel)
 
         case .openAttachment(let key):
             self.openAttachment(with: key, in: viewModel)
@@ -561,53 +558,19 @@ final class ItemDetailActionHandler: ViewModelActionHandler, BackgroundDbProcess
         }
     }
 
-    /// Saves a snapshot of the item's webpage (its URL) and attaches it to the item, as the share extension does for a page shared from Safari.
-    private func saveSnapshot(in viewModel: ViewModel<ItemDetailActionHandler>) {
-        guard !viewModel.state.isSavingSnapshot, let url = viewModel.state.snapshotUrl else { return }
-
-        self.update(viewModel: viewModel) { state in
-            state.isSavingSnapshot = true
-            state.reload = .section(.attachments)
-        }
-
-        let libraryId = viewModel.state.library.identifier
-        let parentTitle = viewModel.state.data.title
-        DDLogInfo("ItemDetailActionHandler: save snapshot")
-        // The view model is kept until the snapshot is saved, so that leaving the item while it's being captured doesn't lose it.
-        Task { @MainActor in
-            var attachment: Attachment?
-            var snapshotError: ItemDetailError.SnapshotError = .failed
-            do {
-                let snapshot = try await webpageSnapshotController.capture(url: url)
-                attachment = try createSnapshotAttachment(html: snapshot.html, url: snapshot.url, parentTitle: parentTitle, libraryId: libraryId)
-            } catch {
-                DDLogError("ItemDetailActionHandler: could not save snapshot - \(error)")
-                switch error as? WebpageSnapshotController.Error {
-                case .notWebpage:
-                    snapshotError = .notWebpage
-
-                case .botCheck:
-                    snapshotError = .botCheck
-
-                case .blankPage:
-                    snapshotError = .blankPage
-
-                default:
-                    break
-                }
-            }
-
+    /// Attaches a snapshot of the item's webpage to the item.
+    private func saveSnapshot(html: String, url: URL, in viewModel: ViewModel<ItemDetailActionHandler>) {
+        let attachment: Attachment
+        do {
+            attachment = try createSnapshotAttachment(html: html, url: url, parentTitle: viewModel.state.data.title, libraryId: viewModel.state.library.identifier)
+        } catch {
+            DDLogError("ItemDetailActionHandler: could not store snapshot - \(error)")
             self.update(viewModel: viewModel) { state in
-                state.isSavingSnapshot = false
-                state.reload = .section(.attachments)
-                if attachment == nil {
-                    state.error = .cantSaveSnapshot(snapshotError)
-                }
+                state.error = .cantSaveSnapshot
             }
-            if let attachment {
-                add(attachments: [attachment], failedCopyNames: [], in: viewModel)
-            }
+            return
         }
+        add(attachments: [attachment], failedCopyNames: [], in: viewModel)
     }
 
     /// Writes a snapshot to its attachment file and returns its attachment. Like a PDF added to an item, the file is named after the item.

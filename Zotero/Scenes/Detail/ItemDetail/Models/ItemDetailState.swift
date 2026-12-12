@@ -272,7 +272,6 @@ struct ItemDetailState: ViewModelState {
     var attachmentToOpen: String?
     // Identifiers of items which are currently being processed in background and should be disabled in UI
     var backgroundProcessedItems: Set<String>
-    var isSavingSnapshot: Bool
     // Child key which should be initially shown on screen
     var preScrolledChildKey: String?
     var hideController: Bool
@@ -320,7 +319,6 @@ struct ItemDetailState: ViewModelState {
         self.error = nil
         self.isSaving = false
         self.backgroundProcessedItems = []
-        self.isSavingSnapshot = false
         self.isLoadingData = true
         self.preScrolledChildKey = preScrolledChildKey
         self.hideController = false

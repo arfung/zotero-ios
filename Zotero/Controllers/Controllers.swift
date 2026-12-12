@@ -379,7 +379,6 @@ final class UserControllers {
     let fileCleanupController: AttachmentFileCleanupController
     let citationController: CitationController
     let exportController: ExportController
-    let webpageSnapshotController: WebpageSnapshotController
     let dragDropController: DragDropController
     let webDavController: WebDavController
     let customUrlController: CustomURLController
@@ -486,7 +485,6 @@ final class UserControllers {
         citationController = CitationController(fileStorage: controllers.fileStorage, dbStorage: dbStorage, bundledDataStorage: controllers.bundledDataStorage)
         dragDropController = DragDropController(citationController: citationController)
         exportController = ExportController(dbStorage: dbStorage, translatorsController: controllers.translatorsAndStylesController)
-        webpageSnapshotController = WebpageSnapshotController()
         translatorsAndStylesController = controllers.translatorsAndStylesController
         fullSyncDebugger = FullSyncDebugger(syncScheduler: syncScheduler, debugLogging: controllers.debugLogging, sessionController: controllers.sessionController)
         idleTimerController = controllers.idleTimerController

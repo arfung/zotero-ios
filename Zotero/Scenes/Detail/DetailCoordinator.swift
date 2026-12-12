@@ -82,6 +82,7 @@ protocol DetailItemDetailCoordinatorDelegate: AnyObject {
     func showTypePicker(selected: String, picked: @escaping (String) -> Void)
     func show(url: URL)
     func show(doi: String)
+    func showSnapshotBrowser(url: URL, saved: @escaping (WebpageSnapshotController.Snapshot) -> Void)
     func showCreatorCreation(for itemType: String, saved: @escaping CreatorEditSaveAction)
     func showCreatorEditor(for creator: ItemDetailState.Creator, itemType: String, saved: @escaping CreatorEditSaveAction, deleted: @escaping CreatorEditDeleteAction)
     func showAttachmentError(_ error: Error)
@@ -467,6 +468,14 @@ final class DetailCoordinator: Coordinator {
         UIApplication.shared.open(fixedUrl)
     }
 
+    func showSnapshotBrowser(url: URL, saved: @escaping (WebpageSnapshotController.Snapshot) -> Void) {
+        DDLogInfo("DetailCoordinator: show snapshot browser")
+        let controller = WebpageSnapshotBrowserViewController(url: url, saved: saved)
+        let browserNavigationController = UINavigationController(rootViewController: controller)
+        browserNavigationController.modalPresentationStyle = .fullScreen
+        (navigationController?.presentedViewController ?? navigationController)?.present(browserNavigationController, animated: true)
+    }
+
     private func showWeb(url: URL) {
         let controller = SFSafariViewController(url: url.withHttpSchemeIfMissing)
         controller.modalPresentationStyle = .fullScreen
@@ -615,8 +624,7 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
     func showItemDetail(for type: ItemDetailState.DetailType, libraryId: LibraryIdentifier, scrolledToKey childKey: String?, animated: Bool) {
         guard let dbStorage = self.controllers.userControllers?.dbStorage,
               let fileDownloader = self.controllers.userControllers?.fileDownloader,
-              let fileCleanupController = self.controllers.userControllers?.fileCleanupController,
-              let webpageSnapshotController = self.controllers.userControllers?.webpageSnapshotController
+              let fileCleanupController = self.controllers.userControllers?.fileCleanupController
         else { return }
 
         switch type {
@@ -640,8 +648,7 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
             urlDetector: self.controllers.urlDetector,
             fileDownloader: fileDownloader,
             fileCleanupController: fileCleanupController,
-            htmlAttributedStringConverter: controllers.htmlAttributedStringConverter,
-            webpageSnapshotController: webpageSnapshotController
+            htmlAttributedStringConverter: controllers.htmlAttributedStringConverter
         )
         let viewModel = ViewModel(initialState: state, handler: handler)
 
@@ -1300,21 +1307,9 @@ extension DetailCoordinator: DetailItemDetailCoordinatorDelegate {
                 message = L10n.Errors.ItemDetail.cantCreateAttachments
             }
 
-        case .cantSaveSnapshot(let error):
+        case .cantSaveSnapshot:
             title = L10n.Errors.ItemDetail.cantSaveSnapshotTitle
-            switch error {
-            case .notWebpage:
-                message = L10n.Errors.ItemDetail.snapshotNotWebpage
-
-            case .botCheck:
-                message = L10n.Errors.ItemDetail.snapshotBotCheck
-
-            case .blankPage:
-                message = L10n.Errors.ItemDetail.snapshotBlankPage
-
-            case .failed:
-                message = L10n.Errors.ItemDetail.snapshotFailed
-            }
+            message = L10n.Errors.ItemDetail.snapshotFailed
 
         case .cantSaveNote:
             title = L10n.error

@@ -400,7 +400,7 @@ class WebViewHandler: NSObject {
 
     /// Appended to the share extension's preprocessing script to run it the way Safari does and return its result. The script reports its result once
     /// it has drawn the page's canvases, so the result is awaited.
-    private static let awaitPreprocessingResult = "return await new Promise(resolve => ExtensionPreprocessingJS.run({ completionFunction: resolve }));"
+    static let awaitPreprocessingResult = "return await new Promise(resolve => ExtensionPreprocessingJS.run({ completionFunction: resolve }));"
 
     /// Runs the share extension's preprocessing script (`ExtensionScript.js`) on the loaded page and returns what it reports, as Safari does when
     /// a page is shared. The script runs as a function body, so it can run again on the same page.

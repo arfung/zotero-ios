@@ -392,6 +392,8 @@
 "pdf.next_viewport" = "Next Viewport";
 
 "reader.settings.zoom.reset" = "Reset Zoom";
+"reader.zoom" = "Zoom";
+"reader.webpage" = "Webpage";
 
 "accessibility_popup.show_reader" = "Reading Mode";
 "accessibility_popup.show_speech" = "Read Aloud";

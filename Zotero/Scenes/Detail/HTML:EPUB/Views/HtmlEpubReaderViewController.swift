@@ -113,7 +113,14 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     var navigationBarHeight: CGFloat {
         return self.navigationController?.navigationBar.frame.height ?? 0.0
     }
-    private(set) var isCompactWidth: Bool
+    private(set) var isCompactWidth: Bool {
+        didSet {
+            // A webpage snapshot's buttons fit the bar only where it's wide.
+            guard isCompactWidth != oldValue, isWebpageSnapshot, viewIfLoaded != nil else { return }
+            updateNavigationBarTrailingItems()
+            applyNavigationBarButtons(windowSize: windowSize)
+        }
+    }
     var navigationBarLeadingItems: [UIBarButtonItem] = []
     var navigationBarTrailingFixedItems: [UIBarButtonItem] = []
     var navigationBarOverflowItems: [UIBarButtonItem] = []
@@ -251,6 +258,70 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             })
             .disposed(by: disposeBag)
         return search
+    }()
+    /// Whether the document is a snapshot of a webpage, which has buttons to zoom, copy the page's link and open the page in the browser.
+    private var isWebpageSnapshot: Bool {
+        return !viewModel.state.kind.isStandaloneReadingMode && ["html", "htm"].contains(viewModel.state.originalFile.ext.lowercased())
+    }
+    /// The URL of the webpage the snapshot was saved from: the attachment's, or its parent item's.
+    private lazy var webpageUrl: URL? = {
+        guard isWebpageSnapshot else { return nil }
+        let libraryId = viewModel.state.library.identifier
+        let keys = [viewModel.state.key] + (viewModel.state.parentKey.flatMap({ [$0] }) ?? [])
+        for key in keys {
+            guard let item = try? dbStorage.perform(request: ReadItemDbRequest(libraryId: libraryId, key: key), on: .main),
+                  let string = item.urlString?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let url = URL(string: string),
+                  let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme)
+            else { continue }
+            return url
+        }
+        return nil
+    }()
+    private lazy var zoomButton: UIBarButtonItem = {
+        let button = UIBarButtonItem(
+            image: UIImage(systemName: "plus.magnifyingglass"),
+            menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+                completion(self.flatMap({ [$0.createZoomMenu()] }) ?? [])
+            }])
+        )
+        button.title = L10n.Reader.zoom
+        button.accessibilityLabel = L10n.Reader.zoom
+        return button
+    }()
+    private lazy var copyLinkButton: UIBarButtonItem = {
+        let action = createCopyLinkAction()
+        let button = UIBarButtonItem(image: action.image, primaryAction: action)
+        button.title = action.title
+        button.accessibilityLabel = action.title
+        return button
+    }()
+    private lazy var openInBrowserButton: UIBarButtonItem = {
+        let action = createOpenInBrowserAction()
+        let button = UIBarButtonItem(image: action.image, primaryAction: action)
+        button.title = action.title
+        button.accessibilityLabel = action.title
+        return button
+    }()
+    /// Zooming, copying the link and opening the page in one menu, where the bar is too narrow for a button each.
+    private lazy var webpageButton: UIBarButtonItem = {
+        let button = UIBarButtonItem(
+            image: UIImage(systemName: "safari"),
+            menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+                guard let self else {
+                    completion([])
+                    return
+                }
+                var elements: [UIMenuElement] = [createZoomMenu()]
+                if webpageUrl != nil {
+                    elements.append(UIMenu(options: .displayInline, children: [createCopyLinkAction(), createOpenInBrowserAction()]))
+                }
+                completion(elements)
+            }])
+        )
+        button.title = L10n.Reader.webpage
+        button.accessibilityLabel = L10n.Reader.webpage
+        return button
     }()
 
     // MARK: - Lifecycle
@@ -928,6 +999,37 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         applyNavigationBarButtons(windowSize: view.window?.bounds.size ?? .zero)
     }
 
+    /// Zooming out, back to the actual size and in, in one row.
+    private func createZoomMenu() -> UIMenu {
+        let zoomOut = UIAction(title: L10n.Menu.View.zoomOut, image: UIImage(systemName: "minus.magnifyingglass"), attributes: .keepsMenuPresented) { [weak self] _ in
+            self?.documentController?.zoomOut()
+        }
+        // Always available, as the menu stays open while zooming and doesn't update.
+        let reset = UIAction(title: L10n.Reader.Settings.Zoom.reset, image: UIImage(systemName: "1.magnifyingglass"), attributes: .keepsMenuPresented) { [weak self] _ in
+            self?.viewModel.process(action: .resetZoom)
+        }
+        let zoomIn = UIAction(title: L10n.Menu.View.zoomIn, image: UIImage(systemName: "plus.magnifyingglass"), attributes: .keepsMenuPresented) { [weak self] _ in
+            self?.documentController?.zoomIn()
+        }
+        let menu = UIMenu(title: L10n.Reader.zoom, options: .displayInline, children: [zoomOut, reset, zoomIn])
+        menu.preferredElementSize = .small
+        return menu
+    }
+
+    private func createCopyLinkAction() -> UIAction {
+        return UIAction(title: L10n.WebpageBrowser.copyLink, image: UIImage(systemName: "link")) { [weak self] _ in
+            guard let url = self?.webpageUrl else { return }
+            UIPasteboard.general.url = url
+        }
+    }
+
+    private func createOpenInBrowserAction() -> UIAction {
+        return UIAction(title: L10n.WebpageBrowser.openInBrowser, image: UIImage(systemName: "safari")) { [weak self] _ in
+            guard let url = self?.webpageUrl else { return }
+            UIApplication.shared.open(url)
+        }
+    }
+
     private func createSettingsMenu() -> UIMenu {
         let sections = viewModel.state.settings.createMenuSections(isPdf: viewModel.state.isPdfDocument) { [weak self] settings in
             self?.set(settings: settings)
@@ -1039,7 +1141,13 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     /// collapse into a "•••" menu when space is tight, in visual order search · settings), while the annotation
     /// toolbar toggle stays fixed inboard of them.
     private func updateNavigationBarTrailingItems() {
-        navigationBarOverflowItems = viewModel.state.isPdfDocument ? [shareButton, searchButton, settingsButton] : [searchButton, settingsButton]
+        var overflowItems = viewModel.state.isPdfDocument ? [shareButton, searchButton, settingsButton] : [searchButton, settingsButton]
+        if isWebpageSnapshot {
+            // Zoom, copy link and open in browser, as a button each where the bar is wide and in one menu where it isn't.
+            let webpageItems = isCompactWidth ? [webpageButton] : [zoomButton] + (webpageUrl != nil ? [copyLinkButton, openInBrowserButton] : [])
+            overflowItems.insert(contentsOf: webpageItems, at: 0)
+        }
+        navigationBarOverflowItems = overflowItems
         navigationBarTrailingFixedItems = viewModel.state.library.metadataEditable ? [toolbarButton] : []
     }
 }

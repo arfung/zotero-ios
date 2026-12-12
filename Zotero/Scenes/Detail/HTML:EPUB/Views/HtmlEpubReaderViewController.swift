@@ -1119,8 +1119,29 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         // A hidden navigation bar keeps its height, so it can't be part of the inset while the interface is hidden -
         // the document fills the screen and only the toolbar, if it's still shown, insets the content.
         let top = isNavigationBarHidden ? toolbarHeight : (statusBarHeight + navigationBarHeight + toolbarHeight)
+        let side = sideToolbarInsets(forToolbarState: state)
 
-        return NSDirectionalEdgeInsets(top: documentScrollsUnderTopBars ? 0 : top, leading: 0, bottom: 0, trailing: 0)
+        return NSDirectionalEdgeInsets(top: documentScrollsUnderTopBars ? 0 : top, leading: side.leading, bottom: 0, trailing: side.trailing)
+    }
+
+    /// Room which the annotation toolbar takes up at the side of the document, so that the content is laid out beside it rather than under it.
+    private func sideToolbarInsets(forToolbarState state: AnnotationToolbarHandler.State) -> (leading: CGFloat, trailing: CGFloat) {
+        guard state.visible, viewModel.state.library.metadataEditable, let size = annotationToolbarController?.size else { return (0, 0) }
+        let inset = isCompactSize(for: .vertical) ? AnnotationToolbarHandler.toolbarCompactInset : AnnotationToolbarHandler.toolbarFullInset
+
+        switch state.position {
+        case .leading:
+            // Placed by `AnnotationToolbarHandler` from the leading edge of the view, while the document starts after the sidebar beside it.
+            let toolbarLeading = inset + max(view.safeAreaInsets.left, additionalToolbarInsets.leading)
+            return (max(0, toolbarLeading + size + inset - (documentControllerLeft?.constant ?? 0)), 0)
+
+        case .trailing:
+            // Placed by `AnnotationToolbarHandler` from the trailing safe area, where the document ends.
+            return (0, inset + size + inset)
+
+        case .top, .pinned:
+            return (0, 0)
+        }
     }
 
     /// Height of the bars which cover the top of a document that scrolls under them. It stays the same while the bars are hidden, so that

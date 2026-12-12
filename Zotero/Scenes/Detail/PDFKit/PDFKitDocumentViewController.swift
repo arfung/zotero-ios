@@ -94,6 +94,8 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     private var erasedOriginals: [String: [String: Any]] = [:]
     private var lastInk: (key: String, date: Date)?
     private var handedOverStrokeCount = 0
+    /// Overlays of the pages on screen, which draw their ink annotations. PDFKit can show more than one for a page, e.g. after zooming.
+    private let inkOverlays = NSHashTable<InkOverlayView>.weakObjects()
 
     // Search
     private var searchResults: [PDFSelection] = []
@@ -168,6 +170,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         pdfView.translatesAutoresizingMaskIntoConstraints = false
         pdfView.backgroundColor = .secondarySystemBackground
         pdfView.delegate = self
+        pdfView.pageOverlayViewProvider = self
         pdfView.highlightSelection = { [weak self] in self?.annotateSelection(type: .highlight) }
         pdfView.underlineSelection = { [weak self] in self?.annotateSelection(type: .underline) }
         if viewModel.state.parentKey != nil {
@@ -595,6 +598,10 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
 
     @objc private func viewChanged() {
         guard didLoadDocument else { return }
+        // The shapes of ink are drawn for the zoom of the page
+        for overlay in inkOverlays.allObjects {
+            overlay.render()
+        }
         reportViewStats()
         updateInkTool()
 
@@ -676,6 +683,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             }
         }
 
+        updateInkOverlays()
         removeHandedOverInkStrokes()
     }
 
@@ -788,26 +796,37 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
 
     private func inkAnnotation(paths: [[CGPoint]], lineWidth: CGFloat, color: UIColor) -> PDFKit.PDFAnnotation {
         let bounds = bounds(of: paths, lineWidth: lineWidth)
-        let ink = PDFKit.PDFAnnotation(bounds: bounds, forType: .ink, withProperties: nil)
-        let border = PDFBorder()
-        border.lineWidth = lineWidth
-        ink.border = border
+        let ink = VectorInkAnnotation(bounds: bounds, forType: .ink, withProperties: nil)
         ink.color = pageColor(color)
-        for points in paths {
-            let path = UIBezierPath()
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
-            // Paths are relative to the origin of the bounds
-            path.move(to: CGPoint(x: points[0].x - bounds.minX, y: points[0].y - bounds.minY))
-            for point in points.dropFirst() {
-                path.addLine(to: CGPoint(x: point.x - bounds.minX, y: point.y - bounds.minY))
-            }
-            if points.count == 1 {
-                path.addLine(to: CGPoint(x: points[0].x - bounds.minX + 0.1, y: points[0].y - bounds.minY))
-            }
-            ink.add(path)
-        }
+        ink.strokeWidth = lineWidth
+        ink.strokes = paths
         return ink
+    }
+
+    /// Shows the ink annotations of the pages on screen in their overlays. Called after ink annotations were added to pages or removed from them.
+    private func updateInkOverlays() {
+        for overlay in inkOverlays.allObjects {
+            guard let page = overlay.page else { continue }
+            update(inkOverlay: overlay, of: page)
+        }
+    }
+
+    private func update(inkOverlay overlay: InkOverlayView, of page: PDFPage) {
+        let inks = page.annotations.compactMap({ annotation -> InkOverlayView.Ink? in
+            guard let ink = annotation as? VectorInkAnnotation else { return nil }
+            return InkOverlayView.Ink(strokes: ink.strokes, width: ink.strokeWidth, color: ink.color)
+        })
+        overlay.set(inks: inks, place: { [weak self, weak overlay, weak page] point in
+            guard let self, let overlay, let page else { return point }
+            return overlay.convert(pdfView.convert(point, from: page), from: pdfView)
+        })
+    }
+
+    /// Renders an image of a page with its ink annotations, which are otherwise drawn by the overlays.
+    private func withInkDrawnOnPages<Result>(_ render: () -> Result) -> Result {
+        VectorInkAnnotation.drawsStrokes = true
+        defer { VectorInkAnnotation.drawsStrokes = false }
+        return render()
     }
 
     /// Bounds of the part of an annotation on its first page.
@@ -922,9 +941,11 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             var previous: [String: [String: Any]?] = [:]
             for key in changes.keys {
                 if let before, let value = before[key] {
-                    previous[key] = value
+                    previous.updateValue(value, forKey: key)
                 } else {
-                    previous[key] = viewModel.state.annotations[key].map({ json(for: $0) })
+                    // An annotation which didn't exist is kept as `nil`, so that undoing its creation deletes it. Assigning `nil` through the
+                    // subscript would leave the key out.
+                    previous.updateValue(viewModel.state.annotations[key].map({ json(for: $0) }), forKey: key)
                 }
             }
             undoSteps.append(HistoryStep(before: previous, after: changes))
@@ -1292,6 +1313,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             }
             shown[key] = Shown(signature: "erasing", annotations: added)
         }
+        updateInkOverlays()
     }
 
     private func finishErasing() {
@@ -1400,11 +1422,16 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     }
 
     private func removeHandedOverInkStrokes() {
-        guard handedOverStrokeCount > 0, let inkCanvasView else { return }
-        let strokes = inkCanvasView.drawing.strokes
-        let removed = min(handedOverStrokeCount, strokes.count)
-        handedOverStrokeCount = 0
-        inkCanvasView.drawing = PKDrawing(strokes: Array(strokes.dropFirst(removed)))
+        guard handedOverStrokeCount > 0 else { return }
+        // The annotation of a stroke can be rendered while the canvas is still reporting the stroke. A drawing set then is not shown, and the
+        // stroke would stay on screen over its annotation, so the canvas is cleared once it's done.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, handedOverStrokeCount > 0, let inkCanvasView else { return }
+            let strokes = inkCanvasView.drawing.strokes
+            let removed = min(handedOverStrokeCount, strokes.count)
+            handedOverStrokeCount = 0
+            inkCanvasView.drawing = PKDrawing(strokes: Array(strokes.dropFirst(removed)))
+        }
     }
 
     // MARK: - Search
@@ -1499,7 +1526,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         guard bounds.height > 0 else { return }
         let scale = traitCollection.displayScale
         let height = maxHeight * scale
-        let image = page.thumbnail(of: CGSize(width: height * bounds.width / bounds.height, height: height), for: .cropBox)
+        let image = withInkDrawnOnPages({ page.thumbnail(of: CGSize(width: height * bounds.width / bounds.height, height: height), for: .cropBox) })
         let scaled = image.cgImage.map({ UIImage(cgImage: shownLikePages($0), scale: scale, orientation: .up) }) ?? image
         thumbnailRendered.onNext((pageIndex, scaled))
     }
@@ -1536,7 +1563,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             cgContext.translateBy(x: 0, y: size.height)
             cgContext.scaleBy(x: scale, y: -scale)
             cgContext.translateBy(x: -rect.minX, y: -rect.minY)
-            page.draw(with: .cropBox, to: cgContext)
+            withInkDrawnOnPages({ page.draw(with: .cropBox, to: cgContext) })
         }
         let preview = image.cgImage.map({ UIImage(cgImage: shownLikePages($0), scale: traitCollection.displayScale, orientation: .up) }) ?? image
         annotationPreviews[key] = preview
@@ -1722,9 +1749,153 @@ extension PDFKitDocumentViewController: PDFViewDelegate {
     }
 }
 
+extension PDFKitDocumentViewController: PDFPageOverlayViewProvider {
+    func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> UIView? {
+        let overlay = InkOverlayView()
+        overlay.page = page
+        inkOverlays.add(overlay)
+        update(inkOverlay: overlay, of: page)
+        return overlay
+    }
+
+    func pdfView(_ pdfView: PDFView, willEndDisplayingOverlayView overlayView: UIView, for page: PDFPage) {
+        // The overlay stays among `inkOverlays` until it's released, so that it's up to date should PDFKit show it again
+    }
+}
+
 extension PDFKitDocumentViewController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         // A drag with a tool is exclusive, the tap goes along with PDFKit's own recognizers
         return gestureRecognizer !== toolPanRecognizer
+    }
+}
+
+/// An ink annotation which the reader draws itself, in an `InkOverlayView` over its page. PDFKit keeps the drawing of an annotation, of a standard
+/// ink annotation and of a custom one alike, as an image with a pixel for each PDF point and scales it up to the page on screen, so strokes look
+/// pixelated. The annotation draws only into images of pages which the reader makes itself (thumbnails, annotation previews).
+private final class VectorInkAnnotation: PDFKit.PDFAnnotation {
+    /// Set on the main thread while the reader renders an image of a page there, which has no overlay.
+    static var drawsStrokes = false
+
+    /// Points of the strokes, in page coordinates.
+    var strokes: [[CGPoint]] = []
+    var strokeWidth: CGFloat = 2
+
+    /// A smooth line through the points of the strokes, which were sampled along them, as `transform` places them.
+    static func path(of strokes: [[CGPoint]], transform: (CGPoint) -> CGPoint) -> CGPath {
+        let path = CGMutablePath()
+        for stroke in strokes where !stroke.isEmpty {
+            let points = stroke.map(transform)
+            path.move(to: points[0])
+            if points.count < 3 {
+                // A dot or a single segment
+                path.addLine(to: points.count == 1 ? CGPoint(x: points[0].x + 0.1, y: points[0].y) : points[1])
+                continue
+            }
+            // Curves through the middles of the segments, with the points as their control points, in place of the corners of a polyline
+            for index in 1..<(points.count - 1) {
+                let middle = CGPoint(x: (points[index].x + points[index + 1].x) / 2, y: (points[index].y + points[index + 1].y) / 2)
+                path.addQuadCurve(to: middle, control: points[index])
+            }
+            path.addLine(to: points[points.count - 1])
+        }
+        return path
+    }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        // PDFKit renders the pages on screen on other threads, also while the reader renders an image, and it must not get the strokes then
+        guard Thread.isMainThread, Self.drawsStrokes, !strokes.isEmpty else { return }
+        context.saveGState()
+        context.setStrokeColor(color.cgColor)
+        context.setLineWidth(strokeWidth)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.addPath(Self.path(of: strokes, transform: { $0 }))
+        context.strokePath()
+        context.restoreGState()
+    }
+}
+
+/// Draws the ink annotations of a page over it, as shapes which stay sharp at any zoom.
+private final class InkOverlayView: UIView {
+    struct Ink {
+        let strokes: [[CGPoint]]
+        let width: CGFloat
+        let color: UIColor
+    }
+
+    weak var page: PDFPage?
+    private var inks: [Ink] = []
+    /// Places a point of the page in this view.
+    private var place: ((CGPoint) -> CGPoint)?
+    private var shapeLayers: [CAShapeLayer] = []
+    private var lastBounds: CGRect = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isOpaque = false
+        backgroundColor = .clear
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func set(inks: [Ink], place: @escaping (CGPoint) -> CGPoint) {
+        self.inks = inks
+        self.place = place
+        render()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds != lastBounds else { return }
+        render()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        render()
+    }
+
+    /// Draws the shapes again for the current size and zoom of the page.
+    func render() {
+        guard window != nil, let place else { return }
+        lastBounds = bounds
+        // The page is zoomed by a transform of a view above this one, so the shapes are rasterized for the size they have on screen.
+        let zoom = max(1, convert(CGRect(x: 0, y: 0, width: 1, height: 1), to: nil).width)
+        let scale = (window?.screen.scale ?? 2) * zoom
+        // Length of a PDF point in this view
+        let origin = place(.zero)
+        let unit = place(CGPoint(x: 1, y: 0))
+        let pointLength = hypot(unit.x - origin.x, unit.y - origin.y)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        while shapeLayers.count > inks.count {
+            shapeLayers.removeLast().removeFromSuperlayer()
+        }
+        while shapeLayers.count < inks.count {
+            let shapeLayer = CAShapeLayer()
+            shapeLayer.fillColor = nil
+            shapeLayer.lineCap = .round
+            shapeLayer.lineJoin = .round
+            layer.addSublayer(shapeLayer)
+            shapeLayers.append(shapeLayer)
+        }
+        for (ink, shapeLayer) in zip(inks, shapeLayers) {
+            let lineWidth = ink.width * pointLength
+            let path = VectorInkAnnotation.path(of: ink.strokes, transform: place)
+            // The layer covers only its strokes, so that it's small however far the page is zoomed in
+            let frame = path.boundingBoxOfPath.insetBy(dx: -lineWidth, dy: -lineWidth)
+            var toLayer = CGAffineTransform(translationX: -frame.minX, y: -frame.minY)
+            shapeLayer.frame = frame
+            shapeLayer.path = path.copy(using: &toLayer)
+            shapeLayer.lineWidth = lineWidth
+            shapeLayer.strokeColor = ink.color.cgColor
+            shapeLayer.contentsScale = scale
+        }
+        CATransaction.commit()
     }
 }

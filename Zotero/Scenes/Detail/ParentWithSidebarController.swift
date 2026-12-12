@@ -84,7 +84,8 @@ extension ParentWithSidebarController {
     ///   a single group are clustered tightly together).
     /// - On iPad the overflow items share one `optionalGroup`; the system moves them into a "•••" menu together when
     ///   space is tight (e.g. minimum split-view width). Only menu-representable items belong there — custom-view
-    ///   buttons stay fixed.
+    ///   buttons stay fixed. On iOS 26+ each overflow item gets its own fixed group instead, and the system moves the
+    ///   ones that don't fit into "•••".
     /// - On iPhone the overflow items are kept fixed as well — everything fits and having all buttons visible looks
     ///   better than collapsing some into a "•••" menu.
     /// - `trailingItemGroups` are laid out leading→trailing in array order, so the fixed groups come first (inboard)
@@ -93,8 +94,6 @@ extension ParentWithSidebarController {
     ///   buttons fit, and when they don't the system collapses all of them, close button included, into one "•••"
     ///   menu. The bar then shows the close and sidebar buttons and a "•••" menu of its own with the rest.
     func applyNavigationBarButtons(windowSize: CGSize) {
-        let spacer = UIBarButtonItem(systemItem: .flexibleSpace, primaryAction: nil, menu: nil)
-
         if isNavigationBarSharingRowWithStatusBar {
             navigationItem.leadingItemGroups = []
             navigationItem.trailingItemGroups = []
@@ -110,20 +109,25 @@ extension ParentWithSidebarController {
         } else if windowSize.width < 385 {
             navigationItem.leftBarButtonItems = nil
             navigationItem.rightBarButtonItems = nil
-
             navigationItem.leadingItemGroups = navigationBarLeadingItems.map { $0.creatingFixedGroup() }
 
-            var trailingGroups = [spacer.creatingFixedGroup()] + navigationBarTrailingFixedItems.map { $0.creatingFixedGroup() }
-            if !navigationBarOverflowItems.isEmpty {
-                trailingGroups.append(.optionalGroup(customizationIdentifier: "ParentWithSidebar.overflow", items: navigationBarOverflowItems))
+            if #available(iOS 26.0, *) {
+                // When built with Xcode 26, on iOS 26+ an optional group can stay hidden without an overflow menu after a live window resize, so every item gets
+                // its own fixed group, and the system moves the ones that don't fit into the overflow menu.
+                navigationItem.trailingItemGroups = (navigationBarTrailingFixedItems + navigationBarOverflowItems).map { $0.creatingFixedGroup() }
+            } else {
+                var trailingGroups = [UIBarButtonItem.flexibleSpace().creatingFixedGroup()] + navigationBarTrailingFixedItems.map { $0.creatingFixedGroup() }
+                if !navigationBarOverflowItems.isEmpty {
+                    trailingGroups.append(.optionalGroup(customizationIdentifier: "ParentWithSidebar.overflow", items: navigationBarOverflowItems))
+                }
+                navigationItem.trailingItemGroups = trailingGroups
             }
-            navigationItem.trailingItemGroups = trailingGroups
         } else {
             navigationItem.leadingItemGroups = []
             navigationItem.trailingItemGroups = []
 
             navigationItem.leftBarButtonItems = navigationBarLeadingItems
-            navigationItem.rightBarButtonItems = (navigationBarTrailingFixedItems + navigationBarOverflowItems).reversed() + [spacer]
+            navigationItem.rightBarButtonItems = (navigationBarTrailingFixedItems + navigationBarOverflowItems).reversed() + [.flexibleSpace()]
         }
     }
 

@@ -6,7 +6,7 @@ This fork is my sandbox for adding improvements to Zotero for iOS quickly, with 
 
 ## Improvements so far:
 
-1. [In progress] **Three panel view.** Like Zotero desktop (and native apps like Mail), Zotero now has three panel view on wider screens: (1) collections, (2) items in collection, (3) info for selected item.
+1. **Three panel view.** Like Zotero desktop (and native apps like Mail), Zotero now has three panel view on wider screens: (1) collections, (2) items in collection, (3) info for selected item.
 1. **Web snapshots from the share sheet.** Saving a web page from the share sheet also saves a snapshot of the page as an attachment, as the desktop version of Zotero does. I believe that web snapshot here is superior to the desktop implementation, as it brings over more WebGL graphics.
 1. **Save web snapshot from the Zotero web viewer.** When viewing a web page through URL in Zotero record, the viewer has a “save snapshot” option that will save a web snapshot and attach it to the Zotero record.
 1. **Better zoom in the snapshot viewer.** Snapshots zoom in a more consistent and functional way, with pinch, trackpad pinch and keyboard shortcuts. The change is in a [fork of zotero/reader](https://github.com/arfung/reader/tree/snapshot-pinch-zoom), the reader that desktop Zotero also uses.

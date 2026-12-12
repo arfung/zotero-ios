@@ -115,6 +115,97 @@ final class UpdatableObjectSpec: QuickSpec {
                 }
             }
 
+            context("when a submitted change is marked as synced") {
+                func createAttachment(withSubmittedChangeUuid submittedUuid: String) -> RItem {
+                    let item = RItem()
+                    item.key = "AAAAAAAA"
+                    item.rawType = ItemTypes.attachment
+                    item.customLibraryKey = .myLibrary
+                    item.dateAdded = Date()
+                    item.dateModified = item.dateAdded
+                    realm.add(item)
+
+                    let titleField = RItemField()
+                    titleField.key = FieldKeys.Item.title
+                    titleField.value = "resnet"
+                    titleField.changed = true
+                    item.fields.append(titleField)
+
+                    let filenameField = RItemField()
+                    filenameField.key = FieldKeys.Item.Attachment.filename
+                    filenameField.value = "resnet.pdf"
+                    filenameField.changed = true
+                    item.fields.append(filenameField)
+
+                    let change = RObjectChange.create(changes: RItemChanges.fields)
+                    change.identifier = submittedUuid
+                    item.changes.append(change)
+                    return item
+                }
+
+                it("keeps the changed flags of fields edited after the submission was read") {
+                    try! realm.write {
+                        let item = createAttachment(withSubmittedChangeUuid: "submitted")
+                        // Renamed while the submission was in flight.
+                        item.fields.filter(.key(FieldKeys.Item.Attachment.filename)).first?.value = "He et al. - 2015.pdf"
+                        item.changes.append(RObjectChange.create(changes: RItemChanges.fields))
+
+                        item.deleteChanges(uuids: ["submitted"], database: realm)
+                    }
+
+                    let item = realm.objects(RItem.self).first!
+                    expect(item.changedFields.contains(.fields)).to(beTrue())
+                    expect(item.updateParameters?[FieldKeys.Item.Attachment.filename] as? String).to(equal("He et al. - 2015.pdf"))
+                }
+
+                it("clears the changed flags when no field change remains") {
+                    try! realm.write {
+                        let item = createAttachment(withSubmittedChangeUuid: "submitted")
+                        item.changes.append(RObjectChange.create(changes: RItemChanges.parent))
+
+                        item.deleteChanges(uuids: ["submitted"], database: realm)
+                    }
+
+                    let item = realm.objects(RItem.self).first!
+                    expect(item.fields.filter("changed = true").count).to(equal(0))
+                    expect(item.changedFields).to(equal(.parent))
+                }
+            }
+
+            context("when renaming an attachment's file") {
+                it("records a field change, so the new filename is submitted") {
+                    try! realm.write {
+                        let item = RItem()
+                        item.key = "AAAAAAAA"
+                        item.rawType = ItemTypes.attachment
+                        item.customLibraryKey = .myLibrary
+                        item.dateAdded = Date()
+                        item.dateModified = item.dateAdded
+                        realm.add(item)
+
+                        let filenameField = RItemField()
+                        filenameField.key = FieldKeys.Item.Attachment.filename
+                        filenameField.value = "resnet.pdf"
+                        item.fields.append(filenameField)
+                    }
+
+                    let change = try! realm.write {
+                        try RenameAttachmentFilenameDbRequest(
+                            key: "AAAAAAAA",
+                            libraryId: .custom(.myLibrary),
+                            filename: "He et al. - 2015.pdf",
+                            contentType: "application/pdf",
+                            schemaController: TestControllers.schemaController
+                        ).process(in: realm)
+                    }
+
+                    let item = realm.objects(RItem.self).first!
+                    expect(change?.oldName).to(equal("resnet.pdf"))
+                    expect(item.changedFields.contains(.fields)).to(beTrue())
+                    expect(item.updateParameters?[FieldKeys.Item.Attachment.filename] as? String).to(equal("He et al. - 2015.pdf"))
+                }
+            }
+
             context("when applying My Library last-read deletions") {
                 it("throws and leaves the item's last-read value unchanged") {
                     let key = "AAAAAAAA"

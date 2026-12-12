@@ -33,6 +33,10 @@ struct RenameAttachmentFilenameDbRequest: DbResponseRequest {
         let oldFilename = field.value
         field.value = filename
         field.changed = true
+        // Record the change on its own, so that the new filename is submitted even when no other field of the attachment changed with it.
+        item.changes.append(RObjectChange.create(changes: RItemChanges.fields))
+        item.changeType = .user
+        item.dateModified = Date()
 
         return .init(key: key, oldName: oldFilename, newName: filename, contentType: contentType)
     }

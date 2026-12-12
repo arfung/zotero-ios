@@ -35,7 +35,24 @@ struct HtmlEpubSettings {
         }
     }
 
+    /// How an EPUB moves through its text. Applies only to EPUBs.
+    enum EpubPageTransition: UInt {
+        /// One page at a time.
+        case jump
+        /// The text scrolls vertically.
+        case continuous
+
+        /// Name of the flow mode in the reader.
+        var readerValue: String {
+            switch self {
+            case .jump: return "paginated"
+            case .continuous: return "scrolled"
+            }
+        }
+    }
+
     var appearance: ReaderSettings.Appearance
+    var epubPageTransition: EpubPageTransition = .jump
     var pdfScrollDirection: PdfScrollDirection = .vertical
     var pdfPageMode: PdfPageMode = .single
     /// With two pages side by side, whether the first page (usually a cover) stays alone.
@@ -61,8 +78,23 @@ struct HtmlEpubSettings {
         return HtmlEpubSettings(appearance: .automatic)
     }
 
-    func createMenuSections(isPdf: Bool = false, update: @escaping (HtmlEpubSettings) -> Void) -> [ReaderSettingsMenu.Section] {
+    func createMenuSections(isPdf: Bool = false, isEpub: Bool = false, update: @escaping (HtmlEpubSettings) -> Void) -> [ReaderSettingsMenu.Section] {
         let appearanceSection = ReaderSettingsMenu.appearanceSection(selected: appearance, select: { value in apply({ $0.appearance = value }) })
+        if isEpub {
+            return [
+                ReaderSettingsMenu.section(
+                    title: L10n.Pdf.Settings.PageTransition.title,
+                    imageName: "rectangle.portrait.on.rectangle.portrait.angled",
+                    options: [
+                        (L10n.Pdf.Settings.PageTransition.jump, EpubPageTransition.jump),
+                        (L10n.Pdf.Settings.PageTransition.continuous, EpubPageTransition.continuous)
+                    ],
+                    selected: epubPageTransition,
+                    select: { value in apply({ $0.epubPageTransition = value }) }
+                ),
+                appearanceSection
+            ]
+        }
         guard isPdf else { return [appearanceSection] }
         return [
             ReaderSettingsMenu.section(
@@ -120,7 +152,7 @@ struct HtmlEpubSettings {
 
 extension HtmlEpubSettings: Codable {
     enum Keys: String, CodingKey {
-        case appearance, pdfScrollDirection, pdfPageMode, pdfFirstPageSingle, pdfPageFitting, drawWithFinger
+        case appearance, pdfScrollDirection, pdfPageMode, pdfFirstPageSingle, pdfPageFitting, drawWithFinger, epubPageTransition
     }
 
     init(from decoder: Decoder) throws {
@@ -133,6 +165,7 @@ extension HtmlEpubSettings: Codable {
         pdfFirstPageSingle = (try? container.decode(Bool.self, forKey: .pdfFirstPageSingle)) ?? true
         pdfPageFitting = (try? container.decode(UInt.self, forKey: .pdfPageFitting)).flatMap({ PdfPageFitting(rawValue: $0) }) ?? .width
         drawWithFinger = (try? container.decode(Bool.self, forKey: .drawWithFinger)) ?? true
+        epubPageTransition = (try? container.decode(UInt.self, forKey: .epubPageTransition)).flatMap({ EpubPageTransition(rawValue: $0) }) ?? .jump
     }
 
     func encode(to encoder: Encoder) throws {
@@ -143,5 +176,6 @@ extension HtmlEpubSettings: Codable {
         try container.encode(pdfFirstPageSingle, forKey: .pdfFirstPageSingle)
         try container.encode(pdfPageFitting.rawValue, forKey: .pdfPageFitting)
         try container.encode(drawWithFinger, forKey: .drawWithFinger)
+        try container.encode(epubPageTransition.rawValue, forKey: .epubPageTransition)
     }
 }

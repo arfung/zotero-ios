@@ -749,6 +749,7 @@ struct ItemMerge {
             case "creators": changes.insert(.creators)
             case "lastRead": changes.insert(.lastRead)
             case FieldKeys.Item.Annotation.position: changes.insert(.rects)
+
             default:
                 changes.insert(.fields)
                 item.fields.filter("key = %@ AND (baseKey = nil OR baseKey != %@)", key, FieldKeys.Item.Annotation.position).first?.changed = true

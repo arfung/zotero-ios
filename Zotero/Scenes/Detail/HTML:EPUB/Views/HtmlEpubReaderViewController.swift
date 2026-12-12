@@ -1042,7 +1042,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
     }
 
     private func createSettingsMenu() -> UIMenu {
-        let sections = viewModel.state.settings.createMenuSections(isPdf: viewModel.state.isPdfDocument) { [weak self] settings in
+        let sections = viewModel.state.settings.createMenuSections(isPdf: viewModel.state.isPdfDocument, isEpub: viewModel.state.isEpubDocument) { [weak self] settings in
             self?.set(settings: settings)
         }
         var resetZoomAttributes: UIMenuElement.Attributes = .keepsMenuPresented
@@ -1876,6 +1876,9 @@ extension HtmlEpubReaderViewController: MainMenuActions {
             case .pageFitting, .pageMode, .scrollDirection:
                 return isPdf && !state.kind.isStandaloneReadingMode
 
+            case .pageTransition:
+                return state.isEpubDocument
+
             case .pageSpreads:
                 return isPdf && !state.kind.isStandaloneReadingMode && state.settings.pdfPageMode == .double
             }
@@ -1937,6 +1940,7 @@ extension HtmlEpubReaderViewController: MainMenuActions {
             case .pageMode: current = settings.pdfPageMode.rawValue
             case .pageSpreads: current = settings.pdfFirstPageSingle ? 0 : 1
             case .scrollDirection: current = settings.pdfScrollDirection.rawValue
+            case .pageTransition: current = settings.epubPageTransition.rawValue
             }
             command.state = current == value ? .on : .off
 
@@ -2028,6 +2032,10 @@ extension HtmlEpubReaderViewController: MainMenuActions {
         case .scrollDirection:
             guard let direction = HtmlEpubSettings.PdfScrollDirection(rawValue: value) else { return }
             settings.pdfScrollDirection = direction
+
+        case .pageTransition:
+            guard let transition = HtmlEpubSettings.EpubPageTransition(rawValue: value) else { return }
+            settings.epubPageTransition = transition
         }
         set(settings: settings)
     }

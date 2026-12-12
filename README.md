@@ -14,6 +14,7 @@ This fork is my sandbox for adding improvements to Zotero for iOS quickly, with 
 1. **PDFKit instead of Nutrient.** PDFs open in PDFKit, Apple's PDF framework, instead of the Nutrient (PSPDFKit) commercial SDK. A switch in `FeatureGates.xcconfig` chooses the PDF engine: PDFKit (the default), PDF.js (used by desktop Zotero) or Nutrient (used by the official Zotero for iOS). Apple Pencil ink is drawn with PencilKit.
 1. **Menus.** Added a full set of menus and menu items according to iPadOS standards.
 1. **Metadata for added files.** When you add a PDF or EPUB with Add File, Zotero looks up its metadata and creates a parent item, as the desktop version does.
+1. **EPUB reading.** Added vertical scroll for reading EPUB. Can select between page swipes and vertical scroll.
 1. **Advanced Search.** Added the advanced search dialog and functionality, matching the desktop version (Edit → Find → Advanced Search…, or the filter menu in the items list).
 1. **Look and feel.** The reader follows iOS 27's Liquid Glass conventions more closely: documents run to the top of the screen and scroll under the floating buttons, and the items list uses Liquid Glass bars. Note that these edits changed a lot of the interface code.
 1. **Citation and Bibliography.** Extensive citation and bibliography formats, copying, report generation, and export.

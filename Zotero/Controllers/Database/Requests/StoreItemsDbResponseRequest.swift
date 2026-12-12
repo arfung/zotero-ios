@@ -38,6 +38,8 @@ struct StoreItemsDbResponseRequest: DbResponseRequest {
     unowned let dateParser: DateParser
     let preferResponseData: Bool
     let denyIncorrectCreator: Bool
+    /// When given with `preferResponseData`, local changes of an item which the remote didn't change since the last sync are kept, see `ItemMergeSources`.
+    var mergeSources: ItemMergeSources?
 
     var needsWrite: Bool { return true }
 
@@ -52,7 +54,8 @@ struct StoreItemsDbResponseRequest: DbResponseRequest {
                     schemaController: self.schemaController,
                     dateParser: self.dateParser,
                     preferRemoteData: self.preferResponseData,
-                    denyIncorrectCreator: self.denyIncorrectCreator
+                    denyIncorrectCreator: self.denyIncorrectCreator,
+                    mergeSources: self.mergeSources
                 )
                 .process(in: database)
                 if let change = change {
@@ -77,6 +80,7 @@ struct StoreItemDbRequest: DbResponseRequest {
     unowned let dateParser: DateParser
     let preferRemoteData: Bool
     let denyIncorrectCreator: Bool
+    var mergeSources: ItemMergeSources?
 
     var needsWrite: Bool { return true }
 
@@ -104,6 +108,9 @@ struct StoreItemDbRequest: DbResponseRequest {
         // A local file which wasn't uploaded yet (e.g. a PDF with rotated or deleted pages) has its own `md5` and `mtime`. When newer remote changes of the item
         // still report the file which was last synced, the remote file didn't change, so the local values and the pending upload are kept until the upload finishes.
         let pendingFileFields = self.preferRemoteData ? self.pendingFileFields(of: item) : nil
+        // Local changes which the remote didn't touch since the last sync are merged into the response, so that they aren't lost and are submitted again.
+        let merge = self.preferRemoteData && !item.deleted && item.isChanged ? self.mergeSources.flatMap({ ItemMerge(item: item, response: self.response, sources: $0, schemaController: self.schemaController) }) : nil
+        let localDateModified = item.dateModified
 
         if self.preferRemoteData {
             DDLogInfo("StoreItemDbRequest: reset item (\(response.key)) internal flags")
@@ -123,12 +130,16 @@ struct StoreItemDbRequest: DbResponseRequest {
         let result = try StoreItemDbRequest.update(
             item: item,
             libraryId: libraryId,
-            with: self.response,
+            with: merge?.response ?? self.response,
             denyIncorrectCreator: self.denyIncorrectCreator,
             schemaController: self.schemaController,
             dateParser: self.dateParser,
             database: database
         )
+
+        if let merge, !merge.keptKeys.isEmpty {
+            merge.markKeptChanges(of: item, localDateModified: localDateModified)
+        }
 
         if let pendingFileFields {
             DDLogInfo("StoreItemDbRequest: keeping local file of \(response.key) which wasn't uploaded yet")
@@ -646,5 +657,163 @@ struct StoreItemDbRequest: DbResponseRequest {
         user.username = response.username
         database.add(user)
         return user
+    }
+}
+
+/// Sources for a three-way merge of downloaded items with their local changes.
+struct ItemMergeSources {
+    /// Remote JSON objects of the downloaded items, by key.
+    let remoteJsons: [String: [String: Any]]
+    /// Returns the JSON object of an item as it was last synced, which is the common base of its local and remote version, if it's cached.
+    let lastSyncedJson: (String) -> [String: Any]?
+}
+
+/// Three-way merge of an item's local changes with a newer remote version, with the last synced version as base. Local changes to parts which the remote didn't
+/// change are kept, tags and collections which were added or removed locally are added to or removed from the remote ones. When both sides changed the same part
+/// differently, the later edit (by `dateModified`) wins.
+struct ItemMerge {
+    private static let ignoredKeys: Set<String> = ["key", "version", "dateModified", "dateAdded", FieldKeys.Item.Attachment.md5, FieldKeys.Item.Attachment.mtime]
+    private static let nonFieldKeys: Set<String> = ["itemType", "deleted", "tags", "collections", "relations", "parentItem", "creators", "lastRead", FieldKeys.Item.Annotation.position]
+
+    /// Remote version with the kept local changes applied.
+    let response: ItemResponse
+    /// Keys (as in `RItem.updateParameters`) of local changes which differ from the remote version and still have to be submitted.
+    let keptKeys: Set<String>
+
+    init?(item: RItem, response: ItemResponse, sources: ItemMergeSources, schemaController: SchemaController) {
+        guard var json = sources.remoteJsons[response.key],
+              let remoteData = json["data"] as? [String: Any],
+              let baseData = sources.lastSyncedJson(response.key)?["data"] as? [String: Any],
+              let localData = item.updateParameters
+        else { return nil }
+
+        let localIsNewer = item.dateModified > response.dateModified
+        var data = remoteData
+        var kept: Set<String> = []
+
+        for (key, localValue) in localData where !Self.ignoredKeys.contains(key) {
+            // A field which the remote version doesn't have isn't valid for its item type.
+            guard Self.nonFieldKeys.contains(key) || remoteData[key] != nil else { continue }
+            let baseValue = baseData[key]
+            let remoteValue = remoteData[key]
+
+            switch key {
+            case "tags":
+                let id: ([String: Any]) -> String? = { $0["tag"] as? String }
+                if let merged = Self.mergeSets(base: Self.array(baseValue), local: Self.array(localValue), remote: Self.array(remoteValue), id: id) {
+                    data[key] = merged
+                    kept.insert(key)
+                }
+
+            case "collections":
+                let id: (String) -> String? = { $0 }
+                if let merged = Self.mergeSets(base: Self.array(baseValue), local: Self.array(localValue), remote: Self.array(remoteValue), id: id) {
+                    data[key] = merged
+                    kept.insert(key)
+                }
+
+            default:
+                guard !Self.equal(localValue, remoteValue) else { continue }
+                if Self.equal(remoteValue, baseValue) || localIsNewer {
+                    data[key] = localValue
+                    kept.insert(key)
+                } else {
+                    DDLogWarn("ItemMerge: newer remote change of \(response.key) replaced local change of \(key)")
+                }
+            }
+        }
+
+        json["data"] = data
+        guard let merged = try? ItemResponse(response: json, schemaController: schemaController) else {
+            DDLogError("ItemMerge: can't parse merged item \(response.key)")
+            return nil
+        }
+        if !kept.isEmpty {
+            DDLogInfo("ItemMerge: keeping local changes of \(response.key): \(kept.sorted())")
+        }
+        self.response = merged
+        self.keptKeys = kept
+    }
+
+    /// Records the kept local changes of an item which was updated with `response`, so that they are submitted.
+    func markKeptChanges(of item: RItem, localDateModified: Date) {
+        var changes: RItemChanges = []
+        for key in self.keptKeys {
+            switch key {
+            case "itemType": changes.insert(.type)
+            case "deleted": changes.insert(.trash)
+            case "tags": changes.insert(.tags)
+            case "collections": changes.insert(.collections)
+            case "relations": changes.insert(.relations)
+            case "parentItem": changes.insert(.parent)
+            case "creators": changes.insert(.creators)
+            case "lastRead": changes.insert(.lastRead)
+            case FieldKeys.Item.Annotation.position: changes.insert(.rects)
+            default:
+                changes.insert(.fields)
+                item.fields.filter("key = %@ AND (baseKey = nil OR baseKey != %@)", key, FieldKeys.Item.Annotation.position).first?.changed = true
+            }
+        }
+        item.changes.append(RObjectChange.create(changes: changes))
+        if localDateModified > item.dateModified {
+            item.dateModified = localDateModified
+        }
+    }
+
+    /// Applies entries added and removed locally since `base` to `remote`. Returns `nil` when the result has the same entries as `remote`.
+    private static func mergeSets<T>(base: [T], local: [T], remote: [T], id: (T) -> String?) -> [T]? {
+        let baseIds = Set(base.compactMap(id))
+        let localIds = Set(local.compactMap(id))
+        let remoteIds = Set(remote.compactMap(id))
+        let removed = baseIds.subtracting(localIds)
+        let added = localIds.subtracting(baseIds)
+        guard !removed.isDisjoint(with: remoteIds) || !added.isSubset(of: remoteIds) else { return nil }
+
+        var result = remote.filter({ id($0).flatMap({ !removed.contains($0) }) ?? true })
+        var resultIds = Set(result.compactMap(id))
+        for entry in local {
+            guard let entryId = id(entry), added.contains(entryId), !resultIds.contains(entryId) else { continue }
+            result.append(entry)
+            resultIds.insert(entryId)
+        }
+        return result
+    }
+
+    private static func array<T>(_ value: Any?) -> [T] {
+        return (value as? [T]) ?? []
+    }
+
+    /// Compares JSON values, treating missing, empty and `false` values as equal.
+    static func equal(_ lValue: Any?, _ rValue: Any?) -> Bool {
+        switch (self.normalized(lValue), self.normalized(rValue)) {
+        case (.none, .none):
+            return true
+
+        case (.some(let lValue), .some(let rValue)):
+            return lValue.isEqual(rValue)
+
+        default:
+            return false
+        }
+    }
+
+    private static func normalized(_ value: Any?) -> NSObject? {
+        guard let value, !(value is NSNull) else { return nil }
+        switch value {
+        case let string as String:
+            return string.isEmpty ? nil : string as NSString
+
+        case let number as NSNumber:
+            return number.doubleValue == 0 ? nil : number
+
+        case let array as [Any]:
+            return array.isEmpty ? nil : array as NSArray
+
+        case let dictionary as [String: Any]:
+            return dictionary.isEmpty ? nil : dictionary as NSDictionary
+
+        default:
+            return value as AnyObject as? NSObject
+        }
     }
 }

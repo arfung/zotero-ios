@@ -167,13 +167,25 @@ final class SyncBatchProcessor {
         case .item, .trash:
             let (items, objects, errors) = try Parsing.parse(response: jsonObject, createResponse: { try ItemResponse(response: $0, schemaController: self.schemaController) })
 
-            // Cache JSONs locally for later use (in CR)
-            self.storeIndividualObjects(from: objects, type: .item, libraryId: libraryId)
-
-            // BETA: - forcing preferResponseData to true for beta, it should be false here so that we report conflicts
-            let request = StoreItemsDbResponseRequest(responses: items, schemaController: self.schemaController, dateParser: self.dateParser, preferResponseData: true, denyIncorrectCreator: true)
+            // BETA: - forcing preferResponseData to true for beta, it should be false here so that we report conflicts.
+            // Remote data wins, but local changes which the remote didn't touch since the last sync are merged in (with the cached JSONs as base) and submitted afterwards.
+            let mergeSources = ItemMergeSources(
+                remoteJsons: Dictionary(objects.compactMap({ object in (object["key"] as? String).flatMap({ ($0, object) }) }), uniquingKeysWith: { _, last in last }),
+                lastSyncedJson: { [weak self] key in self?.cachedJsonObject(for: .item, libraryId: libraryId, key: key) }
+            )
+            let request = StoreItemsDbResponseRequest(
+                responses: items,
+                schemaController: self.schemaController,
+                dateParser: self.dateParser,
+                preferResponseData: true,
+                denyIncorrectCreator: true,
+                mergeSources: mergeSources
+            )
             let response = try self.dbStorage.perform(request: request, on: self.storageQueue, invalidateRealm: true)
             let failedKeys = self.failedKeys(from: expectedKeys, parsedKeys: items.map({ $0.key }), errors: errors)
+
+            // Cache JSONs locally for later use (in CR). This is done after storing them, because the previously cached JSONs are the base for merging local changes.
+            self.storeIndividualObjects(from: objects, type: .item, libraryId: libraryId)
 
             self.renameExistingFiles(changes: response.changedFilenames, libraryId: libraryId)
 
@@ -208,6 +220,12 @@ final class SyncBatchProcessor {
                 try? self.fileStorage.remove(oldFile)
             }
         }
+    }
+
+    private func cachedJsonObject(for type: SyncObject, libraryId: LibraryIdentifier, key: String) -> [String: Any]? {
+        let file = Files.jsonCacheFile(for: type, libraryId: libraryId, key: key)
+        guard self.fileStorage.has(file), let data = try? self.fileStorage.read(file) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any]
     }
 
     private func storeIndividualObjects(from jsonObjects: [[String: Any]], type: SyncObject, libraryId: LibraryIdentifier) {

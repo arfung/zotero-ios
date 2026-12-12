@@ -29,6 +29,16 @@ struct PDFReaderLayout {
 
     static let sidebarColumnWidth: CGFloat = 320
     private static let minSidebarColumnWidth: CGFloat = 260
+    /// Limits of the width the person can give the sidebar by dragging its edge.
+    private static let minResizedSidebarWidth: CGFloat = 220
+    private static let minDocumentWidthBesideSidebar: CGFloat = 320
+
+    /// Width of a sidebar beside the document which the person resized to `width`, in a view of the given width. The document keeps a
+    /// usable width.
+    static func resizedSidebarWidth(_ width: CGFloat, forViewWidth viewWidth: CGFloat) -> CGFloat {
+        let maxWidth = max(minResizedSidebarWidth, min(viewWidth - minDocumentWidthBesideSidebar, (viewWidth * 0.6).rounded()))
+        return min(maxWidth, max(minResizedSidebarWidth, width.rounded()))
+    }
 
     // Annotation
     static let annotationLayout = AnnotationViewLayout(type: .cell)

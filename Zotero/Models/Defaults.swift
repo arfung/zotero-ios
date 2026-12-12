@@ -170,6 +170,10 @@ final class Defaults {
 
     // MARK: - HTML / Epub Settings
 
+    /// Width the person gave the reader sidebar by dragging its edge. 0 while they haven't.
+    @UserDefault(key: "ReaderSidebarWidth", defaultValue: 0)
+    var readerSidebarWidth: Double
+
     @CodableUserDefault(key: "HtmlEpubReaderSettings", defaultValue: HtmlEpubSettings.default, encoder: Defaults.jsonEncoder, decoder: Defaults.jsonDecoder, defaults: .standard)
     var htmlEpubSettings: HtmlEpubSettings
 

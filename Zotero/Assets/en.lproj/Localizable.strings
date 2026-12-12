@@ -273,12 +273,13 @@
 "item_detail.add_attachment" = "Add attachment";
 "item_detail.save_snapshot" = "Save snapshot of webpage";
 "item_detail.saving_snapshot" = "Saving snapshot…";
-"webpage_browser.save_and_open" = "Save and Open";
-"webpage_browser.open_snapshot" = "Open";
+"webpage_browser.open" = "Open";
+"webpage_browser.open_snapshot" = "Open Snapshot";
 "webpage_browser.saved" = "Snapshot saved";
 "webpage_browser.more" = "More";
 "webpage_browser.copy_link" = "Copy Link";
 "webpage_browser.find_on_page" = "Find on Page";
+"webpage_browser.text_size" = "Text Size";
 "webpage_browser.smaller_text" = "Smaller Text";
 "webpage_browser.larger_text" = "Larger Text";
 "webpage_browser.actual_size" = "Actual Size";

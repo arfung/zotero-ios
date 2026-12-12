@@ -52,6 +52,17 @@ protocol ParentWithSidebarController: UIViewController {
     func add(controller: UIViewController)
 }
 
+extension UIViewController {
+    /// Whether the navigation bar shares its row with the status bar, which leaves room for only a few buttons. On the outer screen of
+    /// iPhone Duo the status bar sits in the top trailing corner, beside the navigation bar, and the window keeps a safe area inset on
+    /// that side; no other iPhone window is taller than wide and has a side inset.
+    var isNavigationBarSharingRowWithStatusBar: Bool {
+        guard traitCollection.userInterfaceIdiom == .phone, let window = view.window else { return false }
+        let insets = window.safeAreaInsets
+        return window.bounds.height > window.bounds.width && (insets.left > 0 || insets.right > 0)
+    }
+}
+
 extension ParentWithSidebarController {
     var windowSize: CGSize {
         return view.window?.bounds.size ?? navigationController?.view.frame.size ?? .zero
@@ -118,15 +129,6 @@ extension ParentWithSidebarController {
 
     var isSidebarVisible: Bool {
         return sidebarControllerLeft?.constant == 0
-    }
-
-    /// Whether the navigation bar shares its row with the status bar, which leaves room for only a few buttons. On the outer screen of
-    /// iPhone Duo the status bar sits in the top trailing corner, beside the navigation bar, and the window keeps a safe area inset on
-    /// that side; no other iPhone window is taller than wide and has a side inset.
-    var isNavigationBarSharingRowWithStatusBar: Bool {
-        guard traitCollection.userInterfaceIdiom == .phone, let window = view.window else { return false }
-        let insets = window.safeAreaInsets
-        return window.bounds.height > window.bounds.width && (insets.left > 0 || insets.right > 0)
     }
 
     /// A "•••" button with a menu of the given bar buttons, each shown as it would be in the system overflow menu.

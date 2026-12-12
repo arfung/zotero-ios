@@ -14,6 +14,34 @@ import CocoaLumberjackSwift
 /// close pop-ups first, and the snapshot keeps the page as it's shown. Sign-ins are kept in the app's website data, so the site is still signed
 /// in the next time.
 final class WebpageSnapshotBrowserViewController: UIViewController {
+    /// Actions shown in the navigation bar when there's room for them, otherwise in the More menu.
+    private enum BarAction: CaseIterable {
+        case back, forward, reload, share, copyLink, find, textSize, contentMode, openInBrowser
+
+        /// Actions in the order they keep their place in the bar as it narrows: the last moves to the More menu first.
+        static let priority: [BarAction] = [.back, .forward, .reload, .share, .openInBrowser, .find, .textSize, .copyLink, .contentMode]
+        /// Actions that keep their place even if the page's host then doesn't fit in the bar.
+        static let essential: [BarAction] = [.back, .forward]
+        /// Actions shown as icons before the title, after closing, in visual order.
+        static let leadingIcons: [BarAction] = [.back, .forward, .reload]
+        /// Actions shown as icons after the title, in visual order. The More button follows them.
+        static let trailingIcons: [BarAction] = [.share, .copyLink, .find, .textSize, .contentMode]
+    }
+
+    /// Estimated sizes of the navigation bar's contents, a little generous so that what's shown isn't squeezed. The bar puts neighbouring
+    /// icons in one group and each text button in a group of its own.
+    private enum BarMetrics {
+        static let margin: CGFloat = 16
+        static let spacing: CGFloat = 12
+        static let iconWidth: CGFloat = 52
+        static let groupPadding: CGFloat = 4
+        static let textPadding: CGFloat = 40
+        /// Room for the page's host, shortened if need be. With less, the bar doesn't show it.
+        static let minTitleWidth: CGFloat = 120
+        /// Width of the navigation bar beside the status bar, where they share a row, as on the outer screen of iPhone Duo.
+        static let widthBesideStatusBar: CGFloat = 270
+    }
+
     /// Text sizes to step through, as in Safari.
     private static let pageZooms: [CGFloat] = [0.5, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 2.5, 3]
 
@@ -28,13 +56,12 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
     private let statusActivityIndicator: UIActivityIndicatorView
     private let statusImageView: UIImageView
     private let statusLabel: UILabel
+    private var closeItem: UIBarButtonItem?
     private var saveItem: UIBarButtonItem?
     private var moreItem: UIBarButtonItem?
-    private var backItem: UIBarButtonItem?
-    private var forwardItem: UIBarButtonItem?
-    private var shareItem: UIBarButtonItem?
-    private var openInBrowserItem: UIBarButtonItem?
-    private var reloadItem: UIBarButtonItem?
+    private var barItems: [BarAction: UIBarButtonItem] = [:]
+    /// Actions shown in the navigation bar, `nil` before the bar is first laid out. The others are in the More menu.
+    private var shownActions: Set<BarAction>?
     private var observations: [NSKeyValueObservation] = []
     private var saveTask: Task<Void, Never>?
     /// The snapshot saved of the page shown, and the page's URL.
@@ -90,8 +117,11 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
 #endif
             webView.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(webView)
+            // The page scrolls under the navigation bar, which shows it through its glass and blurs it at the edge. The page starts below
+            // the bar, as the web view insets its content by the safe area.
+            setContentScrollView(webView.scrollView, for: .top)
             NSLayoutConstraint.activate([
-                webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+                webView.topAnchor.constraint(equalTo: view.topAnchor),
                 webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
                 webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 webView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
@@ -135,49 +165,46 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
         }
 
         func setupBarItems() {
-            navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
+            closeItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
                 self?.close()
             })
-            let saveItem = UIBarButtonItem(title: L10n.save, style: .done, target: nil, action: nil)
+            saveItem = UIBarButtonItem(title: L10n.save, style: .done, target: nil, action: nil)
+            updateSaveItem()
             let moreItem = UIBarButtonItem(
-                image: UIImage(systemName: "ellipsis.circle"),
+                image: UIImage(systemName: "ellipsis"),
                 menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
                     completion(self?.moreMenuElements() ?? [])
                 }])
             )
             moreItem.accessibilityLabel = L10n.WebpageBrowser.more
-            navigationItem.rightBarButtonItems = [saveItem, moreItem]
-            self.saveItem = saveItem
             self.moreItem = moreItem
-            updateSaveItem()
 
-            let backItem = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), primaryAction: UIAction { [weak self] _ in
-                self?.webView.goBack()
-            })
-            backItem.accessibilityLabel = L10n.back
-            let forwardItem = UIBarButtonItem(image: UIImage(systemName: "chevron.forward"), primaryAction: UIAction { [weak self] _ in
-                self?.webView.goForward()
-            })
-            forwardItem.accessibilityLabel = L10n.forward
-            let shareItem = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), primaryAction: UIAction { [weak self] _ in
-                self?.share()
-            })
-            shareItem.accessibilityLabel = L10n.share
-            let openInBrowserItem = UIBarButtonItem(image: UIImage(systemName: "safari"), primaryAction: UIAction { [weak self] _ in
-                guard let self else { return }
-                UIApplication.shared.open(pageUrl)
-            })
-            openInBrowserItem.accessibilityLabel = L10n.WebpageBrowser.openInBrowser
-            let reloadItem = UIBarButtonItem(image: UIImage(systemName: "arrow.clockwise"), primaryAction: UIAction { [weak self] _ in
-                self?.webView.reload()
-            })
-            reloadItem.accessibilityLabel = L10n.WebpageBrowser.reload
-            toolbarItems = [backItem, forwardItem, .flexibleSpace(), shareItem, .flexibleSpace(), openInBrowserItem, reloadItem]
-            self.backItem = backItem
-            self.forwardItem = forwardItem
-            self.shareItem = shareItem
-            self.openInBrowserItem = openInBrowserItem
-            self.reloadItem = reloadItem
+            for action in BarAction.allCases {
+                let item: UIBarButtonItem
+                switch action {
+                case .openInBrowser:
+                    // Opening the page in the browser is common enough to name; the More menu says where it opens.
+                    item = UIBarButtonItem(primaryAction: UIAction(title: L10n.WebpageBrowser.open) { [weak self] _ in
+                        self?.openInBrowser()
+                    })
+
+                case .textSize:
+                    item = UIBarButtonItem(
+                        image: UIImage(systemName: "textformat.size"),
+                        menu: UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+                            completion(self.flatMap({ [$0.textSizeMenu()] }) ?? [])
+                        }])
+                    )
+
+                case .back, .forward, .reload, .share, .copyLink, .find, .contentMode:
+                    let barAction = menuAction(for: action)
+                    item = UIBarButtonItem(image: barAction.image, primaryAction: barAction)
+                    item.title = nil
+                }
+                item.accessibilityLabel = title(for: action)
+                barItems[action] = item
+            }
+            updateContentModeItem()
         }
 
         func observeWebView() {
@@ -192,10 +219,12 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
                     }
                 },
                 webView.observe(\.canGoBack, options: [.initial, .new]) { [weak self] webView, _ in
-                    self?.backItem?.isEnabled = webView.canGoBack
+                    guard let self else { return }
+                    barItems[.back]?.isEnabled = webView.canGoBack && saveTask == nil
                 },
                 webView.observe(\.canGoForward, options: [.initial, .new]) { [weak self] webView, _ in
-                    self?.forwardItem?.isEnabled = webView.canGoForward
+                    guard let self else { return }
+                    barItems[.forward]?.isEnabled = webView.canGoForward && saveTask == nil
                 },
                 webView.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] webView, _ in
                     guard let self else { return }
@@ -206,9 +235,182 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
         }
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        navigationController?.setToolbarHidden(false, animated: false)
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateNavigationItems()
+    }
+
+    // MARK: - Navigation bar
+
+    /// Shows as many actions in the navigation bar as fit beside closing, saving and the page's host, in order of priority, and the rest in
+    /// the More menu. Going back and forward stay in the bar in place of the host where there isn't room for both. Only plain bar buttons
+    /// are used: with a custom view in a bar that's too narrow, the system collapses every button.
+    private func updateNavigationItems() {
+        guard let closeItem, let saveItem, let moreItem, view.window != nil else { return }
+        let availableWidth = navigationBarWidth
+        var shown = Set(BarAction.allCases)
+        for action in BarAction.priority.reversed() where !BarAction.essential.contains(action) && width(showing: shown, withTitle: true) > availableWidth {
+            shown.remove(action)
+        }
+        for action in BarAction.essential.reversed() where width(showing: shown, withTitle: false) > availableWidth {
+            shown.remove(action)
+        }
+        guard shown != shownActions else { return }
+        shownActions = shown
+
+        let items: ([BarAction]) -> [UIBarButtonItem] = { [weak self] actions in
+            actions.filter(shown.contains).compactMap({ self?.barItems[$0] })
+        }
+        navigationItem.leftBarButtonItems = [closeItem] + items(BarAction.leadingIcons)
+        // The first item is the rightmost.
+        var rightItems = [saveItem] + items([.openInBrowser])
+        if shown.count < BarAction.allCases.count {
+            rightItems.append(moreItem)
+        }
+        navigationItem.rightBarButtonItems = rightItems + items(BarAction.trailingIcons).reversed()
+    }
+
+    /// Width the navigation bar's buttons and title can take, without the window's controls in its corner, or beside the status bar where
+    /// they share a row.
+    private var navigationBarWidth: CGFloat {
+        var width = view.bounds.width
+        if #available(iOS 26.0, *) {
+            let insets = view.edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
+            width -= insets.left + insets.right
+        }
+        if isNavigationBarSharingRowWithStatusBar {
+            width = min(width, BarMetrics.widthBesideStatusBar)
+        }
+        return width
+    }
+
+    /// Estimated width of the navigation bar with the given actions shown, and room for the page's host if asked.
+    private func width(showing shown: Set<BarAction>, withTitle: Bool) -> CGFloat {
+        func iconGroupWidth(count: Int) -> CGFloat {
+            return CGFloat(count) * BarMetrics.iconWidth + BarMetrics.groupPadding
+        }
+
+        func textWidth(_ text: String?, weight: UIFont.Weight) -> CGFloat {
+            let font = UIFont.systemFont(ofSize: UIFont.labelFontSize, weight: weight)
+            return ceil(((text ?? "") as NSString).size(withAttributes: [.font: font]).width) + BarMetrics.textPadding
+        }
+
+        var groups = [iconGroupWidth(count: 1)]
+        let leadingCount = BarAction.leadingIcons.filter(shown.contains).count
+        if leadingCount > 0 {
+            groups.append(iconGroupWidth(count: leadingCount))
+        }
+        let iconCount = BarAction.trailingIcons.filter(shown.contains).count + (shown.count < BarAction.allCases.count ? 1 : 0)
+        if iconCount > 0 {
+            groups.append(iconGroupWidth(count: iconCount))
+        }
+        if shown.contains(.openInBrowser) {
+            groups.append(textWidth(L10n.WebpageBrowser.open, weight: .regular))
+        }
+        groups.append(textWidth(saveItem?.title, weight: .semibold))
+        // The title sits between the groups, so there's a space on each side of it.
+        return 2 * BarMetrics.margin + groups.reduce(0, +) + CGFloat(groups.count) * BarMetrics.spacing + (withTitle ? BarMetrics.minTitleWidth : 0)
+    }
+
+    private func title(for action: BarAction) -> String {
+        switch action {
+        case .back:
+            return L10n.back
+
+        case .forward:
+            return L10n.forward
+
+        case .reload:
+            return L10n.WebpageBrowser.reload
+
+        case .share:
+            return L10n.share
+
+        case .copyLink:
+            return L10n.WebpageBrowser.copyLink
+
+        case .find:
+            return L10n.WebpageBrowser.findOnPage
+
+        case .textSize:
+            return L10n.WebpageBrowser.textSize
+
+        case .contentMode:
+            return showsDesktopWebsite ? L10n.WebpageBrowser.requestMobile : L10n.WebpageBrowser.requestDesktop
+
+        case .openInBrowser:
+            return L10n.WebpageBrowser.openInBrowser
+        }
+    }
+
+    /// The action as a menu item, also the bar button's action for an icon. Text size is a menu of its own, see `textSizeMenu()`.
+    private func menuAction(for action: BarAction) -> UIAction {
+        let imageName: String
+        let handler: () -> Void
+        switch action {
+        case .back:
+            imageName = "chevron.backward"
+            handler = { [weak self] in self?.webView.goBack() }
+
+        case .forward:
+            imageName = "chevron.forward"
+            handler = { [weak self] in self?.webView.goForward() }
+
+        case .reload:
+            imageName = "arrow.clockwise"
+            handler = { [weak self] in self?.webView.reload() }
+
+        case .share:
+            imageName = "square.and.arrow.up"
+            handler = { [weak self] in self?.share() }
+
+        case .copyLink:
+            imageName = "link"
+            handler = { [weak self] in
+                guard let self else { return }
+                UIPasteboard.general.url = pageUrl
+            }
+
+        case .find:
+            imageName = "doc.text.magnifyingglass"
+            handler = { [weak self] in self?.webView.findInteraction?.presentFindNavigator(showingReplace: false) }
+
+        case .textSize:
+            imageName = "textformat.size"
+            handler = {}
+
+        case .contentMode:
+            imageName = showsDesktopWebsite ? "iphone" : "desktopcomputer"
+            handler = { [weak self] in self?.toggleContentMode() }
+
+        case .openInBrowser:
+            imageName = "safari"
+            handler = { [weak self] in self?.openInBrowser() }
+        }
+        return UIAction(title: title(for: action), image: UIImage(systemName: imageName)) { _ in handler() }
+    }
+
+    /// The actions that aren't in the navigation bar.
+    private func moreMenuElements() -> [UIMenuElement] {
+        let hidden = Set(BarAction.allCases).subtracting(shownActions ?? [])
+        func actions(_ actions: [BarAction]) -> [UIAction] {
+            return actions.filter(hidden.contains).map { action in
+                let barAction = self.menuAction(for: action)
+                if (action == .back && !self.webView.canGoBack) || (action == .forward && !self.webView.canGoForward) {
+                    barAction.attributes = .disabled
+                }
+                return barAction
+            }
+        }
+        var elements: [UIMenuElement] = [
+            UIMenu(options: .displayInline, children: actions([.back, .forward, .reload])),
+            UIMenu(options: .displayInline, children: actions([.openInBrowser, .share, .copyLink, .find]))
+        ]
+        if hidden.contains(.textSize) {
+            elements.append(textSizeMenu())
+        }
+        elements.append(UIMenu(options: .displayInline, children: actions([.contentMode])))
+        return elements
     }
 
     // MARK: - Actions
@@ -228,35 +430,16 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
             }
         } else {
             saveItem.primaryAction = UIAction(title: L10n.save) { [weak self] _ in
-                self?.saveSnapshot(andOpen: false)
+                self?.saveSnapshot()
             }
         }
         saveItem.style = .done
+        // The button's title changes its width.
+        updateNavigationItems()
     }
 
-    private func moreMenuElements() -> [UIMenuElement] {
-        let isSaving = saveTask != nil
-        var elements: [UIMenuElement] = []
-
-        if saved == nil {
-            let saveAndOpen = UIAction(title: L10n.WebpageBrowser.saveAndOpen, image: UIImage(systemName: "doc.richtext")) { [weak self] _ in
-                self?.saveSnapshot(andOpen: true)
-            }
-            if isSaving {
-                saveAndOpen.attributes = .disabled
-            }
-            elements.append(UIMenu(options: .displayInline, children: [saveAndOpen]))
-        }
-
-        let copyLink = UIAction(title: L10n.WebpageBrowser.copyLink, image: UIImage(systemName: "link")) { [weak self] _ in
-            guard let self else { return }
-            UIPasteboard.general.url = pageUrl
-        }
-        let find = UIAction(title: L10n.WebpageBrowser.findOnPage, image: UIImage(systemName: "doc.text.magnifyingglass")) { [weak self] _ in
-            self?.webView.findInteraction?.presentFindNavigator(showingReplace: false)
-        }
-        elements.append(UIMenu(options: .displayInline, children: [copyLink, find]))
-
+    /// Smaller text, the current size (which goes back to actual size) and larger text, in one row.
+    private func textSizeMenu() -> UIMenu {
         let zoom = webView.pageZoom
         let smaller = UIAction(title: L10n.WebpageBrowser.smallerText, image: UIImage(systemName: "textformat.size.smaller")) { [weak self] _ in
             self?.setPageZoom(Self.pageZooms.last(where: { $0 < zoom - 0.001 }))
@@ -274,20 +457,25 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
         if zoom >= Self.pageZooms[Self.pageZooms.count - 1] - 0.001 {
             larger.attributes = .disabled
         }
-        let textSize = UIMenu(options: .displayInline, children: [smaller, actualSize, larger])
-        textSize.preferredElementSize = .small
-        elements.append(textSize)
+        let menu = UIMenu(options: .displayInline, children: [smaller, actualSize, larger])
+        menu.preferredElementSize = .small
+        return menu
+    }
 
-        let showsDesktop = (effectiveContentMode ?? (traitCollection.horizontalSizeClass == .regular ? .desktop : .mobile)) == .desktop
-        let contentModeAction = UIAction(
-            title: showsDesktop ? L10n.WebpageBrowser.requestMobile : L10n.WebpageBrowser.requestDesktop,
-            image: UIImage(systemName: showsDesktop ? "iphone" : "desktopcomputer")
-        ) { [weak self] _ in
-            self?.contentMode = showsDesktop ? .mobile : .desktop
-            self?.webView.reload()
-        }
-        elements.append(UIMenu(options: .displayInline, children: [contentModeAction]))
-        return elements
+    /// Whether the page is shown as on a computer rather than on a phone.
+    private var showsDesktopWebsite: Bool {
+        return (effectiveContentMode ?? (traitCollection.horizontalSizeClass == .regular ? .desktop : .mobile)) == .desktop
+    }
+
+    private func updateContentModeItem() {
+        let action = menuAction(for: .contentMode)
+        barItems[.contentMode]?.image = action.image
+        barItems[.contentMode]?.accessibilityLabel = action.title
+    }
+
+    private func toggleContentMode() {
+        contentMode = showsDesktopWebsite ? .mobile : .desktop
+        webView.reload()
     }
 
     private func setPageZoom(_ zoom: CGFloat?) {
@@ -295,15 +483,19 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
         webView.pageZoom = zoom
     }
 
+    private func openInBrowser() {
+        UIApplication.shared.open(pageUrl)
+    }
+
     private func share() {
         let controller = UIActivityViewController(activityItems: [pageUrl], applicationActivities: nil)
-        controller.popoverPresentationController?.sourceItem = shareItem
+        controller.popoverPresentationController?.sourceItem = (shownActions?.contains(.share) == true ? barItems[.share] : nil) ?? moreItem
         present(controller, animated: true)
     }
 
     // MARK: - Saving
 
-    private func saveSnapshot(andOpen: Bool) {
+    private func saveSnapshot() {
         guard saveTask == nil else { return }
         DDLogInfo("WebpageSnapshotBrowserViewController: save snapshot")
         set(isSaving: true)
@@ -317,11 +509,7 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
                 set(isSaving: false)
                 saved = (attachment, webView.url)
                 updateSaveItem()
-                if andOpen {
-                    open(attachment, self)
-                } else {
-                    showSavedStatus()
-                }
+                showSavedStatus()
             } catch {
                 guard !Task.isCancelled else { return }
                 DDLogError("WebpageSnapshotBrowserViewController: could not save snapshot - \(error)")
@@ -340,11 +528,11 @@ final class WebpageSnapshotBrowserViewController: UIViewController {
         }
         webView.isUserInteractionEnabled = !isSaving
         navigationController?.isModalInPresentation = isSaving
-        for item in [saveItem, moreItem, shareItem, openInBrowserItem, reloadItem] {
+        for item in [saveItem, moreItem] + Array(barItems.values) {
             item?.isEnabled = !isSaving
         }
-        backItem?.isEnabled = !isSaving && webView.canGoBack
-        forwardItem?.isEnabled = !isSaving && webView.canGoForward
+        barItems[.back]?.isEnabled = !isSaving && webView.canGoBack
+        barItems[.forward]?.isEnabled = !isSaving && webView.canGoForward
     }
 
     private func showStatus(text: String, isActivity: Bool) {
@@ -407,6 +595,7 @@ extension WebpageSnapshotBrowserViewController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         effectiveContentMode = navigation.effectiveContentMode
+        updateContentModeItem()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

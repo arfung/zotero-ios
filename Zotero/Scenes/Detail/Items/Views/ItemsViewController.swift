@@ -244,6 +244,34 @@ final class ItemsViewController: BaseItemsViewController {
         }
     }
 
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        updateItemDetailPlacement()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // The list may have been reloaded while covered, e.g. by the reader.
+        handler?.updateInspectedSelection()
+    }
+
+    // MARK: - Item info
+
+    /// Follows the split view, which shows the item info beside the list while it isn't collapsed.
+    func updateItemDetailPlacement() {
+        guard let handler else { return }
+        let mainController = splitViewController as? MainViewController
+        handler.showsItemDetailBeside = mainController?.showsItemDetailInInspector ?? false
+        if handler.showsItemDetailBeside {
+            handler.inspectedKey = mainController?.inspectedItemDetailController?.key
+        }
+    }
+
+    /// The item info beside the list shows the item, or nothing.
+    func inspectorDidShow(itemKey: String?) {
+        handler?.inspectedKey = itemKey
+    }
+
     // MARK: - Actions
 
     // MARK: - Menu bar

@@ -24,7 +24,7 @@ final class ItemDetailTitleContentView: UIView {
         disposeBag = DisposeBag()
         super.init(frame: frame)
         setup()
-        backgroundColor = .systemBackground
+        backgroundColor = .clear
         isAccessibilityElement = false
         setupBottomConstraint()
         setupObservers()
@@ -40,6 +40,7 @@ final class ItemDetailTitleContentView: UIView {
             textView.textContainerInset = UIEdgeInsets()
             textView.textContainer.lineFragmentPadding = 0
             textView.isScrollEnabled = false
+            textView.backgroundColor = .clear
             textView.translatesAutoresizingMaskIntoConstraints = false
             addSubview(textView)
             self.textView = textView

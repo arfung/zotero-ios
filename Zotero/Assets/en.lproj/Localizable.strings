@@ -120,6 +120,7 @@
 "items.search_title" = "Search Items";
 "items.select_all" = "Select All";
 "items.deselect_all" = "Deselect All";
+"items.no_item_selected" = "No Item Selected";
 "items.sort_by" = "Sort By";
 "items.sort_order" = "Sort Order";
 "items.ascending" = "Ascending";
@@ -713,6 +714,7 @@
 "accessibility.collections.search_collections" = "Search collections";
 "accessibility.collections.expand_all_collections" = "Expand all collections";
 "accessibility.items.open_item" = "Open item info";
+"accessibility.items.open_attachment" = "Open attachment";
 "accessibility.items.select_items" = "Select items";
 "accessibility.items.select_all_items" = "Select All Items";
 "accessibility.items.deselect_all_items" = "Deselect All Items";

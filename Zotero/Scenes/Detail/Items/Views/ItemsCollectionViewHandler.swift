@@ -72,6 +72,26 @@ final class ItemsCollectionViewHandler: NSObject {
 
     private var reloadAnimationsDisabled: Bool
 
+    /// Whether the item info is beside the list. A tap on an item then selects it and shows its info, and its attachment or link opens from
+    /// the icon at the row's end or with a double tap. Attachments and notes under an expanded item still open with a tap.
+    var showsItemDetailBeside = false {
+        didSet {
+            guard showsItemDetailBeside != oldValue else { return }
+            if !showsItemDetailBeside {
+                inspectedKey = nil
+            }
+            // The rows' info buttons and icons change.
+            collectionView.reconfigureItems(at: collectionView.indexPathsForVisibleItems)
+        }
+    }
+
+    /// The item whose info is beside the list, whose row stays selected.
+    var inspectedKey: String? {
+        didSet {
+            updateInspectedSelection()
+        }
+    }
+
     var isEditing: Bool {
         return collectionView.isEditing
     }
@@ -112,6 +132,7 @@ final class ItemsCollectionViewHandler: NSObject {
 
     func reloadAll() {
         collectionView.reloadData()
+        updateInspectedSelection()
     }
 
     /// Updates the rows. `deletions` and `modifications` are rows before the update, `insertions` rows after it.
@@ -129,6 +150,7 @@ final class ItemsCollectionViewHandler: NSObject {
             // Simple reload will suffice.
             updateSnapshot()
             collectionView.reloadData()
+            updateInspectedSelection()
             completion?()
             return
         }
@@ -138,7 +160,9 @@ final class ItemsCollectionViewHandler: NSObject {
             collectionView.deleteItems(at: deletions)
             collectionView.reloadItems(at: modifications)
             collectionView.insertItems(at: insertions)
-        }, completion: { _ in
+        }, completion: { [weak self] _ in
+            // Reloaded rows lose their selection.
+            self?.updateInspectedSelection()
             completion?()
         })
         if !reconfigurations.isEmpty {
@@ -223,11 +247,13 @@ final class ItemsCollectionViewHandler: NSObject {
 
     func set(editing: Bool, animated: Bool) {
         guard collectionView.isEditing != editing else { return }
-        if !editing {
-            // Unlike a table view, a collection view keeps its selection when editing ends.
-            deselectAll()
-        }
+        // Unlike a table view, a collection view keeps its selection when editing starts and ends.
+        // Selecting starts with no rows selected, and afterwards the row whose info is beside the list is selected again.
+        deselectAll()
         collectionView.isEditing = editing
+        if !editing {
+            updateInspectedSelection()
+        }
     }
 
     func updateCell(key: String, withAccessory accessory: ItemCellModel.Accessory?) {
@@ -239,13 +265,28 @@ final class ItemsCollectionViewHandler: NSObject {
     }
 
     func performTapAction(forIndexPath indexPath: IndexPath) {
-        guard let action = dataSource.tapAction(for: indexPath) else {
+        guard var action = dataSource.tapAction(for: indexPath) else {
             collectionView.deselectItem(at: indexPath, animated: true)
+            updateInspectedSelection()
             return
         }
+        if let object = objectSelectedForItemDetail(at: indexPath) {
+            switch action {
+            case .attachment, .doi, .url:
+                action = .metadata(object)
+
+            case .metadata, .note, .selectItem, .deselectItem:
+                break
+            }
+        }
         switch action {
+        case .metadata where showsItemDetailBeside && !collectionView.isEditing:
+            // The row stays selected while its info is shown.
+            break
+
         case .attachment, .doi, .metadata, .note, .url:
             collectionView.deselectItem(at: indexPath, animated: true)
+            updateInspectedSelection()
 
         case .selectItem:
             break
@@ -255,6 +296,56 @@ final class ItemsCollectionViewHandler: NSObject {
             return
         }
         delegate.process(tapAction: action)
+    }
+
+    /// Opens the attachment or the link of the row's item, or the item's info when it has neither.
+    func performOpenAction(forIndexPath indexPath: IndexPath) {
+        guard !collectionView.isEditing, let action = dataSource.tapAction(for: indexPath) else { return }
+        delegate.process(tapAction: action)
+    }
+
+    /// The item of the row, when a tap on the row selects it to show its info beside the list instead of opening it.
+    private func objectSelectedForItemDetail(at indexPath: IndexPath) -> ItemsTableViewObject? {
+        guard showsItemDetailBeside,
+              !collectionView.isEditing,
+              let data = dataSource.cellData(at: indexPath.item),
+              !data.isChild,
+              let object = dataSource.object(at: indexPath.item),
+              !object.isNote
+        else { return nil }
+        return object
+    }
+
+    /// Selects the row of the item whose info is beside the list, and only that one.
+    func updateInspectedSelection() {
+        guard !collectionView.isEditing else { return }
+        guard showsItemDetailBeside, let inspectedKey else {
+            deselectAll()
+            return
+        }
+        for indexPath in collectionView.indexPathsForVisibleItems {
+            let isInspected = dataSource.object(at: indexPath.item)?.key == inspectedKey
+            let isSelected = collectionView.indexPathsForSelectedItems?.contains(indexPath) ?? false
+            if isInspected {
+                // A row reloaded while the list was covered, e.g. by the reader, can be selected in the list but not look it.
+                if isSelected && collectionView.cellForItem(at: indexPath)?.isSelected == false {
+                    collectionView.deselectItem(at: indexPath, animated: false)
+                    collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
+                } else if !isSelected {
+                    collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
+                }
+            } else if isSelected {
+                collectionView.deselectItem(at: indexPath, animated: false)
+            }
+        }
+    }
+
+    @objc private func doubleTapped(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended,
+              let indexPath = collectionView.indexPathForItem(at: recognizer.location(in: collectionView)),
+              objectSelectedForItemDetail(at: indexPath) != nil
+        else { return }
+        performOpenAction(forIndexPath: indexPath)
     }
 
     /// Selects the rows of the selected items.
@@ -292,6 +383,11 @@ final class ItemsCollectionViewHandler: NSObject {
         // keyboardDismissMode is device based, regardless of horizontal size class.
         collectionView.keyboardDismissMode = collectionView.traitCollection.userInterfaceIdiom == .phone ? .interactive : .none
         collectionView.shouldGroupAccessibilityChildren = true
+        // With the item info beside the list, a tap selects an item and a double tap opens it.
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.delaysTouchesEnded = false
+        collectionView.addGestureRecognizer(doubleTap)
 
         cellRegistration = UICollectionView.CellRegistration<ItemCell, Int> { [weak self] cell, _, row in
             guard let self, let data = dataSource.cellData(at: row) else {
@@ -308,7 +404,8 @@ final class ItemsCollectionViewHandler: NSObject {
             if let disclosure = cell.disclosureAccessory {
                 accessories.append(disclosure)
             }
-            if data.model.hasDetailButton {
+            // With the item info beside the list a tap on a row shows it, so the rows need no info button.
+            if data.model.hasDetailButton && !showsItemDetailBeside {
                 accessories.append(.detail(displayed: .whenNotEditing, actionHandler: { [weak self, weak cell] in
                     guard let self, let cell, let indexPath = collectionView.indexPath(for: cell), let object = dataSource.object(at: indexPath.item) else { return }
                     delegate.process(tapAction: object.isNote ? .note(object) : .metadata(object))
@@ -316,11 +413,25 @@ final class ItemsCollectionViewHandler: NSObject {
             }
             cell.accessories = accessories
 
-            cell.set(openAction: UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self, weak cell] _ in
+            var openActions = [UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self, weak cell] _ in
                 guard let self, let cell, let indexPath = collectionView.indexPath(for: cell) else { return false }
                 performTapAction(forIndexPath: indexPath)
                 return true
-            }))
+            })]
+            if data.model.accessory != nil, objectSelectedForItemDetail(at: IndexPath(item: row, section: 0)) != nil {
+                let open: () -> Void = { [weak self, weak cell] in
+                    guard let self, let cell, let indexPath = collectionView.indexPath(for: cell) else { return }
+                    performOpenAction(forIndexPath: indexPath)
+                }
+                cell.openAccessory = open
+                openActions.append(UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openAttachment, actionHandler: { _ in
+                    open()
+                    return true
+                }))
+            } else {
+                cell.openAccessory = nil
+            }
+            cell.set(openActions: openActions)
         }
     }
 }
@@ -351,8 +462,14 @@ extension ItemsCollectionViewHandler: UICollectionViewDelegate {
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         // Rows are reloaded without their selection, so a row shows whether its item is selected when it appears.
-        guard collectionView.isEditing else { return }
-        let isSelected = dataSource.isSelected(at: indexPath.item)
+        let isSelected: Bool
+        if collectionView.isEditing {
+            isSelected = dataSource.isSelected(at: indexPath.item)
+        } else if showsItemDetailBeside, let inspectedKey {
+            isSelected = (cell as? ItemCell)?.key == inspectedKey
+        } else {
+            return
+        }
         guard cell.isSelected != isSelected else { return }
         if isSelected {
             collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])

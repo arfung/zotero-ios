@@ -89,7 +89,9 @@ protocol DetailItemDetailCoordinatorDelegate: AnyObject {
     func showCreatorCreation(for itemType: String, saved: @escaping CreatorEditSaveAction)
     func showCreatorEditor(for creator: ItemDetailState.Creator, itemType: String, saved: @escaping CreatorEditSaveAction, deleted: @escaping CreatorEditDeleteAction)
     func showAttachmentError(_ error: Error)
-    func showDeletedAlertForItem(completion: @escaping (Bool) -> Void)
+    func showDeletedAlertForItem(key: String, completion: @escaping (Bool) -> Void)
+    /// Removes the item info, which has nothing to show any more.
+    func hide(itemDetail controller: ItemDetailViewController)
     func show(error: ItemDetailError, viewModel: ViewModel<ItemDetailActionHandler>)
     func showDataReloaded(completion: @escaping () -> Void)
     func showAttachment(key: String, parentKey: String?, libraryId: LibraryIdentifier, readerURL: URL?)
@@ -714,7 +716,64 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
 
         let controller = ItemDetailViewController(viewModel: viewModel, controllers: self.controllers)
         controller.coordinatorDelegate = self
+        if case .preview = type, let mainController, mainController.showsItemDetailInInspector {
+            // Beside the items, with the list at its root, rather than over them.
+            navigationController?.popToRootViewController(animated: animated)
+            mainController.showInInspector(controller)
+            itemsViewController?.inspectorDidShow(itemKey: controller.key)
+            return
+        }
         self.navigationController?.pushViewController(controller, animated: animated)
+    }
+
+    /// The split view this coordinator's items are in, unless they are presented elsewhere.
+    private var mainController: MainViewController? {
+        return navigationController?.splitViewController as? MainViewController
+    }
+
+    private var itemsViewController: ItemsViewController? {
+        return navigationController?.viewControllers.first as? ItemsViewController
+    }
+
+    /// The item info moves between the column beside the items and the items' navigation stack, as the split view expands and collapses.
+    func itemDetailPlacementDidChange() {
+        defer {
+            itemsViewController?.updateItemDetailPlacement()
+        }
+        guard let mainController, let navigationController else { return }
+        if mainController.showsItemDetailInInspector {
+            // Item info pushed over the list while collapsed goes beside it.
+            guard navigationController.viewControllers.count == 2,
+                  let controller = navigationController.viewControllers.last as? ItemDetailViewController,
+                  controller.isPreview
+            else { return }
+            navigationController.popToRootViewController(animated: false)
+            if controller.isEditingItem {
+                // Keep unsaved edits.
+                mainController.showInInspector(controller)
+            } else {
+                // A view moved between columns may not lay out again, so show it anew.
+                showItemDetail(for: .preview(key: controller.key), libraryId: controller.libraryId, scrolledToKey: nil, animated: false)
+            }
+        } else if let controller = mainController.inspectedItemDetailController {
+            // Item info beside the list goes over it, as it was shown.
+            mainController.clearInspector()
+            if controller.isEditingItem {
+                navigationController.pushViewController(controller, animated: false)
+            } else {
+                showItemDetail(for: .preview(key: controller.key), libraryId: controller.libraryId, scrolledToKey: nil, animated: false)
+            }
+        }
+    }
+
+    /// Removes the item info, whether it's beside the items or over them.
+    private func hideItemDetail(_ controller: ItemDetailViewController?) {
+        if let controller, let mainController, mainController.inspectedItemDetailController === controller {
+            mainController.clearInspector()
+            itemsViewController?.inspectorDidShow(itemKey: nil)
+            return
+        }
+        navigationController?.popViewController(animated: true)
     }
 
     func showCollectionsPicker(in library: Library, cancelled: @escaping () -> Void, completed: @escaping (Set<String>) -> Void) {
@@ -1310,15 +1369,17 @@ extension DetailCoordinator: DetailItemDetailCoordinatorDelegate {
         self.navigationController?.present(controller, animated: true, completion: nil)
     }
 
-    func showDeletedAlertForItem(completion: @escaping (Bool) -> Void) {
+    func showDeletedAlertForItem(key: String, completion: @escaping (Bool) -> Void) {
         let popAction: () -> Void = { [weak self] in
-            guard let navigationController = self?.navigationController else { return }
+            guard let self, let navigationController else { return }
+            let hide: () -> Void = { [weak self] in
+                guard let self else { return }
+                hideItemDetail(itemDetailController(forKey: key))
+            }
             if navigationController.presentedViewController != nil {
-                navigationController.dismiss(animated: true, completion: {
-                    navigationController.popViewController(animated: true)
-                })
+                navigationController.dismiss(animated: true, completion: hide)
             } else {
-                navigationController.popViewController(animated: true)
+                hide()
             }
         }
 
@@ -1352,8 +1413,9 @@ extension DetailCoordinator: DetailItemDetailCoordinatorDelegate {
         case .cantCreateData:
             title = L10n.error
             message = L10n.Errors.ItemDetail.cantLoadData
-            actions.append(UIAlertAction(title: L10n.ok, style: .cancel, handler: { [weak self] _ in
-                self?.navigationController?.popViewController(animated: true)
+            actions.append(UIAlertAction(title: L10n.ok, style: .cancel, handler: { [weak self, weak viewModel] _ in
+                guard let self else { return }
+                hideItemDetail(viewModel.flatMap({ self.itemDetailController(forKey: $0.state.key) }))
             }))
 
         case .cantAddAttachments(let error):
@@ -1407,6 +1469,18 @@ extension DetailCoordinator: DetailItemDetailCoordinatorDelegate {
     private func droppedFieldsMessage(for names: [String]) -> String {
         let formattedNames = names.map({ "- \($0)\n" }).joined()
         return L10n.Errors.ItemDetail.droppedFieldsMessage(formattedNames)
+    }
+
+    func hide(itemDetail controller: ItemDetailViewController) {
+        hideItemDetail(controller)
+    }
+
+    /// The item info of the item, beside or over the items.
+    private func itemDetailController(forKey key: String) -> ItemDetailViewController? {
+        if let controller = mainController?.inspectedItemDetailController, controller.key == key {
+            return controller
+        }
+        return navigationController?.viewControllers.compactMap({ $0 as? ItemDetailViewController }).last(where: { $0.key == key })
     }
 
     func showDataReloaded(completion: @escaping () -> Void) {

@@ -42,6 +42,8 @@ final class ItemCell: UICollectionViewListCell {
     private let accessoryContainer: UIView
     private let fileView: FileAttachmentView
     private let accessoryImageView: UIImageView
+    /// Opens the attachment or the link from its icon, where a tap on the row only selects it.
+    private let accessoryButton: UIButton
 
     private var iconLeading: NSLayoutConstraint!
     private var labelsBottom: NSLayoutConstraint!
@@ -53,6 +55,12 @@ final class ItemCell: UICollectionViewListCell {
     private var isChild = false
     private var hidesEmptySubtitle = false
     var toggleExpansion: (() -> Void)?
+    /// Opens the item's attachment or link from the icon at the row's end. When nil, a tap on the icon is a tap on the row.
+    var openAccessory: (() -> Void)? {
+        didSet {
+            setNeedsUpdateConfiguration()
+        }
+    }
 
     private var subtitleAnimator: UIViewPropertyAnimator?
     private var subtitlePrefix: String = ""
@@ -74,6 +82,7 @@ final class ItemCell: UICollectionViewListCell {
         accessoryContainer = UIView()
         fileView = FileAttachmentView()
         accessoryImageView = UIImageView()
+        accessoryButton = UIButton(type: .custom)
 
         super.init(frame: frame)
 
@@ -93,6 +102,7 @@ final class ItemCell: UICollectionViewListCell {
         super.prepareForReuse()
         key = ""
         toggleExpansion = nil
+        openAccessory = nil
         subtitlePrefix = ""
         stopAnimatingSubtitle()
     }
@@ -125,6 +135,8 @@ final class ItemCell: UICollectionViewListCell {
         let isPlain = !state.isSelected && !state.isHighlighted
         fileView.set(backgroundColor: isPlain ? .systemBackground : color)
         tagCircles.borderColor = isPlain ? tagBorderColor : color.resolvedColor(with: traitCollection).cgColor
+        // While selecting, a tap on the icon selects the row.
+        accessoryButton.isHidden = openAccessory == nil || state.isEditing
     }
 
     // MARK: - Content
@@ -264,8 +276,8 @@ final class ItemCell: UICollectionViewListCell {
         accessibilityCustomActions = actions
     }
 
-    func set(openAction: UIAccessibilityCustomAction) {
-        accessibilityCustomActions = [openAction]
+    func set(openActions: [UIAccessibilityCustomAction]) {
+        accessibilityCustomActions = openActions
         updateAccessibilityActions()
     }
 
@@ -365,6 +377,13 @@ final class ItemCell: UICollectionViewListCell {
         labelsContainer.addSubview(subtitleStackView)
         accessoryContainer.addSubview(accessoryImageView)
         accessoryContainer.addSubview(fileView)
+        accessoryButton.translatesAutoresizingMaskIntoConstraints = false
+        accessoryButton.isHidden = true
+        accessoryButton.isAccessibilityElement = false
+        accessoryButton.addAction(UIAction { [weak self] _ in
+            self?.openAccessory?()
+        }, for: .touchUpInside)
+        accessoryContainer.addSubview(accessoryButton)
         contentView.addSubview(typeImageView)
         contentView.addSubview(labelsContainer)
         contentView.addSubview(accessoryContainer)
@@ -403,6 +422,10 @@ final class ItemCell: UICollectionViewListCell {
             fileView.trailingAnchor.constraint(equalTo: accessoryContainer.trailingAnchor),
             fileView.topAnchor.constraint(equalTo: accessoryContainer.topAnchor),
             fileView.bottomAnchor.constraint(equalTo: accessoryContainer.bottomAnchor),
+            accessoryButton.leadingAnchor.constraint(equalTo: accessoryContainer.leadingAnchor),
+            accessoryButton.trailingAnchor.constraint(equalTo: accessoryContainer.trailingAnchor),
+            accessoryButton.topAnchor.constraint(equalTo: accessoryContainer.topAnchor),
+            accessoryButton.bottomAnchor.constraint(equalTo: accessoryContainer.bottomAnchor),
             accessoryImageView.centerXAnchor.constraint(equalTo: accessoryContainer.centerXAnchor),
             accessoryImageView.centerYAnchor.constraint(equalTo: accessoryContainer.centerYAnchor),
             // The separator starts where the title does, as in the rest of the list.

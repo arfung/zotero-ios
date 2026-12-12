@@ -170,18 +170,38 @@ final class ItemsCollectionViewHandler: NSObject {
             return
         }
 
+        // Modified rows are reconfigured, not reloaded. A reloaded row gets a new cell, and a tap which is in progress on the old one, e.g. on its
+        // disclosure button, is then lost. Rows change all the time during a sync or after their item was read.
+        let reconfigured = Self.rowsAfterUpdate(of: modifications, insertions: insertions, deletions: deletions) + reconfigurations
         collectionView.performBatchUpdates({
             updateSnapshot()
             collectionView.deleteItems(at: deletions)
-            collectionView.reloadItems(at: modifications)
             collectionView.insertItems(at: insertions)
         }, completion: { [weak self] _ in
-            // Reloaded rows lose their selection.
             self?.updateInspectedSelection()
             completion?()
         })
-        if !reconfigurations.isEmpty {
-            collectionView.reconfigureItems(at: reconfigurations)
+        let count = collectionView.numberOfItems(inSection: 0)
+        let valid = Array(Set(reconfigured.filter({ $0.item < count })))
+        if !valid.isEmpty {
+            collectionView.reconfigureItems(at: valid)
+        }
+    }
+
+    /// Rows after an update of `rows` before it, which weren't deleted. `deletions` are rows before the update, `insertions` rows after it.
+    static func rowsAfterUpdate(of rows: [IndexPath], insertions: [IndexPath], deletions: [IndexPath]) -> [IndexPath] {
+        guard !insertions.isEmpty || !deletions.isEmpty else { return rows }
+        let deleted = Set(deletions.map({ $0.item }))
+        let sortedDeletions = deleted.sorted()
+        let sortedInsertions = insertions.map({ $0.item }).sorted()
+        return rows.compactMap { indexPath in
+            guard !deleted.contains(indexPath.item) else { return nil }
+            var row = indexPath.item - sortedDeletions.prefix(while: { $0 < indexPath.item }).count
+            for insertion in sortedInsertions {
+                guard insertion <= row else { break }
+                row += 1
+            }
+            return IndexPath(item: row, section: indexPath.section)
         }
     }
 

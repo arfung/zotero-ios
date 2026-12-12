@@ -23,6 +23,7 @@ class BaseItemsViewController: UIViewController {
         case deselectAll
         case add
         case emptyTrash
+        case itemPane
     }
 
     private static let itemBatchingLimit = 150
@@ -82,11 +83,12 @@ class BaseItemsViewController: UIViewController {
             collectionView.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(collectionView)
 
+            // Between the sidebar and the item pane, which float over the column: under them, the selected row would show through.
             NSLayoutConstraint.activate([
                 collectionView.topAnchor.constraint(equalTo: view.topAnchor),
-                collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                collectionView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
                 collectionView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-                collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+                collectionView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
             ])
 
             self.collectionView = collectionView
@@ -387,9 +389,20 @@ class BaseItemsViewController: UIViewController {
     }
 
     func setupRightBarButtonItems(expectedItems: [RightBarButtonItem]) {
-        let currentItems = (self.navigationItem.rightBarButtonItems ?? []).compactMap({ RightBarButtonItem(rawValue: $0.tag) })
+        let searchItem: UIBarButtonItem?
+        if #available(iOS 26.0, *) {
+            searchItem = navigationItem.searchBarPlacementBarButtonItem
+        } else {
+            searchItem = nil
+        }
+        let currentItems = (self.navigationItem.rightBarButtonItems ?? []).filter({ $0 !== searchItem }).compactMap({ RightBarButtonItem(rawValue: $0.tag) })
         guard currentItems != expectedItems else { return }
-        self.navigationItem.rightBarButtonItems = expectedItems.compactMap({ createRightBarButtonItem($0) }).reversed()
+        var items: [UIBarButtonItem] = expectedItems.compactMap({ createRightBarButtonItem($0) }).reversed()
+        if let searchItem, items.first?.tag == RightBarButtonItem.itemPane.rawValue {
+            // The item pane button goes at the far end, after the search field, next to the pane it shows and hides.
+            items.insert(searchItem, at: 1)
+        }
+        self.navigationItem.rightBarButtonItems = items
 
         func createRightBarButtonItem(_ type: RightBarButtonItem) -> UIBarButtonItem? {
             var image: UIImage?
@@ -421,6 +434,11 @@ class BaseItemsViewController: UIViewController {
             case .emptyTrash:
                 title = L10n.Collections.emptyTrash
                 accessibilityLabel = L10n.Collections.emptyTrash
+
+            case .itemPane:
+                image = UIImage(systemName: "sidebar.trailing")
+                title = L10n.Menu.View.hideItemPane
+                accessibilityLabel = L10n.Menu.View.hideItemPane
             }
 
             let primaryAction = UIAction { [weak self] action in

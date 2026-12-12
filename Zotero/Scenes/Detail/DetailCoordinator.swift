@@ -756,13 +756,26 @@ extension DetailCoordinator: DetailItemsCoordinatorDelegate {
                 showItemDetail(for: .preview(key: controller.key), libraryId: controller.libraryId, scrolledToKey: nil, animated: false)
             }
         } else if let controller = mainController.inspectedItemDetailController {
-            // Item info beside the list goes over it, as it was shown.
+            // Item info beside the list goes over it, as it was shown. Not when the person had hidden the pane.
             mainController.clearInspector()
+            guard !Defaults.shared.itemPaneHidden || controller.isEditingItem else { return }
             if controller.isEditingItem {
                 navigationController.pushViewController(controller, animated: false)
             } else {
                 showItemDetail(for: .preview(key: controller.key), libraryId: controller.libraryId, scrolledToKey: nil, animated: false)
             }
+        }
+    }
+
+    /// The item pane is about to show: it shows the item selected in the list while it was hidden.
+    func itemPaneWillShow() {
+        guard let mainController else { return }
+        let selectedKey = itemsViewController?.itemPaneKey
+        guard selectedKey != mainController.inspectedItemDetailController?.key else { return }
+        if let selectedKey {
+            showItemDetail(for: .preview(key: selectedKey), libraryId: libraryId, scrolledToKey: nil, animated: false)
+        } else {
+            mainController.clearInspector()
         }
     }
 

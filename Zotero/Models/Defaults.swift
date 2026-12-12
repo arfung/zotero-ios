@@ -71,6 +71,10 @@ final class Defaults {
     @UserDefault(key: "ShowItemsInSpotlight", defaultValue: true, defaults: .standard, didChangeNotificationName: .showItemsInSpotlightChanged)
     var showItemsInSpotlight: Bool
 
+    /// Whether the item pane beside the items list is hidden, where there's room for it.
+    @UserDefault(key: "ItemPaneHidden", defaultValue: false, defaults: .standard)
+    var itemPaneHidden: Bool
+
     @UserDefault(key: "ShowCollectionItemCounts", defaultValue: true, defaults: .standard)
     var showCollectionItemCounts: Bool
 

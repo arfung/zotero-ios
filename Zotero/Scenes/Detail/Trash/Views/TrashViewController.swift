@@ -227,6 +227,9 @@ final class TrashViewController: BaseItemsViewController {
         case .emptyTrash:
             viewModel.process(action: .emptyTrash)
 
+        case .itemPane:
+            break
+
         case .select:
             viewModel.process(action: .startEditing)
         }

@@ -85,6 +85,15 @@ final class ItemsCollectionViewHandler: NSObject {
         }
     }
 
+    /// Whether the person hid the item pane beside the list. A tap on an item then only selects it, for the pane to show when it's
+    /// shown again, and the rows get back their info buttons, which show an item's info over the list.
+    var isItemPaneHidden = false {
+        didSet {
+            guard isItemPaneHidden != oldValue else { return }
+            collectionView.reconfigureItems(at: collectionView.indexPathsForVisibleItems)
+        }
+    }
+
     /// The item whose info is beside the list, whose row stays selected.
     var inspectedKey: String? {
         didSet {
@@ -280,6 +289,11 @@ final class ItemsCollectionViewHandler: NSObject {
             }
         }
         switch action {
+        case .metadata(let object) where showsItemDetailBeside && isItemPaneHidden && !collectionView.isEditing:
+            // The row stays selected, for the item pane to show it when it's shown again.
+            inspectedKey = object.key
+            return
+
         case .metadata where showsItemDetailBeside && !collectionView.isEditing:
             // The row stays selected while its info is shown.
             break
@@ -404,8 +418,8 @@ final class ItemsCollectionViewHandler: NSObject {
             if let disclosure = cell.disclosureAccessory {
                 accessories.append(disclosure)
             }
-            // With the item info beside the list a tap on a row shows it, so the rows need no info button.
-            if data.model.hasDetailButton && !showsItemDetailBeside {
+            // With the item info beside the list a tap on a row shows it, so the rows need no info button, unless the pane is hidden.
+            if data.model.hasDetailButton && (!showsItemDetailBeside || isItemPaneHidden) {
                 accessories.append(.detail(displayed: .whenNotEditing, actionHandler: { [weak self, weak cell] in
                     guard let self, let cell, let indexPath = collectionView.indexPath(for: cell), let object = dataSource.object(at: indexPath.item) else { return }
                     delegate.process(tapAction: object.isNote ? .note(object) : .metadata(object))

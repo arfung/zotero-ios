@@ -80,6 +80,10 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     private var readAloudAnnotationPreview: PDFKit.PDFAnnotation?
     private var annotationPreviews: [String: UIImage] = [:]
     private var lastLayout: String?
+    /// Whether the dark appearance inverts the pages, with everything drawn on them.
+    private var invertsPageColors = false
+    /// Height at which thumbnails of pages were rendered, by page index, to render them again when the appearance changes.
+    private var thumbnailHeights: [Int: CGFloat] = [:]
     private var viewStateWorkItem: DispatchWorkItem?
 
     // Tools
@@ -499,6 +503,56 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         view.backgroundColor = background
         pdfView.backgroundColor = background
         parentDelegate?.setReaderBackground(color: color)
+
+        let inverts = appearance == .dark
+        guard inverts != invertsPageColors else { return }
+        invertsPageColors = inverts
+        // Colors drawn on the pages depend on whether they are inverted
+        guard document != nil else { return }
+        renderAnnotations(state: state)
+        updateSelectionIndicator(state: state)
+        for selection in searchResults {
+            selection.color = searchResultColor
+        }
+        pdfView.highlightedSelections = searchResults
+        for (pageIndex, maxHeight) in thumbnailHeights {
+            renderThumbnail(pageIndex: pageIndex, maxHeight: maxHeight)
+        }
+    }
+
+    /// An image of a page as the reader shows it: inverted in dark appearance, which shows annotations in their colors.
+    private func shownLikePages(_ image: CGImage) -> CGImage {
+        guard invertsPageColors else { return image }
+        let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let inverted = UIGraphicsImageRenderer(size: rect.size, format: format).image { context in
+            // Transparent edges count as the page, rather than turning white
+            UIColor.white.setFill()
+            context.fill(rect)
+            UIImage(cgImage: image).draw(in: rect)
+            context.fill(rect, blendMode: .difference)
+        }
+        return inverted.cgImage ?? image
+    }
+
+    /// Color to draw on a page so that it shows as `color`. The dark appearance inverts the pages with everything on them, so the
+    /// inverse is drawn, which the tint turns back into the color.
+    private func pageColor(_ color: UIColor) -> UIColor {
+        guard invertsPageColors else { return color }
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        guard color.resolvedColor(with: traitCollection).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return color }
+        func inverted(_ value: CGFloat) -> CGFloat {
+            return 1 - min(max(value, 0), 1)
+        }
+        return UIColor(red: inverted(red), green: inverted(green), blue: inverted(blue), alpha: alpha)
+    }
+
+    private var searchResultColor: UIColor {
+        return pageColor(UIColor.systemYellow.withAlphaComponent(0.5))
     }
 
     /// Scale at which a page fits the view, by the "Page Fitting" setting.
@@ -604,7 +658,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         }
 
         for (key, annotation) in state.annotations {
-            let signature = "\(annotation.dateModified.timeIntervalSince1970)|\(annotation.color)|\(annotation.comment.hashValue)|\(annotation.sortIndex)"
+            let signature = "\(annotation.dateModified.timeIntervalSince1970)|\(annotation.color)|\(annotation.comment.hashValue)|\(annotation.sortIndex)|\(invertsPageColors)"
             if let existing = shown[key] {
                 guard existing.signature != signature else { continue }
                 remove(existing)
@@ -673,6 +727,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     private func pdfKitAnnotations(for annotation: HtmlEpubAnnotation) -> [(Int, PDFKit.PDFAnnotation)] {
         guard let pageIndex = pageIndex(of: annotation) else { return [] }
         let color = UIColor(hex: annotation.color)
+        let shownColor = pageColor(color)
         let rects = rects(from: annotation.position["rects"])
 
         switch annotation.type {
@@ -691,7 +746,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
                         NSValue(cgPoint: CGPoint(x: rect.maxX, y: rect.minY))
                     ]
                 })
-                markup.color = annotation.type == .highlight ? color.withAlphaComponent(0.5) : color
+                markup.color = annotation.type == .highlight ? shownColor.withAlphaComponent(0.5) : shownColor
                 result.append((page, markup))
             }
             return result
@@ -702,8 +757,8 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             let border = PDFBorder()
             border.lineWidth = 1
             note.border = border
-            note.color = color.withAlphaComponent(0.9)
-            note.interiorColor = color.withAlphaComponent(0.6)
+            note.color = shownColor.withAlphaComponent(0.9)
+            note.interiorColor = shownColor.withAlphaComponent(0.6)
             return [(pageIndex, note)]
 
         case .image:
@@ -712,7 +767,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             let border = PDFBorder()
             border.lineWidth = AnnotationsConfig.imageAnnotationLineWidth
             square.border = border
-            square.color = color
+            square.color = shownColor
             return [(pageIndex, square)]
 
         case .ink:
@@ -725,7 +780,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             let text = PDFKit.PDFAnnotation(bounds: rect, forType: .freeText, withProperties: nil)
             text.contents = annotation.comment
             text.font = .systemFont(ofSize: number(annotation.position["fontSize"]) ?? 12)
-            text.fontColor = color
+            text.fontColor = shownColor
             text.color = .clear
             return [(pageIndex, text)]
         }
@@ -737,7 +792,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         let border = PDFBorder()
         border.lineWidth = lineWidth
         ink.border = border
-        ink.color = color
+        ink.color = pageColor(color)
         for points in paths {
             let path = UIBezierPath()
             path.lineCapStyle = .round
@@ -783,7 +838,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         border.style = .dashed
         border.dashPattern = [3, 2]
         indicator.border = border
-        indicator.color = Asset.Colors.zoteroBlueWithDarkMode.color
+        indicator.color = pageColor(Asset.Colors.zoteroBlueWithDarkMode.color)
         page.addAnnotation(indicator)
         selectionIndicator = indicator
     }
@@ -1134,7 +1189,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
                 let border = PDFBorder()
                 border.lineWidth = AnnotationsConfig.imageAnnotationLineWidth
                 preview.border = border
-                preview.color = viewModel.state.toolColors[.image] ?? .systemYellow
+                preview.color = pageColor(viewModel.state.toolColors[.image] ?? .systemYellow)
                 dragStart.page.addAnnotation(preview)
                 dragPreview = preview
 
@@ -1429,19 +1484,24 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     // MARK: - Sidebar
 
     override func renderThumbnails(pageIndexes: [Int], maxHeight: CGFloat) {
-        guard let document else { return }
+        guard document != nil else { return }
         for pageIndex in pageIndexes {
+            thumbnailHeights[pageIndex] = maxHeight
             DispatchQueue.main.async { [weak self] in
-                guard let self, let page = document.page(at: pageIndex) else { return }
-                let bounds = page.bounds(for: .cropBox)
-                guard bounds.height > 0 else { return }
-                let scale = traitCollection.displayScale
-                let height = maxHeight * scale
-                let image = page.thumbnail(of: CGSize(width: height * bounds.width / bounds.height, height: height), for: .cropBox)
-                let scaled = image.cgImage.map({ UIImage(cgImage: $0, scale: scale, orientation: .up) }) ?? image
-                thumbnailRendered.onNext((pageIndex, scaled))
+                self?.renderThumbnail(pageIndex: pageIndex, maxHeight: maxHeight)
             }
         }
+    }
+
+    private func renderThumbnail(pageIndex: Int, maxHeight: CGFloat) {
+        guard let page = document?.page(at: pageIndex) else { return }
+        let bounds = page.bounds(for: .cropBox)
+        guard bounds.height > 0 else { return }
+        let scale = traitCollection.displayScale
+        let height = maxHeight * scale
+        let image = page.thumbnail(of: CGSize(width: height * bounds.width / bounds.height, height: height), for: .cropBox)
+        let scaled = image.cgImage.map({ UIImage(cgImage: shownLikePages($0), scale: scale, orientation: .up) }) ?? image
+        thumbnailRendered.onNext((pageIndex, scaled))
     }
 
     override func annotationPreview(for key: String) -> UIImage? {
@@ -1478,7 +1538,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             cgContext.translateBy(x: -rect.minX, y: -rect.minY)
             page.draw(with: .cropBox, to: cgContext)
         }
-        let preview = image.cgImage.map({ UIImage(cgImage: $0, scale: traitCollection.displayScale, orientation: .up) }) ?? image
+        let preview = image.cgImage.map({ UIImage(cgImage: shownLikePages($0), scale: traitCollection.displayScale, orientation: .up) }) ?? image
         annotationPreviews[key] = preview
         annotationPreviewRendered.onNext((key, preview))
     }
@@ -1544,7 +1604,8 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
                 NSValue(cgPoint: CGPoint(x: rect.maxX, y: rect.minY))
             ]
         })
-        markup.color = type == .underline ? color : color.withAlphaComponent(0.5)
+        let shownColor = pageColor(color)
+        markup.color = type == .underline ? shownColor : shownColor.withAlphaComponent(0.5)
         return markup
     }
 
@@ -1641,7 +1702,7 @@ extension PDFKitDocumentViewController: PDFKit.PDFDocumentDelegate {
         searchResults = pendingSearchResults
         pendingSearchResults = []
         for selection in searchResults {
-            selection.color = UIColor.systemYellow.withAlphaComponent(0.5)
+            selection.color = searchResultColor
         }
         pdfView.highlightedSelections = searchResults
 

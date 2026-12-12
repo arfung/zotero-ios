@@ -427,14 +427,18 @@ extension RItemsCollectionViewDataSource: ItemsCollectionViewDataSource {
     }
 
     func index(of identifier: AnyHashable) -> Int? {
-        guard let identifier = identifier as? RowIdentifier, let snapshot else { return nil }
+        guard let identifier = identifier as? RowIdentifier, snapshot != nil else { return nil }
         if let parentKey = identifier.parentKey {
             guard let position = rows.expansions.firstIndex(where: { $0.key == parentKey }),
                   let child = rows.expansions[position].children.firstIndex(where: { !$0.isInvalidated && $0.key == identifier.key })
             else { return nil }
             return rows.childRows(ofExpansionAt: position).lowerBound + child
         }
-        guard let index = snapshot.index(matching: NSPredicate(format: "key = %@", identifier.key)) else { return nil }
+        return index(ofItemWithKey: identifier.key)
+    }
+
+    func index(ofItemWithKey key: String) -> Int? {
+        guard let index = snapshot?.index(matching: NSPredicate(format: "key = %@", key)) else { return nil }
         return rows.row(ofItemAt: index)
     }
 

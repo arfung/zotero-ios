@@ -43,6 +43,8 @@ protocol ItemsCollectionViewDataSource: AnyObject {
     func identifier(at index: Int) -> AnyHashable?
     /// Current index of the object with given identifier.
     func index(of identifier: AnyHashable) -> Int?
+    /// Current index of the row of the item with given key that isn't under an expanded item.
+    func index(ofItemWithKey key: String) -> Int?
     func cellData(at index: Int) -> ItemsListCellData?
     func isSelected(at index: Int) -> Bool
     func tapAction(for indexPath: IndexPath) -> ItemsCollectionViewHandler.TapAction?
@@ -356,20 +358,21 @@ final class ItemsCollectionViewHandler: NSObject {
             deselectAll()
             return
         }
-        for indexPath in collectionView.indexPathsForVisibleItems {
-            let isInspected = dataSource.object(at: indexPath.item)?.key == inspectedKey
-            let isSelected = collectionView.indexPathsForSelectedItems?.contains(indexPath) ?? false
-            if isInspected {
-                // A row reloaded while the list was covered, e.g. by the reader, can be selected in the list but not look it.
-                if isSelected && collectionView.cellForItem(at: indexPath)?.isSelected == false {
-                    collectionView.deselectItem(at: indexPath, animated: false)
-                    collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
-                } else if !isSelected {
-                    collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
-                }
-            } else if isSelected {
-                collectionView.deselectItem(at: indexPath, animated: false)
-            }
+        // The row is found in the data, not among the rows on screen: the list may not be laid out yet, e.g. while it's covered by the item info
+        // shown over it or when the split view just expanded.
+        let inspectedIndexPath = dataSource.index(ofItemWithKey: inspectedKey)
+            .flatMap({ $0 < collectionView.numberOfItems(inSection: 0) ? IndexPath(item: $0, section: 0) : nil })
+        for indexPath in collectionView.indexPathsForSelectedItems ?? [] where indexPath != inspectedIndexPath {
+            collectionView.deselectItem(at: indexPath, animated: false)
+        }
+        guard let inspectedIndexPath else { return }
+        let isSelected = collectionView.indexPathsForSelectedItems?.contains(inspectedIndexPath) ?? false
+        // A row reloaded while the list was covered, e.g. by the reader, can be selected in the list but not look it.
+        if isSelected && collectionView.cellForItem(at: inspectedIndexPath)?.isSelected == false {
+            collectionView.deselectItem(at: inspectedIndexPath, animated: false)
+            collectionView.selectItem(at: inspectedIndexPath, animated: false, scrollPosition: [])
+        } else if !isSelected {
+            collectionView.selectItem(at: inspectedIndexPath, animated: false, scrollPosition: [])
         }
     }
 

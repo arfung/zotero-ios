@@ -66,6 +66,10 @@ extension TrashCollectionViewDataSource {
         return snapshot?.sortedKeys.firstIndex(of: key)
     }
 
+    func index(ofItemWithKey key: String) -> Int? {
+        return snapshot?.sortedKeys.firstIndex(where: { $0.type == .item && $0.key == key })
+    }
+
     func isSelected(at index: Int) -> Bool {
         guard let key = key(at: index) else { return false }
         return viewModel.state.selectedItems.contains(key)

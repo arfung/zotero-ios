@@ -52,6 +52,8 @@ final class ExportWebViewHandler: WebViewHandler {
             .flatMap { _ -> Single<[RawTranslator]> in
                 return self.translatorsController.translators(types: .export)
             }
+            // Translators come on a background queue when they were being updated, and the web view must only be used on the main thread.
+            .observe(on: MainScheduler.instance)
             .flatMap { translators -> Single<Any> in
                 DDLogInfo("ExportWebViewHandler: init \(translators.count) translators")
                 var encodedTranslators = ""

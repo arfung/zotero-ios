@@ -38,6 +38,17 @@ final class URLSessionCreator {
         return URLSession(configuration: createBackgroundConfiguration(for: identifier), delegate: BackgroundSessionTaskDelegate(forwardingTaskDelegate: delegate), delegateQueue: nil)
     }
 
+    /// Creates an in-process session for downloads. Tasks don't survive suspension of the app, but they are not scheduled and paced by the system as tasks of a background session are.
+    static func createForegroundDownloadSession(delegate: URLSessionDownloadDelegate, httpMaximumConnectionsPerHost: Int) -> URLSession {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = ApiConstants.requestTimeout
+        configuration.timeoutIntervalForResource = ApiConstants.resourceTimeout
+        configuration.httpMaximumConnectionsPerHost = httpMaximumConnectionsPerHost
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration, delegate: BackgroundSessionDownloadDelegate(forwardingDownloadDelegate: delegate), delegateQueue: nil)
+    }
+
     static func createDownloadSession(for identifier: String, delegate: URLSessionDownloadDelegate, httpMaximumConnectionsPerHost: Int) -> URLSession {
         return URLSession(
             configuration: createBackgroundConfiguration(for: identifier, httpMaximumConnectionsPerHost: httpMaximumConnectionsPerHost),

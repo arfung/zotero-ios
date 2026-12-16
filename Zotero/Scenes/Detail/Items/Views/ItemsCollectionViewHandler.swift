@@ -472,9 +472,16 @@ final class ItemsCollectionViewHandler: NSObject {
             cell.accessories = accessories
 
             var openActions = [UIAccessibilityCustomAction(name: L10n.Accessibility.Items.openItem, actionHandler: { [weak self, weak cell] _ in
-                guard let self, let cell, let indexPath = collectionView.indexPath(for: cell) else { return false }
-                performTapAction(forIndexPath: indexPath)
-                return true
+                guard let self, let cell, let indexPath = collectionView.indexPath(for: cell), let action = dataSource.tapAction(for: indexPath) else { return false }
+                switch action {
+                case .selectItem, .deselectItem:
+                    // In editing mode VoiceOver selects a row by double tapping it. Here the row's selection wouldn't change, so the view model would get out of sync.
+                    return false
+
+                case .attachment, .doi, .metadata, .note, .url:
+                    performTapAction(forIndexPath: indexPath)
+                    return true
+                }
             })]
             if data.model.accessory != nil, objectSelectedForItemDetail(at: IndexPath(item: row, section: 0)) != nil {
                 let open: () -> Void = { [weak self, weak cell] in

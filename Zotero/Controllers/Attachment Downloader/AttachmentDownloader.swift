@@ -6,6 +6,7 @@
 //  Copyright © 2020 Corporation for Digital Scholarship. All rights reserved.
 //
 
+import BackgroundTasks
 import UIKit
 
 import Alamofire
@@ -75,8 +76,16 @@ final class AttachmentDownloader: NSObject {
         let retryIfNeeded: Bool
     }
 
+    /// Task identifiers are unique only within one session, so the session is a part of the key.
+    private struct TaskKey: Hashable {
+        let id: Int
+        let inForeground: Bool
+    }
+
     private struct ActiveDownload {
-        let taskId: Int
+        let taskKey: TaskKey
+        /// Available for tasks created in this app run, `nil` for tasks restored from the background session.
+        let task: URLSessionTask?
         let file: File
         let progress: Progress
         let extractAfterDownload: Bool
@@ -104,10 +113,19 @@ final class AttachmentDownloader: NSObject {
     private let disposeBag: DisposeBag
     let observable: PublishSubject<Update>
 
+    /// Background session. Transfers run in a system daemon, so they survive suspension of the app, but each file is considerably slower to start and finish.
     private var session: URLSession!
+    /// In-process session. Used while the app is running (in foreground, or in background with a continued processing task), because it's much faster for many files.
+    private var foregroundSession: URLSession!
     private var queue: [EnqueuedDownload]
     private var activeDownloads: [Download: ActiveDownload]
-    private var taskIdToDownload: [Int: Download]
+    private var taskKeyToDownload: [TaskKey: Download]
+    private var isAppInBackground: Bool
+    /// `BGContinuedProcessingTask` (iOS 26+) which keeps the app running in background and shows download progress in a Live Activity.
+    private var continuedTask: AnyObject?
+    private var continuedTaskRequested: Bool
+    private var continuedTaskUnavailable: Bool
+    private var pendingRetryCount: Int
     private var extractions: [Download: Extraction]
     private var totalCount: Int
     private var errors: [Download: Swift.Error]
@@ -138,7 +156,15 @@ final class AttachmentDownloader: NSObject {
         self.webDavController = webDavController
         queue = []
         activeDownloads = [:]
-        taskIdToDownload = [:]
+        taskKeyToDownload = [:]
+        #if MAINAPP
+        isAppInBackground = Thread.isMainThread && UIApplication.shared.applicationState == .background
+        #else
+        isAppInBackground = false
+        #endif
+        continuedTaskRequested = false
+        continuedTaskUnavailable = false
+        pendingRetryCount = 0
         extractions = [:]
         totalCount = 0
         errors = [:]
@@ -154,7 +180,9 @@ final class AttachmentDownloader: NSObject {
         #if TESTING
         let configuration = URLSessionConfiguration.default
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        foregroundSession = session
         #else
+        foregroundSession = URLSessionCreator.createForegroundDownloadSession(delegate: self, httpMaximumConnectionsPerHost: Self.maxConcurrentDownloads)
         session = URLSessionCreator.createDownloadSession(for: Self.sessionId, delegate: self, httpMaximumConnectionsPerHost: Self.maxConcurrentDownloads)
         session.getAllTasks { [weak self] tasks in
             guard let self else { return }
@@ -172,6 +200,36 @@ final class AttachmentDownloader: NSObject {
                 handleDeletedAttachments(notification: notification, downloader: self)
             })
             .disposed(by: disposeBag)
+
+        #if MAINAPP && !TESTING
+        // Subscribed without a scheduler, so that the handlers run synchronously while the app still has time to hand downloads over.
+        NotificationCenter.default
+            .rx
+            .notification(UIApplication.didEnterBackgroundNotification)
+            .subscribe(onNext: { [weak self] _ in
+                self?.appDidEnterBackground()
+            })
+            .disposed(by: disposeBag)
+
+        NotificationCenter.default
+            .rx
+            .notification(UIApplication.willEnterForegroundNotification)
+            .subscribe(onNext: { [weak self] _ in
+                self?.appWillEnterForeground()
+            })
+            .disposed(by: disposeBag)
+
+        NotificationCenter.default
+            .rx
+            .notification(UIApplication.didBecomeActiveNotification)
+            .subscribe(onNext: { [weak self] _ in
+                guard let self else { return }
+                accessQueue.async(flags: .barrier) { [weak self] in
+                    self?.requestContinuedTaskIfNeeded()
+                }
+            })
+            .disposed(by: disposeBag)
+        #endif
 
         func resumeDownloads(tasksGroupedByIdentifier: [Int: [URLSessionTask]], downloader: AttachmentDownloader) {
             let taskIds = Set(tasksGroupedByIdentifier.keys)
@@ -283,8 +341,10 @@ final class AttachmentDownloader: NSObject {
                         failed.append((enqueuedDownload.download, error))
                         continue
                     }
+                    let taskKey = TaskKey(id: taskId, inForeground: false)
                     downloader.activeDownloads[enqueuedDownload.download] = ActiveDownload(
-                        taskId: taskId,
+                        taskKey: taskKey,
+                        task: nil,
                         file: enqueuedDownload.file,
                         progress: progress,
                         extractAfterDownload: false,
@@ -292,7 +352,7 @@ final class AttachmentDownloader: NSObject {
                         logData: nil,
                         attempt: 0
                     )
-                    downloader.taskIdToDownload[taskId] = enqueuedDownload.download
+                    downloader.taskKeyToDownload[taskKey] = enqueuedDownload.download
                 }
                 return failed
             }
@@ -603,16 +663,21 @@ final class AttachmentDownloader: NSObject {
     }
 
     private func cancel(downloads: Set<Download>) {
-        var taskId: Int?
+        var tasks: [URLSessionTask] = []
+        var backgroundTaskIds: Set<Int> = []
 
         accessQueue.sync(flags: .barrier) { [weak self] in
             guard let self else { return }
             for download in downloads {
                 if let activeDownload = activeDownloads[download] {
                     activeDownloads[download] = nil
-                    taskIdToDownload[activeDownload.taskId] = nil
+                    taskKeyToDownload[activeDownload.taskKey] = nil
                     extractions[download] = nil
-                    taskId = activeDownload.taskId
+                    if let task = activeDownload.task {
+                        tasks.append(task)
+                    } else {
+                        backgroundTaskIds.insert(activeDownload.taskKey.id)
+                    }
                 } else if let index = queue.firstIndex(where: { $0.download == download }) {
                     queue.remove(at: index)
                 } else {
@@ -624,12 +689,15 @@ final class AttachmentDownloader: NSObject {
             }
             resetBatchDataIfNeeded()
             startNextDownloadIfPossible()
+            updateContinuedTask()
         }
 
-        if let taskId {
+        tasks.forEach({ $0.cancel() })
+        if !backgroundTaskIds.isEmpty {
             session?.getAllTasks { tasks in
-                guard let task = tasks.first(where: { $0.taskIdentifier == taskId }) else { return }
-                task.cancel()
+                for task in tasks where backgroundTaskIds.contains(task.taskIdentifier) {
+                    task.cancel()
+                }
             }
         }
 
@@ -650,16 +718,19 @@ final class AttachmentDownloader: NSObject {
 
             queue = []
             activeDownloads = [:]
-            taskIdToDownload = [:]
+            taskKeyToDownload = [:]
             extractions = [:]
             errors = [:]
             batchProgress = nil
             totalCount = 0
+            updateContinuedTask()
         }
 
-        session?.getAllTasks { tasks in
-            for task in tasks {
-                task.cancel()
+        for session in Set([session, foregroundSession].compactMap({ $0 })) {
+            session.getAllTasks { tasks in
+                for task in tasks {
+                    task.cancel()
+                }
             }
         }
 
@@ -674,6 +745,7 @@ final class AttachmentDownloader: NSObject {
 
         if invalidateSession {
             session?.invalidateAndCancel()
+            foregroundSession?.invalidateAndCancel()
         }
     }
 
@@ -702,6 +774,192 @@ final class AttachmentDownloader: NSObject {
         totalCount = 0
     }
 
+    // MARK: - Foreground / background session
+
+    /// Downloads are created in the in-process session whenever the app is running, either in foreground or in background with a continued processing task.
+    /// Otherwise the background session is used, so that downloads continue while the app is suspended.
+    private var shouldUseForegroundSession: Bool {
+        #if TESTING
+        return true
+        #elseif MAINAPP
+        return !isAppInBackground || continuedTask != nil
+        #else
+        // Share extension can be dismissed at any time, keep downloads in the background session.
+        return false
+        #endif
+    }
+
+    private func taskKey(for task: URLSessionTask, in session: URLSession) -> TaskKey {
+        return TaskKey(id: task.taskIdentifier, inForeground: session === foregroundSession)
+    }
+
+    private var hasPendingDownloads: Bool {
+        return !activeDownloads.isEmpty || !queue.isEmpty || pendingRetryCount > 0
+    }
+
+    private func appDidEnterBackground() {
+        accessQueue.sync(flags: .barrier) { [weak self] in
+            guard let self else { return }
+            isAppInBackground = true
+            // If the continued processing task is running, the app is not suspended and downloads can stay in the foreground session.
+            guard continuedTask == nil else { return }
+            moveForegroundDownloadsToBackgroundSession()
+        }
+    }
+
+    private func appWillEnterForeground() {
+        accessQueue.async(flags: .barrier) { [weak self] in
+            guard let self else { return }
+            isAppInBackground = false
+            continuedTaskUnavailable = false
+        }
+    }
+
+    /// The app is about to be suspended, which would stall downloads of the foreground session. Restart them in the background session.
+    /// Needs to be called on `accessQueue` with barrier, when `shouldUseForegroundSession` is `false`.
+    private func moveForegroundDownloadsToBackgroundSession() {
+        let downloadsToMove = activeDownloads.filter({ $0.value.taskKey.inForeground })
+        guard !downloadsToMove.isEmpty else { return }
+
+        DDLogInfo("AttachmentDownloader: move \(downloadsToMove.count) downloads to background session")
+
+        for (download, activeDownload) in downloadsToMove {
+            activeDownload.task?.cancel()
+            activeDownloads[download] = nil
+            taskKeyToDownload[activeDownload.taskKey] = nil
+            activeDownload.progress.completedUnitCount = 0
+            let tuple = createDownloadTask(
+                for: download,
+                file: activeDownload.file,
+                progress: activeDownload.progress,
+                extractAfterDownload: activeDownload.extractAfterDownload,
+                retryIfNeeded: activeDownload.retryIfNeeded,
+                attempt: activeDownload.attempt
+            )
+            startDownloadTask(for: download, downloadTaskTuple: tuple)
+        }
+    }
+
+    // MARK: - Continued processing task
+
+    /// Asks the system (iOS 26+) to keep the app running if it's backgrounded while downloads are in progress. The system shows progress in a Live Activity.
+    /// The request has to be submitted while the app is in foreground. Needs to be called on `accessQueue` with barrier.
+    private func requestContinuedTaskIfNeeded() {
+        #if MAINAPP && !TESTING
+        guard #available(iOS 26.0, *) else { return }
+        guard continuedTask == nil, !continuedTaskRequested, !continuedTaskUnavailable, !isAppInBackground, hasPendingDownloads, let bundleId = Bundle.main.bundleIdentifier else { return }
+
+        continuedTaskRequested = true
+        // Identifier has to match the wildcard in `BGTaskSchedulerPermittedIdentifiers` and each identifier can be registered only once.
+        let identifier = "\(bundleId).downloads.\(UUID().uuidString)"
+        let subtitle = continuedTaskSubtitle
+
+        DispatchQueue.main.async { [weak self] in
+            let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { [weak self] task in
+                guard let self, let task = task as? BGContinuedProcessingTask else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                continuedTaskDidStart(task)
+            }
+
+            var submitted = false
+            if registered {
+                let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: L10n.Collections.downloadAttachments, subtitle: subtitle)
+                // If the system can't run the task right away, downloads fall back to the background session when the app is backgrounded.
+                request.strategy = .fail
+                do {
+                    try BGTaskScheduler.shared.submit(request)
+                    submitted = true
+                } catch let error {
+                    DDLogWarn("AttachmentDownloader: can't submit continued processing task - \(error)")
+                }
+            } else {
+                DDLogWarn("AttachmentDownloader: can't register continued processing task")
+            }
+
+            guard !submitted, let self else { return }
+            accessQueue.async(flags: .barrier) { [weak self] in
+                guard let self else { return }
+                continuedTaskRequested = false
+                // Don't retry for each download, try again when the app comes to foreground next time.
+                continuedTaskUnavailable = true
+            }
+        }
+        #endif
+    }
+
+    @available(iOS 26.0, *)
+    private func continuedTaskDidStart(_ task: BGContinuedProcessingTask) {
+        // Called when the system needs resources or when the user stops the task in the Live Activity.
+        task.expirationHandler = { [weak self, weak task] in
+            guard let task else { return }
+            if let self {
+                continuedTaskDidExpire(task)
+            }
+            task.setTaskCompleted(success: false)
+        }
+
+        accessQueue.async(flags: .barrier) { [weak self] in
+            guard let self else {
+                task.setTaskCompleted(success: true)
+                return
+            }
+            continuedTaskRequested = false
+            guard hasPendingDownloads else {
+                // Downloads finished before the task was started.
+                task.setTaskCompleted(success: true)
+                return
+            }
+            DDLogInfo("AttachmentDownloader: continued processing task started")
+            continuedTask = task
+            updateContinuedTask()
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func continuedTaskDidExpire(_ task: BGContinuedProcessingTask) {
+        DDLogInfo("AttachmentDownloader: continued processing task expired")
+        accessQueue.sync(flags: .barrier) { [weak self] in
+            guard let self else { return }
+            if continuedTask === task {
+                continuedTask = nil
+            }
+            // The app will be suspended, let remaining downloads continue in the background session.
+            guard isAppInBackground && continuedTask == nil else { return }
+            moveForegroundDownloadsToBackgroundSession()
+        }
+    }
+
+    private var continuedTaskSubtitle: String {
+        let remaining = queue.count + activeDownloads.count + pendingRetryCount
+        return L10n.Items.toolbarDownloaded(max(0, totalCount - remaining), totalCount)
+    }
+
+    /// Updates progress shown by the system. Needs to be called on `accessQueue`.
+    private func reportContinuedTaskProgress() {
+        guard #available(iOS 26.0, *), let task = continuedTask as? BGContinuedProcessingTask, let batchProgress else { return }
+        let total = max(1, batchProgress.totalUnitCount)
+        task.progress.totalUnitCount = total
+        task.progress.completedUnitCount = min(total, Int64(batchProgress.fractionCompleted * Double(total)))
+    }
+
+    /// Updates the Live Activity or finishes the task when there's nothing left to download. Needs to be called on `accessQueue` with barrier.
+    private func updateContinuedTask() {
+        guard #available(iOS 26.0, *), let task = continuedTask as? BGContinuedProcessingTask else { return }
+
+        guard hasPendingDownloads else {
+            DDLogInfo("AttachmentDownloader: continued processing task finished")
+            continuedTask = nil
+            task.progress.completedUnitCount = task.progress.totalUnitCount
+            task.setTaskCompleted(success: true)
+            return
+        }
+
+        reportContinuedTaskProgress()
+        task.updateTitle(task.title, subtitle: continuedTaskSubtitle)
+    }
+
     // MARK: - Helpers
 
     private func addProgressToBatchProgress(progress: Progress) {
@@ -727,12 +985,16 @@ final class AttachmentDownloader: NSObject {
                 let apiRequest = FileRequest(libraryId: download.libraryId, userId: userId, key: download.key, destination: file)
                 request = try apiClient.urlRequest(from: apiRequest)
             }
-            let task = session!.downloadTask(with: request)
+            let inForeground = shouldUseForegroundSession
+            let task = (inForeground ? foregroundSession : session)!.downloadTask(with: request)
+            let taskKey = TaskKey(id: task.taskIdentifier, inForeground: inForeground)
 
-            DDLogInfo("AttachmentDownloader: create download of \(download.key); (\(String(describing: download.parentKey))); \(download.libraryId) = \(task.taskIdentifier)")
+            let sessionName = inForeground ? "foreground" : "background"
+            DDLogInfo("AttachmentDownloader: create \(sessionName) download of \(download.key); (\(String(describing: download.parentKey))); \(download.libraryId) = \(task.taskIdentifier)")
 
             let activeDownload = ActiveDownload(
-                taskId: task.taskIdentifier,
+                taskKey: taskKey,
+                task: task,
                 file: file,
                 progress: progress,
                 extractAfterDownload: extractAfterDownload,
@@ -741,7 +1003,7 @@ final class AttachmentDownloader: NSObject {
                 attempt: attempt
             )
             activeDownloads[download] = activeDownload
-            taskIdToDownload[task.taskIdentifier] = download
+            taskKeyToDownload[taskKey] = download
             return (task, activeDownload)
         } catch let error {
             errors[download] = error
@@ -774,12 +1036,12 @@ final class AttachmentDownloader: NSObject {
 
     private func startDownloadTask(for download: Download, downloadTaskTuple: (URLSessionTask, ActiveDownload)?) {
         if let (task, activeDownload) = downloadTaskTuple {
-            // Update local download with task id
+            // Update local download with task id. Only tasks of the background session survive the app, a foreground download is restarted from scratch on next launch.
             dbQueue.async { [weak self] in
                 guard let self else { return }
                 do {
                     let request = CreateEditDownloadDbRequest(
-                        taskId: activeDownload.taskId,
+                        taskId: activeDownload.taskKey.inForeground ? nil : activeDownload.taskKey.id,
                         key: download.key,
                         parentKey: download.parentKey,
                         libraryId: download.libraryId
@@ -791,6 +1053,7 @@ final class AttachmentDownloader: NSObject {
             }
             // Start download
             task.resume()
+            requestContinuedTaskIfNeeded()
             return
         }
 
@@ -812,6 +1075,7 @@ final class AttachmentDownloader: NSObject {
     }
 
     private func retryDownload(_ download: Download, after activeDownload: ActiveDownload) {
+        pendingRetryCount = max(0, pendingRetryCount - 1)
         startDownloadTask(for: download, downloadTaskTuple: createDownloadTask(from: download, retrying: activeDownload))
     }
 
@@ -819,10 +1083,10 @@ final class AttachmentDownloader: NSObject {
 
     private func finish(activeDownload: ActiveDownload, download: Download, compressed: Bool?, result: Result<Bool, Swift.Error>, retryDelay: RetryDelay?) {
         activeDownloads[download] = nil
-        taskIdToDownload[activeDownload.taskId] = nil
+        taskKeyToDownload[activeDownload.taskKey] = nil
         resetBatchDataIfNeeded()
 
-        DDLogInfo("AttachmentDownloader: finished downloading \(activeDownload.taskId); \(download.key); \(download.parentKey ?? "-"); \(download.libraryId)")
+        DDLogInfo("AttachmentDownloader: finished downloading \(activeDownload.taskKey.id); \(download.key); \(download.parentKey ?? "-"); \(download.libraryId)")
 
         switch result {
         case .success(let notifyObserver):
@@ -844,17 +1108,18 @@ final class AttachmentDownloader: NSObject {
             } else if let retryDelay, activeDownload.attempt + 1 < Self.maxAttemptCount {
                 // File should be removed by caller, no need to remove it here.
                 let nextAttempt = activeDownload.attempt + 1
+                pendingRetryCount += 1
                 DDLogInfo("AttachmentDownloader: retrying download of \(download.key); \(download.parentKey ?? "-"); \(download.libraryId)")
-                accessQueue.asyncAfter(deadline: .now() + retryDelay.seconds(for: nextAttempt)) { [weak self] in
+                accessQueue.asyncAfter(deadline: .now() + retryDelay.seconds(for: nextAttempt), flags: .barrier) { [weak self] in
                     self?.retryDownload(download, after: activeDownload)
                 }
                 return
             } else if shouldUseExistingFileOnFailure(error, activeDownload: activeDownload) {
-                DDLogError("AttachmentDownloader: failed to download remotely changed attachment \(activeDownload.taskId) - \(error)")
+                DDLogError("AttachmentDownloader: failed to download remotely changed attachment \(activeDownload.taskKey.id) - \(error)")
                 errors[download] = nil
                 observable.on(.next(Update(download: download, kind: .ready(compressed: compressed))))
             } else {
-                DDLogError("AttachmentDownloader: failed to download attachment \(activeDownload.taskId) - \(error)")
+                DDLogError("AttachmentDownloader: failed to download attachment \(activeDownload.taskKey.id) - \(error)")
                 errors[download] = error
                 observable.on(.next(Update(download: download, kind: .failed(error))))
             }
@@ -862,6 +1127,7 @@ final class AttachmentDownloader: NSObject {
 
         // If observer notification is enabled, file is not being extracted and we can start downloading next file in queue
         startNextDownloadIfPossible()
+        updateContinuedTask()
 
         func deleteDownload() {
             dbQueue.sync { [weak self] in
@@ -898,7 +1164,7 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
         var activeDownload: ActiveDownload?
         accessQueue.sync { [weak self] in
             guard let self else { return }
-            download = taskIdToDownload[downloadTask.taskIdentifier]
+            download = taskKeyToDownload[taskKey(for: downloadTask, in: session)]
             activeDownload = download.flatMap({ self.activeDownloads[$0] })
         }
         guard let download, let activeDownload else {
@@ -1043,11 +1309,17 @@ extension AttachmentDownloader: URLSessionDownloadDelegate {
         var activeDownload: ActiveDownload?
         accessQueue.sync { [weak self] in
             guard let self else { return }
-            download = taskIdToDownload[downloadTask.taskIdentifier]
+            download = taskKeyToDownload[taskKey(for: downloadTask, in: session)]
             activeDownload = download.flatMap({ self.activeDownloads[$0] })
         }
         guard let download, let activeDownload else { return }
-        activeDownload.progress.completedUnitCount = Int64(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) * 100)
+        // Size is unknown (-1) when the server doesn't send Content-Length.
+        if totalBytesExpectedToWrite > 0 {
+            activeDownload.progress.completedUnitCount = min(100, Int64(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) * 100))
+        }
+        accessQueue.sync { [weak self] in
+            self?.reportContinuedTaskProgress()
+        }
         observable.on(.next(Update(download: download, kind: .progress)))
     }
 }
@@ -1087,12 +1359,13 @@ extension AttachmentDownloader: URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Swift.Error?) {
         accessQueue.sync(flags: .barrier) { [weak self] in
             guard let self, let error else { return }
-            if let download = taskIdToDownload[task.taskIdentifier], let activeDownload = activeDownloads[download] {
+            let taskKey = taskKey(for: task, in: session)
+            if let download = taskKeyToDownload[taskKey], let activeDownload = activeDownloads[download] {
                 if let data = activeDownload.logData {
                     logResponse(for: data, task: task, error: error)
                 }
                 finish(activeDownload: activeDownload, download: download, compressed: nil, result: .failure(error), retryDelay: nil)
-            } else if activeDownloads.isEmpty {
+            } else if !taskKey.inForeground && activeDownloads.isEmpty {
                 // Though in some cases the `URLSession` can report errors before `activeDownloads` is populated with data (when app was killed manually for example), so let's just store errors
                 // so that it's apparent that these tasks finished already.
                 initialErrors[task.taskIdentifier] = error

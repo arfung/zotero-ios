@@ -44,10 +44,10 @@ enum WebpageSnapshot {
         return CGSize(width: width.rounded(), height: height.rounded())
     }
 
-    /// Returns the translator attachment that asks for a snapshot of the page: the first HTML attachment, unless the translator marks it
-    /// as a link with `snapshot: false`.
+    /// Returns the translator attachment that asks for a snapshot of the page: the first HTML attachment that isn't a link attachment
+    /// (see `ItemResponse.isTranslatorLinkAttachment`).
     static func requestedAttachment(in attachments: [[String: Any]]) -> [String: Any]? {
-        return attachments.first(where: { ($0["mimeType"] as? String) == mimeType && ($0["snapshot"] as? Bool) != false })
+        return attachments.first(where: { ($0["mimeType"] as? String) == mimeType && !ItemResponse.isTranslatorLinkAttachment($0) })
     }
 
     /// Title for the snapshot attachment: the one the translator gave, or "Snapshot".

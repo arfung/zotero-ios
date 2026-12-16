@@ -32,6 +32,14 @@ final class WebpageSnapshotSpec: QuickSpec {
                     expect(WebpageSnapshot.requestedAttachment(in: attachments)?["title"] as? String).to(equal("Snapshot"))
                 }
 
+                it("skips linked_url attachments") {
+                    let attachments: [[String: Any]] = [
+                        ["title": "Publisher Page", "mimeType": "text/html", "linkMode": "linked_url"],
+                        ["title": "Snapshot", "mimeType": "text/html"]
+                    ]
+                    expect(WebpageSnapshot.requestedAttachment(in: attachments)?["title"] as? String).to(equal("Snapshot"))
+                }
+
                 it("returns nothing without an HTML attachment") {
                     let attachments: [[String: Any]] = [
                         ["title": "Full Text PDF", "mimeType": "application/pdf"],

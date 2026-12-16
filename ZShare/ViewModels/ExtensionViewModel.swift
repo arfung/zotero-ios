@@ -181,8 +181,7 @@ final class ExtensionViewModel {
         }
 
         /// Raw attachment received from NSItemProvider.
-        /// - web: Web content received from browser. Web content should be translated. `snapshot` is the page as the browser returned it for a webpage snapshot: the whole
-        ///        document (with doctype and styles that only exist in the CSSOM written out) and the size it was laid out at.
+        /// - web: Web content received from browser. Web content should be translated. `snapshot` is the page for a webpage snapshot.
         /// - remoteUrl: `URL` instance which is not a local file. This `URL` should be opened in a browser and transformed to `.web(...)` or `.fileUrl(...)`.
         /// - fileUrl: `URL` pointing to a local file.
         /// - remoteFileUrl: `URL` pointing to a remote file.
@@ -208,7 +207,7 @@ final class ExtensionViewModel {
         fileprivate struct UploadData {
             enum Kind {
                 case file(location: File, collections: Set<String>, tags: [TagResponse])
-                case translated(item: ItemResponse, location: File)
+                case translated(item: ItemResponse, location: File, linkAttachments: [ItemResponse])
             }
 
             let type: Kind
@@ -220,7 +219,7 @@ final class ExtensionViewModel {
 
             var parentKey: String {
                 switch type {
-                case .translated(let item, _):
+                case .translated(let item, _, _):
                     return item.key
 
                 case .file:
@@ -235,6 +234,7 @@ final class ExtensionViewModel {
                 attachmentData: [String: Any],
                 attachmentFile: File,
                 linkType: Attachment.FileLinkType,
+                linkAttachments: [ItemResponse],
                 defaultTitle: String,
                 libraryId: LibraryIdentifier,
                 userId: Int,
@@ -251,7 +251,7 @@ final class ExtensionViewModel {
                     libraryId: libraryId
                 )
 
-                self.type = .translated(item: item, location: attachmentFile)
+                self.type = .translated(item: item, location: attachmentFile, linkAttachments: linkAttachments)
                 self.attachment = attachment
                 self.file = file
                 self.filename = filename
@@ -305,6 +305,8 @@ final class ExtensionViewModel {
         var processedAttachment: ProcessedAttachment?
         // Tags decoded with item
         var tags: [Tag]
+        // Link attachments (translator attachments with `snapshot: false` or `linkMode: "linked_url"`) decoded with item. These are always saved as `linked_url` attachments.
+        var linkAttachments: [[String: Any]]
         // `true` when share extension is submitting item/attachment/both, `false` otherwise
         var isSubmitting: Bool
         // `true` when share extension should close
@@ -320,6 +322,7 @@ final class ExtensionViewModel {
             self.attachmentState = .decoding
             self.recents = []
             self.tags = []
+            self.linkAttachments = []
             self.isSubmitting = false
             self.isDone = false
             self.retryCount = 0
@@ -537,7 +540,7 @@ final class ExtensionViewModel {
     private func process(attachment: State.RawAttachment) {
         switch attachment {
         case .web(let title, let url, let html, let snapshot, let cookies, let frames, let userAgent, let referrer):
-            self.processWeb(title: title, url: url, html: html, snapshot: snapshot, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer)
+            processWeb(title: title, url: url, html: html, snapshot: snapshot, cookies: cookies, frames: frames, userAgent: userAgent, referrer: referrer)
 
         case .remoteUrl(let url):
             self.process(remoteUrl: url)
@@ -833,11 +836,11 @@ final class ExtensionViewModel {
                                }, onError: { [weak self] error in
                                    guard let self = self else { return }
                                    DDLogError("ExtensionViewModel: web view error - \(error)")
-                                   let attachmentState: State.AttachmentState = .failed(self.attachmentError(from: error, libraryId: nil))
-                                   if case .noSuccessfulTranslators = error as? TranslationWebViewHandler.Error, let url = self.state.url, self.canSaveSnapshot(itemCount: 1) {
+                                   let attachmentState: State.AttachmentState = .failed(attachmentError(from: error, libraryId: nil))
+                                   if case .noSuccessfulTranslators = error as? TranslationWebViewHandler.Error, let url = state.url, canSaveSnapshot(itemCount: 1) {
                                        // No translator found metadata, so the page is saved as a webpage item. Attach a snapshot to it, like the Zotero Connector.
-                                       self.captureSnapshot(
-                                           for: self.webpageItem(url: url, libraryId: Self.defaultLibraryId, collectionKeys: [], tags: []),
+                                       captureSnapshot(
+                                           for: webpageItem(url: url, libraryId: Self.defaultLibraryId, collectionKeys: [], tags: []),
                                            attachmentTitle: L10n.Shareext.snapshotTitle,
                                            stateOnFailure: attachmentState
                                        )
@@ -881,10 +884,14 @@ final class ExtensionViewModel {
 
         do {
             DDLogInfo("ExtensionViewModel: parse zotero items")
-            let (_item, _attachment, _snapshotAttachment) = try self.parse(data, schemaController: self.schemaController)
+            let (_item, _attachment, _snapshotAttachment, linkAttachments) = try parse(data, schemaController: schemaController)
             item = _item
             attachment = _attachment
             snapshotAttachment = _snapshotAttachment
+            if !linkAttachments.isEmpty {
+                DDLogInfo("ExtensionViewModel: parsed \(linkAttachments.count) link attachment(s)")
+            }
+            self.state.linkAttachments = linkAttachments
         } catch let error {
             DDLogError("ExtensionViewModel: could not process item - \(error)")
             self.state.attachmentState = .failed(self.attachmentError(from: error, libraryId: nil))
@@ -1042,19 +1049,11 @@ final class ExtensionViewModel {
     /// Tries to parse `ItemResponse` from data returned by translation server. It prioritizes items with attachments if there are multiple items.
     /// - parameter data: Data to parse
     /// - parameter schemaController: SchemaController which is used for validating item type and field types
-    /// - returns: `ItemResponse` of parsed item, optional PDF attachment dictionary with title and url, and the optional attachment dictionary
-    ///            with which the translator asks for a snapshot of the page.
-    private func parse(_ data: [[String: Any]], schemaController: SchemaController) throws -> (ItemResponse, [String: Any]?, [String: Any]?) {
-        // Sort items so that the first item will have a PDF attachment (if available)
-        let sortedData = data.sorted { left, right -> Bool in
-            let leftAttachments = (left["attachments"] as? [[String: String]]) ?? []
-            let leftHasPdf = leftAttachments.contains(where: { $0["mimeType"] == ExtensionViewModel.defaultMimetype })
-            let rightAttachments = (right["attachments"] as? [[String: String]]) ?? []
-            let rightHasPdf = rightAttachments.contains(where: { $0["mimeType"] == ExtensionViewModel.defaultMimetype })
-            return leftHasPdf || !rightHasPdf
-        }
-
-        guard let itemData = sortedData.first else {
+    /// - returns: `ItemResponse` of parsed item, optional PDF attachment dictionary with title and url, optional attachment dictionary with which the translator
+    ///            asks for a snapshot of the page and link attachment dictionaries.
+    private func parse(_ data: [[String: Any]], schemaController: SchemaController) throws -> (ItemResponse, [String: Any]?, [String: Any]?, [[String: Any]]) {
+        // Prefer the first item with a PDF attachment (if available)
+        guard let itemData = data.first(where: { pdfAttachment(in: $0) != nil }) ?? data.first else {
             throw State.AttachmentState.Error.itemsNotFound
         }
 
@@ -1065,11 +1064,17 @@ final class ExtensionViewModel {
         let attachments = (itemData["attachments"] as? [[String: Any]]) ?? []
         var attachment: [String: Any]?
         if Defaults.shared.shareExtensionIncludeAttachment {
-            attachment = attachments.first(where: { ($0["mimeType"] as? String) == ExtensionViewModel.defaultMimetype })
+            attachment = pdfAttachment(in: itemData)
         }
         let snapshotAttachment = WebpageSnapshot.requestedAttachment(in: attachments)
+        // Link attachments are always saved, regardless of the attachment download setting.
+        let linkAttachments = attachments.filter({ ItemResponse.isTranslatorLinkAttachment($0) })
 
-        return (item, attachment, snapshotAttachment)
+        return (item, attachment, snapshotAttachment, linkAttachments)
+
+        func pdfAttachment(in itemData: [String: Any]) -> [String: Any]? {
+            return (itemData["attachments"] as? [[String: Any]])?.first(where: { !ItemResponse.isTranslatorLinkAttachment($0) && ($0["mimeType"] as? String) == ExtensionViewModel.defaultMimetype })
+        }
     }
 
     // MARK: - Snapshot
@@ -1279,6 +1284,7 @@ final class ExtensionViewModel {
                 DDLogInfo("ExtensionViewModel: submit item")
                 self.submit(
                     item: item,
+                    linkAttachments: linkAttachments(for: item),
                     libraryId: libraryId,
                     userId: userId,
                     apiClient: self.apiClient,
@@ -1297,6 +1303,7 @@ final class ExtensionViewModel {
                     attachmentData: attachmentData,
                     attachmentFile: attachmentFile,
                     linkType: .importedUrl,
+                    linkAttachments: linkAttachments(for: item),
                     defaultTitle: (self.state.title ?? "Unknown"),
                     libraryId: libraryId,
                     userId: userId,
@@ -1325,6 +1332,7 @@ final class ExtensionViewModel {
 
             self.submit(
                 item: webItem,
+                linkAttachments: [],
                 libraryId: libraryId,
                 userId: userId,
                 apiClient: self.apiClient,
@@ -1336,6 +1344,10 @@ final class ExtensionViewModel {
         } else {
             DDLogInfo("ExtensionViewModel: nothing to submit")
         }
+
+        func linkAttachments(for item: ItemResponse) -> [ItemResponse] {
+            return state.linkAttachments.compactMap({ ItemResponse(translatorLinkAttachment: $0, parentKey: item.key, libraryId: libraryId) })
+        }
     }
 
     /// Creates a webpage item for the shared page, used when translation doesn't find any metadata.
@@ -1343,7 +1355,7 @@ final class ExtensionViewModel {
         let date = Date()
         let fields: [KeyBaseKeyPair: String] = [
             KeyBaseKeyPair(key: FieldKeys.Item.Attachment.url, baseKey: nil): url,
-            KeyBaseKeyPair(key: FieldKeys.Item.title, baseKey: nil): (self.state.title ?? "Unknown"),
+            KeyBaseKeyPair(key: FieldKeys.Item.title, baseKey: nil): (state.title ?? "Unknown"),
             KeyBaseKeyPair(key: FieldKeys.Item.accessDate, baseKey: nil): Formatter.iso8601.string(from: date)
         ]
 
@@ -1371,8 +1383,9 @@ final class ExtensionViewModel {
         )
     }
 
-    /// Used for item without attachment. Creates a DB model of item and submits it to Zotero API.
+    /// Used for item without file attachment. Creates DB models of item and its link attachments and submits them to Zotero API.
     /// - parameter item: Parsed item to submit.
+    /// - parameter linkAttachments: `linked_url` child attachments of `item` to submit.
     /// - parameter libraryId: Identifier of library to which the item will be submitted.
     /// - parameter apiClient: API client
     /// - parameter dbStorage: Database storage
@@ -1381,6 +1394,7 @@ final class ExtensionViewModel {
     /// - parameter dateParser: Date parser for item creation
     private func submit(
         item: ItemResponse,
+        linkAttachments: [ItemResponse],
         libraryId: LibraryIdentifier,
         userId: Int,
         apiClient: ApiClient,
@@ -1389,30 +1403,20 @@ final class ExtensionViewModel {
         schemaController: SchemaController,
         dateParser: DateParser
     ) {
-        create(item: item, libraryId: libraryId, schemaController: schemaController, dateParser: dateParser, queue: backgroundQueue)
+        create(items: [item] + linkAttachments, libraryId: libraryId, schemaController: schemaController, dateParser: dateParser, queue: backgroundQueue)
             .subscribe(on: backgroundScheduler)
-            .flatMap { [weak self] parameters, changeUuids -> Single<(Int, Error?)> in
+            .flatMap { [weak self] parameters, changeUuids -> Single<()> in
                 guard let self else { return Single.error(State.AttachmentState.Error.expired) }
-                return SubmitUpdateSyncAction(
-                    parameters: [parameters],
+                return submitItems(
+                    parameters: parameters,
                     changeUuids: changeUuids,
-                    sinceVersion: nil,
-                    object: .item,
+                    linkAttachmentKeys: Set(linkAttachments.map({ $0.key })),
                     libraryId: libraryId,
                     userId: userId,
-                    updateLibraryVersion: false,
                     apiClient: apiClient,
                     dbStorage: dbStorage,
-                    fileStorage: fileStorage,
-                    schemaController: schemaController,
-                    dateParser: dateParser,
-                    queue: backgroundQueue,
-                    scheduler: backgroundScheduler
-                ).result
-                .flatMap { version, error in
-                    guard let error else { return Single.just((version, error)) }
-                    return Single.error(error)
-                }
+                    fileStorage: fileStorage
+                )
             }
             .observe(on: MainScheduler.instance)
             .subscribe(onSuccess: { [weak self] _ in
@@ -1424,27 +1428,29 @@ final class ExtensionViewModel {
             })
             .disposed(by: disposeBag)
 
-        /// Creates an `RItem` instance in DB.
-        /// - parameter item: Parsed item to be created.
+        /// Creates `RItem` instances in DB. Parent items have to precede their children.
+        /// - parameter items: Parsed items to be created.
         /// - parameter schemaController: Schema controller for validating item type and field types.
-        /// - returns: `Single` with `updateParameters` of created `RItem`.
-        func create(item: ItemResponse, libraryId: LibraryIdentifier, schemaController: SchemaController, dateParser: DateParser, queue: DispatchQueue) -> Single<([String: Any], [String: [String]])> {
+        /// - returns: `Single` with `updateParameters` of created `RItem`s.
+        func create(items: [ItemResponse], libraryId: LibraryIdentifier, schemaController: SchemaController, dateParser: DateParser, queue: DispatchQueue) -> Single<([[String: Any]], [String: [String]])> {
             return Single.create { subscriber -> Disposable in
-                DDLogInfo("ExtensionViewModel: create db item")
+                DDLogInfo("ExtensionViewModel: create \(items.count) db item(s)")
 
                 do {
                     var changeUuids: [String: [String]] = [:]
-                    var parameters: [String: Any] = [:]
+                    var parameters: [[String: Any]] = []
 
                     try dbStorage.perform(on: queue, with: { coordinator in
-                        if let collectionKey = item.collectionKeys.first {
+                        if let collectionKey = items.first?.collectionKeys.first {
                             try coordinator.perform(request: UpdateCollectionLastUsedDbRequest(key: collectionKey, libraryId: libraryId))
                         }
 
-                        let request = CreateBackendItemDbRequest(item: item, schemaController: schemaController, dateParser: dateParser)
-                        let item = try coordinator.perform(request: request)
-                        parameters = item.updateParameters ?? [:]
-                        changeUuids = [item.key: Array(item.changes.map({ $0.identifier }))]
+                        for item in items {
+                            let request = CreateBackendItemDbRequest(item: item, schemaController: schemaController, dateParser: dateParser)
+                            let item = try coordinator.perform(request: request)
+                            parameters.append(item.updateParameters ?? [:])
+                            changeUuids[item.key] = Array(item.changes.map({ $0.identifier }))
+                        }
 
                         coordinator.invalidate()
                     })
@@ -1748,11 +1754,12 @@ final class ExtensionViewModel {
                     fileStorage: fileStorage
                 )
 
-            case .translated(let item, let location):
+            case .translated(let item, let location, let linkAttachments):
                 DDLogInfo("ExtensionViewModel: prepare upload for local file")
                 return prepareAndSubmit(
                     item: item,
                     attachment: data.attachment,
+                    linkAttachments: linkAttachments,
                     file: data.file,
                     tmpFile: location,
                     libraryId: data.libraryId,
@@ -1761,6 +1768,89 @@ final class ExtensionViewModel {
                     dbStorage: dbStorage,
                     fileStorage: fileStorage
                 )
+            }
+        }
+    }
+
+    /// Submits new items to Zotero API. Parent item (and its file attachment) are submitted first and their failure fails the submission. Link attachments are submitted afterwards
+    /// and their failure is only logged, so that they don't block file upload or report an error for already saved parent. Link attachments which failed to submit stay in DB
+    /// and are submitted by sync in the main app.
+    /// - parameter parameters: Update parameters of new items. Parent items have to precede their children.
+    /// - parameter changeUuids: Change uuids of new items keyed by item key.
+    /// - parameter linkAttachmentKeys: Keys of link attachments in `parameters`.
+    private func submitItems(
+        parameters: [[String: Any]],
+        changeUuids: [String: [String]],
+        linkAttachmentKeys: Set<String>,
+        libraryId: LibraryIdentifier,
+        userId: Int,
+        apiClient: ApiClient,
+        dbStorage: DbStorage,
+        fileStorage: FileStorage
+    ) -> Single<()> {
+        var itemParameters: [[String: Any]] = []
+        var linkParameters: [[String: Any]] = []
+        for params in parameters {
+            if let key = params["key"] as? String, linkAttachmentKeys.contains(key) {
+                linkParameters.append(params)
+            } else {
+                itemParameters.append(params)
+            }
+        }
+
+        return submitInBatches(parameters: itemParameters, changeUuids: changeUuids, libraryId: libraryId, userId: userId, apiClient: apiClient, dbStorage: dbStorage, fileStorage: fileStorage)
+            .flatMap { [weak self] in
+                guard let self, !linkParameters.isEmpty else { return Single.just(()) }
+                return submitInBatches(parameters: linkParameters, changeUuids: changeUuids, libraryId: libraryId, userId: userId, apiClient: apiClient, dbStorage: dbStorage, fileStorage: fileStorage)
+                    .catch { error in
+                        DDLogError("ExtensionViewModel: could not submit link attachments - \(error)")
+                        return Single.just(())
+                    }
+            }
+    }
+
+    /// Submits new items to Zotero API. The API accepts at most `WriteBatch.maxCount` objects per request, so parameters are split into batches, which are submitted in order,
+    /// so that parent items are created before their children.
+    /// - parameter parameters: Update parameters of new items. Parent items have to precede their children.
+    /// - parameter changeUuids: Change uuids of new items keyed by item key.
+    private func submitInBatches(
+        parameters: [[String: Any]],
+        changeUuids: [String: [String]],
+        libraryId: LibraryIdentifier,
+        userId: Int,
+        apiClient: ApiClient,
+        dbStorage: DbStorage,
+        fileStorage: FileStorage
+    ) -> Single<()> {
+        let batches = parameters.chunked(into: WriteBatch.maxCount)
+        if batches.count > 1 {
+            DDLogInfo("ExtensionViewModel: submit \(parameters.count) items in \(batches.count) batches")
+        }
+        return batches.reduce(Single.just(())) { result, batch in
+            return result.flatMap { [weak self] in
+                guard let self else { return Single.error(State.AttachmentState.Error.expired) }
+                let keys = Set(batch.compactMap({ $0["key"] as? String }))
+                return SubmitUpdateSyncAction(
+                    parameters: batch,
+                    changeUuids: changeUuids.filter({ keys.contains($0.key) }),
+                    sinceVersion: nil,
+                    object: .item,
+                    libraryId: libraryId,
+                    userId: userId,
+                    updateLibraryVersion: false,
+                    apiClient: apiClient,
+                    dbStorage: dbStorage,
+                    fileStorage: fileStorage,
+                    schemaController: schemaController,
+                    dateParser: dateParser,
+                    queue: backgroundQueue,
+                    scheduler: backgroundScheduler
+                )
+                .result
+                .flatMap { _, error in
+                    guard let error else { return Single.just(()) }
+                    return Single.error(error)
+                }
             }
         }
     }
@@ -1849,6 +1939,7 @@ final class ExtensionViewModel {
     /// Prepares for file upload. Moves file to new location appropriate for new item. Creates `RItem` instances in DB for item and attachment. Submits new `RItem`s to Zotero API.
     /// - parameter item: Item to be created and submitted.
     /// - parameter attachment: Attachment to be created and submitted.
+    /// - parameter linkAttachments: `linked_url` child attachments of `item` to be created and submitted.
     /// - parameter file: File to upload.
     /// - parameter tmpFile: Original file.
     /// - parameter filename: Filename of file to upload.
@@ -1861,6 +1952,7 @@ final class ExtensionViewModel {
     private func prepareAndSubmit(
         item: ItemResponse,
         attachment: Attachment,
+        linkAttachments: [ItemResponse],
         file: File,
         tmpFile: File,
         libraryId: LibraryIdentifier,
@@ -1873,7 +1965,7 @@ final class ExtensionViewModel {
             .subscribe(on: backgroundScheduler)
             .flatMap { [weak self] filesize -> Single<([[String: Any]], [String: [String]], SubmissionData)> in
                 guard let self else { return Single.error(State.AttachmentState.Error.expired) }
-                return createItems(item: item, attachment: attachment, queue: backgroundQueue)
+                return createItems(item: item, attachment: attachment, linkAttachments: linkAttachments, queue: backgroundQueue)
                     .flatMap({ Single.just(($0, $1, SubmissionData(filesize: filesize, md5: $2, mtime: $3))) })
                     .do(onError: { [weak self] _ in
                         // If attachment item couldn't be created in DB, remove the moved file if possible, it won't be processed even from the main app
@@ -1882,27 +1974,17 @@ final class ExtensionViewModel {
             }
             .flatMap { [weak self] parameters, changeUuids, data -> Single<SubmissionData> in
                 guard let self else { return Single.error(State.AttachmentState.Error.expired) }
-                return SubmitUpdateSyncAction(
+                return submitItems(
                     parameters: parameters,
                     changeUuids: changeUuids,
-                    sinceVersion: nil,
-                    object: .item,
+                    linkAttachmentKeys: Set(linkAttachments.map({ $0.key })),
                     libraryId: libraryId,
                     userId: userId,
-                    updateLibraryVersion: false,
                     apiClient: apiClient,
                     dbStorage: dbStorage,
-                    fileStorage: fileStorage,
-                    schemaController: schemaController,
-                    dateParser: dateParser,
-                    queue: backgroundQueue,
-                    scheduler: backgroundScheduler
+                    fileStorage: fileStorage
                 )
-                .result
-                .flatMap { _, error in
-                    guard let error else { return Single.just(data) }
-                    return Single.error(error)
-                }
+                .map({ data })
             }
     }
 
@@ -1958,11 +2040,12 @@ final class ExtensionViewModel {
         }
     }
 
-    /// Creates `RItem` instances in DB from parsed item and attachement.
+    /// Creates `RItem` instances in DB from parsed item and attachements.
     /// - parameter item: Parsed item to be created.
     /// - parameter attachment: Parsed attachment to be created.
-    /// - returns: `Single` with `updateParameters` of both new items, md5 and mtime of attachment.
-    private func createItems(item: ItemResponse, attachment: Attachment, queue: DispatchQueue) -> Single<([[String: Any]], [String: [String]], String, Int)> {
+    /// - parameter linkAttachments: Parsed `linked_url` child attachments of `item` to be created.
+    /// - returns: `Single` with `updateParameters` of all new items, md5 and mtime of attachment.
+    private func createItems(item: ItemResponse, attachment: Attachment, linkAttachments: [ItemResponse], queue: DispatchQueue) -> Single<([[String: Any]], [String: [String]], String, Int)> {
         return Single.create { subscriber -> Disposable in
             DDLogInfo("ExtensionViewModel: create item and attachment db items")
 
@@ -1987,6 +2070,15 @@ final class ExtensionViewModel {
                         parameters.append(updateParameters)
                     }
                     changeUuids = [item.key: Array(item.changes.map({ $0.identifier })), attachment.key: Array(attachment.changes.map({ $0.identifier }))]
+
+                    for linkAttachment in linkAttachments {
+                        let request = CreateBackendItemDbRequest(item: linkAttachment, schemaController: self.schemaController, dateParser: self.dateParser)
+                        let linkAttachment = try coordinator.perform(request: request)
+                        if let updateParameters = linkAttachment.updateParameters {
+                            parameters.append(updateParameters)
+                        }
+                        changeUuids[linkAttachment.key] = Array(linkAttachment.changes.map({ $0.identifier }))
+                    }
 
                     mtime = attachment.fields.filter(.key(FieldKeys.Item.Attachment.mtime)).first.flatMap({ Int($0.value) })
                     md5 = attachment.fields.filter(.key(FieldKeys.Item.Attachment.md5)).first?.value

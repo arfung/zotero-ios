@@ -891,7 +891,7 @@ final class AttachmentDownloader: NSObject {
 
     @available(iOS 26.0, *)
     private func continuedTaskDidStart(_ task: BGContinuedProcessingTask) {
-        // Called when the system needs resources or when the user stops the task in the Live Activity.
+        // Called when the system needs resources or when the user stops the task in the Live Activity. Remaining downloads are cancelled.
         task.expirationHandler = { [weak self, weak task] in
             guard let task else { return }
             if let self {
@@ -920,15 +920,15 @@ final class AttachmentDownloader: NSObject {
     @available(iOS 26.0, *)
     private func continuedTaskDidExpire(_ task: BGContinuedProcessingTask) {
         DDLogInfo("AttachmentDownloader: continued processing task expired")
-        accessQueue.sync(flags: .barrier) { [weak self] in
-            guard let self else { return }
-            if continuedTask === task {
-                continuedTask = nil
-            }
-            // The app will be suspended, let remaining downloads continue in the background session.
-            guard isAppInBackground && continuedTask == nil else { return }
-            moveForegroundDownloadsToBackgroundSession()
+        let shouldCancel = accessQueue.sync(flags: .barrier) { [weak self] () -> Bool in
+            guard let self, continuedTask === task else { return false }
+            continuedTask = nil
+            return isAppInBackground
         }
+        // The system doesn't tell whether the user stopped the task in the Live Activity or it ran out of resources. Stop button has to stop downloads,
+        // so they are cancelled in both cases. In foreground there is no Live Activity and downloads just continue.
+        guard shouldCancel else { return }
+        cancelAll()
     }
 
     private var continuedTaskSubtitle: String {

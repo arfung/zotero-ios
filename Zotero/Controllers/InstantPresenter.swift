@@ -87,7 +87,10 @@ extension InstantPresenter {
             // New window is visible with a screenshot, restore original rootViewController and present
             window.rootViewController = oldRootViewController
             
-            presentAction(presenter) {
+            presentAction(presenter) { [weak window] in
+                // The temporary window took the key status, which the keyboard and the menu bar go through: give it back before the
+                // temporary window goes, or no window of the scene would be key.
+                window?.makeKey()
                 // Clean up temporary window
                 self.presentedRestoredControllerWindow = nil
             }

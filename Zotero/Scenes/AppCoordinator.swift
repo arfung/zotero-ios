@@ -611,8 +611,10 @@ extension AppCoordinator: DebugLoggingCoordinator {
             debugWindow.windowScene = window.windowScene
             debugWindow.frame = debugWindowFrame(for: window.frame.size, xPos: AppCoordinator.debugButtonOffset)
             debugWindow.addSubview(view)
-            // Show the window
-            debugWindow.makeKeyAndVisible()
+            // Show the window above the app's window, without making it key: the key window is where the keyboard and the menu bar
+            // send their commands, which only the app's window handles. The button gets its taps all the same.
+            debugWindow.windowLevel = .normal + 1
+            debugWindow.isHidden = false
             self.debugWindow = debugWindow
 
             let panRecognizer = UIPanGestureRecognizer(target: self, action: #selector(AppCoordinator.didPan))
@@ -620,6 +622,9 @@ extension AppCoordinator: DebugLoggingCoordinator {
         }
 
         func hideDebugWindow() {
+            if debugWindow?.isKeyWindow == true {
+                window?.makeKey()
+            }
             debugWindow = nil
         }
     }

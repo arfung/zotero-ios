@@ -225,8 +225,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.selectedTextParams = params
             }
 
-        case .createAnnotationFromSelection(let type):
-            saveAnnotationFromSelection(type: type, in: viewModel)
+        case .createAnnotationFromSelection(let type, let color):
+            saveAnnotationFromSelection(type: type, color: color, in: viewModel)
 
         case .parseOutline(let data):
             parse(outline: data, viewModel: viewModel)
@@ -970,7 +970,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         return hasTag && hasColor
     }
 
-    private func saveAnnotationFromSelection(type: AnnotationType, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+    private func saveAnnotationFromSelection(type: AnnotationType, color colorOverride: String?, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
         guard let textParams = viewModel.state.selectedTextParams?["annotation"] as? [String: Any], let params = params(fromTextParams: textParams, type: type) else {
             return
         }
@@ -989,10 +989,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             let color: String
             switch type {
             case .highlight:
-                color = viewModel.state.toolColors[.highlight]?.hexString ?? Defaults.shared.highlightColorHex
+                color = colorOverride ?? viewModel.state.toolColors[.highlight]?.hexString ?? Defaults.shared.highlightColorHex
 
             case .underline:
-                color = viewModel.state.toolColors[.underline]?.hexString ?? Defaults.shared.underlineColorHex
+                color = colorOverride ?? viewModel.state.toolColors[.underline]?.hexString ?? Defaults.shared.underlineColorHex
 
             case .freeText, .image, .ink, .note:
                 return nil

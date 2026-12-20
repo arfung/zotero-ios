@@ -53,3 +53,68 @@ class ReaderDocumentViewController: UIViewController, ParentWithSidebarDocumentC
     func setReadAloudSpotlight(sdtStart: [Int], sdtEnd: [Int]) { }
     func clearReadAloudSpotlight() { }
 }
+
+/// Actions for annotating selected text, which both readers add to the menu of the selection.
+enum SelectionAnnotationMenu {
+    /// The highlight colors as swatches, followed by Underline, as Preview offers them. For the context menu which a secondary click with a
+    /// trackpad or mouse shows: the edit menu shown for touch lists swatches by name, so it offers the tools by name instead.
+    @available(iOS 17.0, *)
+    static func palette(highlight: @escaping (String) -> Void, underline: @escaping () -> Void) -> UIMenu {
+        var actions: [UIAction] = AnnotationsConfig.colors(for: .highlight).map { hex in
+            UIAction(title: AnnotationsConfig.colorNames[hex] ?? hex, image: swatch(hex: hex)) { _ in highlight(hex) }
+        }
+        actions.append(UIAction(title: L10n.Pdf.underline, image: UIImage(systemName: "underline")) { _ in underline() })
+        // A context menu fits five swatches across, more would have to be scrolled to, so they're laid out in rows
+        let rowLength = 5
+        let rows = stride(from: 0, to: actions.count, by: rowLength).map { start -> UIMenu in
+            let row = UIMenu(title: "", options: [.displayInline, .displayAsPalette], children: Array(actions[start..<min(start + rowLength, actions.count)]))
+            row.preferredElementSize = .small
+            return row
+        }
+        return UIMenu(title: "", options: .displayInline, children: rows)
+    }
+
+    private static func swatch(hex: String) -> UIImage {
+        let size = CGSize(width: 20, height: 20)
+        return UIGraphicsImageRenderer(size: size)
+            .image { _ in
+                UIColor(hex: hex).setFill()
+                UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill()
+            }
+            .withRenderingMode(.alwaysOriginal)
+    }
+}
+
+/// Reports whether each press on its view comes from a trackpad or mouse rather than a finger or pencil. It only watches: it never recognizes,
+/// and doesn't hold up or prevent other gestures.
+final class PressSourceObserver: UIGestureRecognizer {
+    private let pressBegan: (_ isPointer: Bool) -> Void
+    /// Called when a press with the secondary button of a trackpad or mouse begins.
+    var secondaryPressBegan: (() -> Void)?
+
+    init(pressBegan: @escaping (_ isPointer: Bool) -> Void) {
+        self.pressBegan = pressBegan
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return false
+    }
+
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        // An app which doesn't opt in to indirect input events may get pointer presses as direct touches, which still carry the pressed buttons
+        pressBegan(touches.contains(where: { $0.type == .indirectPointer }) || !event.buttonMask.isEmpty)
+        if event.buttonMask.contains(.secondary) {
+            secondaryPressBegan?()
+        }
+        state = .failed
+    }
+}

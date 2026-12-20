@@ -10,11 +10,19 @@ import UIKit
 import WebKit
 
 class HtmlEpubWebView: WKWebView {
-    private var customMenuActionBuilder: () -> [UIAction]
+    /// Builds the reader's items for the menu of the selected text. Told whether the last press came from a trackpad or mouse, which shows
+    /// the menu on a secondary click, as a context menu, rather than as the edit menu shown for touch.
+    private var customMenuBuilder: (_ isPointer: Bool) -> [UIMenuElement]
+    private var lastPressWasPointer = false
+    /// Called when a press with the secondary button of a trackpad or mouse begins.
+    var secondaryPressBegan: (() -> Void)?
 
-    init(configuration: WKWebViewConfiguration, customMenuActionBuilder: @escaping () -> [UIAction]) {
-        self.customMenuActionBuilder = customMenuActionBuilder
+    init(configuration: WKWebViewConfiguration, customMenuBuilder: @escaping (_ isPointer: Bool) -> [UIMenuElement]) {
+        self.customMenuBuilder = customMenuBuilder
         super.init(frame: .zero, configuration: configuration)
+        let pressObserver = PressSourceObserver { [weak self] isPointer in self?.lastPressWasPointer = isPointer }
+        pressObserver.secondaryPressBegan = { [weak self] in self?.secondaryPressBegan?() }
+        addGestureRecognizer(pressObserver)
     }
     
     required init?(coder: NSCoder) {
@@ -32,7 +40,7 @@ class HtmlEpubWebView: WKWebView {
 
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
-        let newMenu = UIMenu(title: "", options: .displayInline, children: customMenuActionBuilder())
+        let newMenu = UIMenu(title: "", options: .displayInline, children: customMenuBuilder(lastPressWasPointer))
         builder.insertSibling(newMenu, afterMenu: .standardEdit)
         if FeatureGates.enabled.contains(.speech) {
             builder.remove(menu: .speech)

@@ -37,7 +37,8 @@ enum HtmlEpubReaderAction {
     case annotationPopoverDismissed
     case changeFilter(AnnotationsFilter?)
     case changeIdleTimerDisabled(Bool)
-    case createAnnotationFromSelection(AnnotationType)
+    /// Annotates the selected text in a color, or in its tool's color when nil.
+    case createAnnotationFromSelection(AnnotationType, color: String?)
     case deinitialiseReader
     case deselectAnnotationDuringEditing(String)
     case deselectSelectedAnnotation

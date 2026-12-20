@@ -100,7 +100,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     weak var documentController: ReaderDocumentViewController?
     private weak var documentControllerTop: NSLayoutConstraint!
-    private weak var topFadeView: UIView?
+    private weak var topFadeView: TopFadeView?
     private weak var topFadeHeight: NSLayoutConstraint?
     weak var documentControllerLeft: NSLayoutConstraint?
     private weak var pageIndicator: UIView?
@@ -581,6 +581,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             if documentScrollsUnderTopBars {
                 // The document runs under the status bar and the navigation bar, which stay readable over a blur that fades out below them.
                 let fadeView = TopFadeView()
+                fadeView.pageColor = view.backgroundColor
                 fadeView.translatesAutoresizingMaskIntoConstraints = false
                 view.insertSubview(fadeView, aboveSubview: documentController.view)
                 let fadeHeight = fadeView.heightAnchor.constraint(equalToConstant: statusBarHeight + navigationBarHeight)
@@ -1385,6 +1386,7 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
 
     func setReaderBackground(color: UIColor) {
         view.backgroundColor = color
+        topFadeView?.pageColor = color
     }
 
     func toggleInterfaceVisibility() {
@@ -1869,6 +1871,14 @@ extension HtmlEpubReaderViewController: ReadAloudViewDelegate {
 /// A blur over the top of the document which is strongest at the top edge and fades out towards the bottom.
 private final class TopFadeView: UIView {
     private let gradient = CAGradientLayer()
+    private let washView = UIView()
+    /// Background color of the document. The blur's material has a gray tint of its own, which shows as a band across a page of another
+    /// color, so it's washed over with the color of the page.
+    var pageColor: UIColor? {
+        didSet {
+            washView.backgroundColor = pageColor?.withAlphaComponent(0.6)
+        }
+    }
 
     init() {
         super.init(frame: .zero)
@@ -1877,6 +1887,9 @@ private final class TopFadeView: UIView {
         effectView.frame = bounds
         effectView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(effectView)
+        washView.frame = bounds
+        washView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(washView)
         gradient.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
         gradient.locations = [0, 0.3, 1]
         layer.mask = gradient

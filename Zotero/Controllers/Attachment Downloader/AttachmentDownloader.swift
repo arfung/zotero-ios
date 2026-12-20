@@ -102,6 +102,8 @@ final class AttachmentDownloader: NSObject {
     private static let maxConcurrentDownloads = 4
     private static let signedFileHost = "files.zotero.net"
     private static let sessionId = "AttachmentDownloaderBackgroundSession"
+    /// How long a single download has to take before the continued processing task is requested for it.
+    private static let continuedTaskSingleDownloadDelay: DispatchTimeInterval = .seconds(4)
     private let userId: Int
     private unowned let apiClient: ApiClient
     private unowned let fileStorage: FileStorage
@@ -125,6 +127,8 @@ final class AttachmentDownloader: NSObject {
     private var continuedTask: AnyObject?
     private var continuedTaskRequested: Bool
     private var continuedTaskUnavailable: Bool
+    /// Whether a check is scheduled for a single download, which asks for the continued processing task only if it takes long.
+    private var continuedTaskDelayScheduled: Bool
     private var pendingRetryCount: Int
     private var extractions: [Download: Extraction]
     private var totalCount: Int
@@ -164,6 +168,7 @@ final class AttachmentDownloader: NSObject {
         #endif
         continuedTaskRequested = false
         continuedTaskUnavailable = false
+        continuedTaskDelayScheduled = false
         pendingRetryCount = 0
         extractions = [:]
         totalCount = 0
@@ -844,10 +849,24 @@ final class AttachmentDownloader: NSObject {
 
     /// Asks the system (iOS 26+) to keep the app running if it's backgrounded while downloads are in progress. The system shows progress in a Live Activity.
     /// The request has to be submitted while the app is in foreground. Needs to be called on `accessQueue` with barrier.
-    private func requestContinuedTaskIfNeeded() {
+    ///
+    /// The system shows the Live Activity as soon as the task starts, also while the app is in foreground. A single file, like an attachment which
+    /// is downloaded to be opened, is usually there in a moment, so the task is requested for it only when the download takes long.
+    private func requestContinuedTaskIfNeeded(afterDelay: Bool = false) {
         #if MAINAPP && !TESTING
         guard #available(iOS 26.0, *) else { return }
         guard continuedTask == nil, !continuedTaskRequested, !continuedTaskUnavailable, !isAppInBackground, hasPendingDownloads, let bundleId = Bundle.main.bundleIdentifier else { return }
+
+        if !afterDelay && totalCount <= 1 {
+            guard !continuedTaskDelayScheduled else { return }
+            continuedTaskDelayScheduled = true
+            accessQueue.asyncAfter(deadline: .now() + Self.continuedTaskSingleDownloadDelay, flags: .barrier) { [weak self] in
+                guard let self else { return }
+                continuedTaskDelayScheduled = false
+                requestContinuedTaskIfNeeded(afterDelay: true)
+            }
+            return
+        }
 
         continuedTaskRequested = true
         // Identifier has to match the wildcard in `BGTaskSchedulerPermittedIdentifiers` and each identifier can be registered only once.

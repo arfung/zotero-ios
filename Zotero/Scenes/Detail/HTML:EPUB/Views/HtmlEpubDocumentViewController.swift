@@ -1087,6 +1087,8 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
                     updateInkTool()
                 }
                 viewModel.process(action: .setViewState(params))
+                // The reader saves its view state when the document is scrolled
+                parentDelegate?.documentDidScroll()
 
             case "onChangeViewStats":
                 guard let params = data["params"] as? [String: Any], let stats = params["stats"] as? [String: Any] else {

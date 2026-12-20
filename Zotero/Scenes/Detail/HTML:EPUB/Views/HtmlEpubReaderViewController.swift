@@ -28,6 +28,8 @@ protocol HtmlEpubReaderContainerDelegate: AnyObject {
     /// structured document text couldn't be displayed.
     func documentContentInitialized(didSucceed: Bool)
     func toggleInterfaceVisibility()
+    /// Reports that the document was scrolled, by the user or otherwise.
+    func documentDidScroll()
     func setReaderBackground(color: UIColor)
     /// Starts reading aloud at the text selection the action was invoked on, given as the source position the reader
     /// reported for it. Nil when there is no selection, in which case reading starts where the reader is.
@@ -100,14 +102,17 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     weak var documentController: ReaderDocumentViewController?
     private weak var documentControllerTop: NSLayoutConstraint!
-    private weak var topFadeView: TopFadeView?
-    private weak var topFadeHeight: NSLayoutConstraint?
+    private weak var topBarBackground: TopBarBackgroundView?
+    private weak var topBarBackgroundHeight: NSLayoutConstraint?
     weak var documentControllerLeft: NSLayoutConstraint?
     private weak var pageIndicator: UIView?
     private weak var pageIndicatorLabel: UILabel?
     /// Document fills to the bottom of the screen; its constant lifts it above the read aloud toolbar when shown.
     private var documentBottom: NSLayoutConstraint?
     private var pageIndicatorBottom: NSLayoutConstraint?
+    /// Hides the page indicator a while after it was shown.
+    private var pageIndicatorHideWorkItem: DispatchWorkItem?
+    private static let pageIndicatorDuration: TimeInterval = 3
     weak var annotationToolbarController: AnnotationToolbarViewController?
     var annotationToolbarHandler: AnnotationToolbarHandler?
     weak var sidebarController: HtmlEpubSidebarViewController?
@@ -380,6 +385,9 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
         observeViewModel()
         setupNavigationBar()
+        navigationItem.title = itemTitle
+        // The title follows the leading buttons, like in the system document viewers, instead of being centered
+        navigationItem.style = .editor
         setupViews()
         setupReadingModeIfNeeded()
         setupReadAloudIfNeeded()
@@ -578,22 +586,21 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                 pageIndicator.trailingAnchor.constraint(equalTo: pageIndicatorLabel.trailingAnchor, constant: 12)
             ])
 
-            if documentScrollsUnderTopBars {
-                // The document runs under the status bar and the navigation bar, which stay readable over a blur that fades out below them.
-                let fadeView = TopFadeView()
-                fadeView.pageColor = view.backgroundColor
-                fadeView.translatesAutoresizingMaskIntoConstraints = false
-                view.insertSubview(fadeView, aboveSubview: documentController.view)
-                let fadeHeight = fadeView.heightAnchor.constraint(equalToConstant: statusBarHeight + navigationBarHeight)
-                NSLayoutConstraint.activate([
-                    fadeView.topAnchor.constraint(equalTo: view.topAnchor),
-                    fadeView.leadingAnchor.constraint(equalTo: documentController.view.leadingAnchor),
-                    fadeView.trailingAnchor.constraint(equalTo: documentController.view.trailingAnchor),
-                    fadeHeight
-                ])
-                topFadeView = fadeView
-                topFadeHeight = fadeHeight
-            }
+            // The status bar and the navigation bar lie on a translucent background with a line along its bottom edge. A document which
+            // runs under the bars shows faintly through it.
+            let barBackground = TopBarBackgroundView()
+            barBackground.pageColor = view.backgroundColor
+            barBackground.translatesAutoresizingMaskIntoConstraints = false
+            view.insertSubview(barBackground, aboveSubview: documentController.view)
+            let barBackgroundHeight = barBackground.heightAnchor.constraint(equalToConstant: statusBarHeight + navigationBarHeight)
+            NSLayoutConstraint.activate([
+                barBackground.topAnchor.constraint(equalTo: view.topAnchor),
+                barBackground.leadingAnchor.constraint(equalTo: documentController.view.leadingAnchor),
+                barBackground.trailingAnchor.constraint(equalTo: documentController.view.trailingAnchor),
+                barBackgroundHeight
+            ])
+            topBarBackground = barBackground
+            topBarBackgroundHeight = barBackgroundHeight
 
             self.documentController = documentController
             annotationToolbarController = annotationToolbar
@@ -914,30 +921,40 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
     }
 
+    /// Title of the item the document belongs to, as shown in the library, or of the attachment itself if it has no parent. The name
+    /// of the file is used when neither can be read.
+    private var itemTitle: String? {
+        let request = ReadItemDbRequest(libraryId: viewModel.state.library.identifier, key: viewModel.state.parentKey ?? viewModel.state.key)
+        if let title = (try? dbStorage.perform(request: request, on: .main))?.displayTitle.strippedRichTextTags, !title.isEmpty {
+            return title
+        }
+        return viewModel.state.title
+    }
+
     private func updatePageIndicator(from state: HtmlEpubReaderState) {
         if let page = state.currentPage, let pagesCount = state.pagesCount {
             pageIndicatorLabel?.text = "\(page.index + 1) of \(pagesCount)"
         }
-        setPageIndicator(navBarHidden: navigationController?.navigationBar.isHidden ?? false, animated: true)
+        showPageIndicatorBriefly()
     }
 
-    private func applyPageIndicator(navBarHidden: Bool) {
-        guard let pageIndicator else { return }
-        let hasInfo = viewModel.state.currentPage != nil && viewModel.state.pagesCount != nil
-        let shouldShow = hasInfo && !navBarHidden
-        // The indicator floats above the document rather than shortening it, so only its visibility changes here.
-        pageIndicator.alpha = shouldShow ? 1 : 0
-    }
-
-    private func setPageIndicator(navBarHidden: Bool, animated: Bool) {
-        if animated {
-            UIView.animate(withDuration: 0.15) { [weak self] in
-                self?.applyPageIndicator(navBarHidden: navBarHidden)
-                self?.view.layoutIfNeeded()
+    /// Shows the page indicator, which then fades away after a few seconds. It floats above the document rather than shortening it, so
+    /// only its visibility changes.
+    private func showPageIndicatorBriefly() {
+        guard let pageIndicator, viewModel.state.currentPage != nil && viewModel.state.pagesCount != nil else { return }
+        pageIndicatorHideWorkItem?.cancel()
+        if pageIndicator.alpha < 1 {
+            UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                pageIndicator.alpha = 1
             }
-        } else {
-            applyPageIndicator(navBarHidden: navBarHidden)
         }
+        let workItem = DispatchWorkItem { [weak self] in
+            UIView.animate(withDuration: 0.4, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self?.pageIndicator?.alpha = 0
+            }
+        }
+        pageIndicatorHideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pageIndicatorDuration, execute: workItem)
     }
 
     // MARK: - Actions
@@ -1162,7 +1179,11 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     private func updateContainerInsets(forToolbarState state: AnnotationToolbarHandler.State? = nil, force: Bool = false) {
         if !isNavigationBarHidden {
-            topFadeHeight?.constant = statusBarHeight + navigationBarHeight
+            topBarBackgroundHeight?.constant = statusBarHeight + navigationBarHeight
+        }
+        if !isChangingInterfaceVisibility {
+            // The background belongs to the bars, wherever they were hidden or shown
+            topBarBackground?.alpha = isNavigationBarHidden ? 0 : 1
         }
         let insets = currentContainerInsets(forToolbarState: state)
         let contentTopInset = currentContentTopInset(forToolbarState: state)
@@ -1224,11 +1245,12 @@ extension HtmlEpubReaderViewController: AnnotationToolbarHandlerDelegate {
 
     func setNavigationBar(hidden: Bool, animated: Bool) {
         navigationController?.setNavigationBarHidden(hidden, animated: animated)
-        setPageIndicator(navBarHidden: hidden, animated: animated)
+        topBarBackground?.alpha = hidden ? 0 : 1
     }
 
     func setNavigationBar(alpha: CGFloat) {
         navigationController?.navigationBar.alpha = alpha
+        topBarBackground?.alpha = alpha
     }
 
     func setDocumentInterface(hidden: Bool) {
@@ -1384,9 +1406,13 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
         }
     }
 
+    func documentDidScroll() {
+        showPageIndicatorBriefly()
+    }
+
     func setReaderBackground(color: UIColor) {
         view.backgroundColor = color
-        topFadeView?.pageColor = color
+        topBarBackground?.pageColor = color
     }
 
     func toggleInterfaceVisibility() {
@@ -1411,9 +1437,8 @@ extension HtmlEpubReaderViewController: HtmlEpubReaderContainerDelegate {
             if shouldChangeNavigationBarVisibility {
                 navigationController?.navigationBar.alpha = isHidden ? 0 : 1
                 navigationController?.setNavigationBarHidden(isHidden, animated: false)
-                topFadeView?.alpha = isHidden ? 0 : 1
+                topBarBackground?.alpha = isHidden ? 0 : 1
             }
-            applyPageIndicator(navBarHidden: isHidden)
             view.layoutIfNeeded()
             annotationToolbarHandler?.interfaceVisibilityDidChange()
             updateContainerInsets(force: true)
@@ -1868,40 +1893,33 @@ extension HtmlEpubReaderViewController: ReadAloudViewDelegate {
     }
 }
 
-/// A blur over the top of the document which is strongest at the top edge and fades out towards the bottom.
-private final class TopFadeView: UIView {
-    private let gradient = CAGradientLayer()
-    private let washView = UIView()
-    /// Background color of the document. The blur's material has a gray tint of its own, which shows as a band across a page of another
-    /// color, so it's washed over with the color of the page.
+/// Background of the status bar and the navigation bar: the color of the page, through which a document that runs under the bars shows
+/// faintly, with a line along the bottom edge which separates the bars from the document.
+private final class TopBarBackgroundView: UIView {
+    /// Background color of the document.
     var pageColor: UIColor? {
         didSet {
-            washView.backgroundColor = pageColor?.withAlphaComponent(0.6)
+            backgroundColor = pageColor?.withAlphaComponent(0.8)
         }
     }
 
     init() {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        let effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-        effectView.frame = bounds
-        effectView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(effectView)
-        washView.frame = bounds
-        washView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(washView)
-        gradient.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
-        gradient.locations = [0, 0.3, 1]
-        layer.mask = gradient
+        let separator = UIView()
+        separator.backgroundColor = .separator
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(separator)
+        NSLayoutConstraint.activate([
+            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
+            separator.bottomAnchor.constraint(equalTo: bottomAnchor),
+            separator.heightAnchor.constraint(equalToConstant: 1 / max(traitCollection.displayScale, 1))
+        ])
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        gradient.frame = bounds
     }
 }
 

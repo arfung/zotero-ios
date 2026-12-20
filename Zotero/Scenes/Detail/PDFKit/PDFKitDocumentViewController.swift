@@ -345,6 +345,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     private func makeSelectionMenuFollowScrolling() {
         scrollObservation = pdfScrollView?.observe(\.contentOffset) { [weak self] _, _ in
             self?.selectionMenuInteraction?.updateVisibleMenuPosition(animated: false)
+            self?.parentDelegate?.documentDidScroll()
         }
     }
 

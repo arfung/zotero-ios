@@ -137,19 +137,21 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
         func setupWebView() {
             let configuration = WKWebViewConfiguration()
             configuration.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
-            let webView = HtmlEpubWebView(configuration: configuration, customMenuActionBuilder: { [weak self] in
+            let webView = HtmlEpubWebView(configuration: configuration, customMenuBuilder: { [weak self] isPointer in
                 guard let self else { return [] }
-                let highlightAction = UIAction(title: L10n.Pdf.highlight) { [weak self] _ in
-                    self?.viewModel.process(action: .createAnnotationFromSelection(.highlight))
-                    self?.deselectText()
+                var menuActions: [UIMenuElement] = []
+                // A pointer gets a context menu, which shows the highlight colors as swatches, as Preview does
+                if isPointer, #available(iOS 17.0, *) {
+                    menuActions.append(SelectionAnnotationMenu.palette(
+                        highlight: { [weak self] hex in self?.annotateSelection(type: .highlight, color: hex) },
+                        underline: { [weak self] in self?.annotateSelection(type: .underline, color: nil) }
+                    ))
+                } else {
+                    menuActions.append(UIAction(title: L10n.Pdf.highlight) { [weak self] _ in self?.annotateSelection(type: .highlight, color: nil) })
+                    menuActions.append(UIAction(title: L10n.Pdf.underline) { [weak self] _ in self?.annotateSelection(type: .underline, color: nil) })
                 }
-                let underlineAction = UIAction(title: L10n.Pdf.underline) { [weak self] _ in
-                    self?.viewModel.process(action: .createAnnotationFromSelection(.underline))
-                    self?.deselectText()
-                }
-                var menuActions = [highlightAction, underlineAction]
                 if viewModel.state.parentKey != nil {
-                    menuActions.append(UIAction(title: L10n.Citation.copyWithCitation) { [weak self] _ in
+                    menuActions.append(UIAction(title: L10n.Citation.copyWithCitation, image: UIImage(systemName: "quote.opening")) { [weak self] _ in
                         guard let self, let annotation = viewModel.state.selectedTextParams?["annotation"] as? [String: Any],
                               let text = annotation["text"] as? String, !text.isEmpty
                         else { return }
@@ -158,7 +160,7 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
                     })
                 }
                 if parentDelegate?.isReadAloudAvailable == true {
-                    menuActions.append(UIAction(title: L10n.Speech.speak) { [weak self] _ in
+                    menuActions.append(UIAction(title: L10n.Speech.speak, image: UIImage(systemName: "speaker.wave.2")) { [weak self] _ in
                         guard let self else { return }
                         // The reader already reported the selection's source position with the selection popup; it's mapped
                         // to an SDT position later, once read aloud has handed the reader the SDT pack.
@@ -169,6 +171,11 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
                 }
                 return menuActions
             })
+            // WebKit selects the text at the point of a secondary click before showing its menu, even inside the selection
+            webView.secondaryPressBegan = { [weak self] in
+                guard let self else { return }
+                webViewHandler.call(javascript: "window._view._view?.keepTextSelectionForContextMenu?.();").subscribe().disposed(by: disposeBag)
+            }
             webView.translatesAutoresizingMaskIntoConstraints = false
             webView.isOpaque = false
             webView.scrollView.contentInsetAdjustmentBehavior = .never
@@ -265,6 +272,12 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
 
     override func clearSearch() {
         webViewHandler.call(javascript: "window._view.find();").subscribe().disposed(by: disposeBag)
+    }
+
+    /// Annotates the selected text in a color, or in its tool's color when nil.
+    private func annotateSelection(type: AnnotationType, color: String?) {
+        viewModel.process(action: .createAnnotationFromSelection(type, color: color))
+        deselectText()
     }
 
     private func deselectText() {

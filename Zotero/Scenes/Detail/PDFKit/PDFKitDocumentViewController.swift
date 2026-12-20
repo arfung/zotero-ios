@@ -16,11 +16,14 @@ import RxSwift
 
 /// `PDFView` which offers to annotate the selected text in its edit menu.
 private final class AnnotatingPDFView: PDFView {
-    var highlightSelection: (() -> Void)?
+    /// Highlights the selection in a color, or in the highlight tool's color when nil.
+    var highlightSelection: ((String?) -> Void)?
     var underlineSelection: (() -> Void)?
     /// Copies the selection as a quotation with its citation. Nil when the document has no parent item to cite.
     var copySelectionWithCitation: (() -> Void)?
     var canAnnotate: Bool = true
+    /// Whether the last press on the view came from a trackpad or mouse rather than a finger or pencil.
+    var lastPressWasPointer = false
 
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
@@ -36,53 +39,19 @@ private final class AnnotatingPDFView: PDFView {
             }
         }
         guard canAnnotate else { return }
-        let highlight = UIAction(title: L10n.Pdf.highlight) { [weak self] _ in self?.highlightSelection?() }
-        let underline = UIAction(title: L10n.Pdf.underline) { [weak self] _ in self?.underlineSelection?() }
-        builder.insertSibling(UIMenu(title: "", options: .displayInline, children: [highlight, underline]), beforeMenu: .standardEdit)
-    }
-}
-
-/// Reports when a press of a trackpad or mouse button on its view begins and ends. It only watches: it never recognizes, and doesn't hold up
-/// or prevent other gestures.
-private final class PointerPressObserver: UIGestureRecognizer {
-    var pressBegan: (() -> Void)?
-    var pressEnded: (() -> Void)?
-
-    override init(target: Any?, action: Selector?) {
-        super.init(target: target, action: action)
-        cancelsTouchesInView = false
-        delaysTouchesBegan = false
-        delaysTouchesEnded = false
-    }
-
-    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
-        return false
-    }
-
-    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
-        return false
-    }
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        super.touchesBegan(touches, with: event)
-        // An app which doesn't opt in to indirect input events may get pointer presses as direct touches, which still carry the pressed buttons
-        guard touches.contains(where: { $0.type == .indirectPointer }) || !event.buttonMask.isEmpty else {
-            state = .failed
+        // A pointer shows the menu on a secondary click, as a context menu, which can show the highlight colors as swatches, as Preview does.
+        // The edit menu shown for touch lists the swatches by name, so it offers the tools instead.
+        if lastPressWasPointer, #available(iOS 17.0, *) {
+            let palette = SelectionAnnotationMenu.palette(
+                highlight: { [weak self] hex in self?.highlightSelection?(hex) },
+                underline: { [weak self] in self?.underlineSelection?() }
+            )
+            builder.insertSibling(palette, afterMenu: .standardEdit)
             return
         }
-        pressBegan?()
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-        super.touchesEnded(touches, with: event)
-        pressEnded?()
-        state = .failed
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-        super.touchesCancelled(touches, with: event)
-        pressEnded?()
-        state = .failed
+        let highlight = UIAction(title: L10n.Pdf.highlight) { [weak self] _ in self?.highlightSelection?(nil) }
+        let underline = UIAction(title: L10n.Pdf.underline) { [weak self] _ in self?.underlineSelection?() }
+        builder.insertSibling(UIMenu(title: "", options: .displayInline, children: [highlight, underline]), beforeMenu: .standardEdit)
     }
 }
 
@@ -110,10 +79,6 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     private weak var inkCanvasView: PKCanvasView!
     private weak var tintView: UIView!
     private weak var toolPanRecognizer: UIPanGestureRecognizer!
-    /// Shows the edit menu for text selected with a trackpad or mouse, which UIKit only shows for selections made by touch.
-    private weak var selectionMenuInteraction: UIEditMenuInteraction!
-    private var isTrackingPointerPress = false
-    private var pointerPressChangedSelection = false
     private var scrollObservation: NSKeyValueObservation?
     private var document: PDFDocument?
     private var didLoadDocument = false
@@ -220,8 +185,9 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         pdfView.backgroundColor = .secondarySystemBackground
         pdfView.delegate = self
         pdfView.pageOverlayViewProvider = self
-        pdfView.highlightSelection = { [weak self] in self?.annotateSelection(type: .highlight) }
+        pdfView.highlightSelection = { [weak self] color in self?.annotateSelection(type: .highlight, color: color) }
         pdfView.underlineSelection = { [weak self] in self?.annotateSelection(type: .underline) }
+        pdfView.addGestureRecognizer(PressSourceObserver { [weak pdfView] isPointer in pdfView?.lastPressWasPointer = isPointer })
         if viewModel.state.parentKey != nil {
             pdfView.copySelectionWithCitation = { [weak self] in self?.copySelectionWithCitation() }
         }
@@ -285,54 +251,6 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         pan.delegate = self
         pdfView.addGestureRecognizer(pan)
         toolPanRecognizer = pan
-
-        let pointerObserver = PointerPressObserver(target: nil, action: nil)
-        pointerObserver.pressBegan = { [weak self] in self?.pointerPressBegan() }
-        pointerObserver.pressEnded = { [weak self] in self?.pointerPressEnded() }
-        pdfView.addGestureRecognizer(pointerObserver)
-
-        let menuInteraction = UIEditMenuInteraction(delegate: self)
-        pdfView.addInteraction(menuInteraction)
-        selectionMenuInteraction = menuInteraction
-        NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: pdfView)
-    }
-
-    // MARK: - Pointer selection menu
-
-    private func pointerPressBegan() {
-        selectionMenuInteraction.dismissMenu()
-        isTrackingPointerPress = true
-        pointerPressChangedSelection = false
-    }
-
-    private func pointerPressEnded() {
-        // A double or triple click selects its word or line once the click ends, so the selection is checked after that
-        DispatchQueue.main.async { [weak self] in
-            guard let self, isTrackingPointerPress else { return }
-            isTrackingPointerPress = false
-            guard pointerPressChangedSelection,
-                  viewModel.state.activeTool == nil,
-                  pdfView.currentSelection?.string?.isEmpty == false,
-                  let rect = selectionRect()
-            else { return }
-            selectionMenuInteraction.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.minY)))
-        }
-    }
-
-    @objc private func selectionChanged() {
-        if isTrackingPointerPress {
-            pointerPressChangedSelection = true
-        }
-    }
-
-    /// The visible part of the current selection, in the PDF view.
-    private func selectionRect() -> CGRect? {
-        guard let selection = pdfView.currentSelection else { return nil }
-        let rect = selection.pages
-            .map({ pdfView.convert(selection.bounds(for: $0), from: $0) })
-            .reduce(CGRect.null, { $0.union($1) })
-            .intersection(pdfView.bounds)
-        return rect.isNull || rect.isEmpty ? nil : rect
     }
 
     /// Scrolling waits for the tool's drag to fail, which it does at once while it's disabled.
@@ -341,10 +259,9 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         scrollView.panGestureRecognizer.require(toFail: toolPanRecognizer)
     }
 
-    /// The edit menu shown for a pointer selection follows the selection when the document scrolls or zooms.
-    private func makeSelectionMenuFollowScrolling() {
+    /// The reader shows the page number while the document scrolls or zooms.
+    private func reportScrolling() {
         scrollObservation = pdfScrollView?.observe(\.contentOffset) { [weak self] _, _ in
-            self?.selectionMenuInteraction?.updateVisibleMenuPosition(animated: false)
             self?.parentDelegate?.documentDidScroll()
         }
     }
@@ -445,7 +362,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         pdfView.document = document
         updateAppearance(state: state)
         makeScrollingWaitForTools()
-        makeSelectionMenuFollowScrolling()
+        reportScrolling()
         applyTopInset()
         renderAnnotations(state: state)
         updateTools(state: state)
@@ -512,7 +429,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         pageLabels = (0..<newDocument.pageCount).map({ newDocument.page(at: $0)?.label ?? "\($0 + 1)" })
         pdfView.document = newDocument
         makeScrollingWaitForTools()
-        makeSelectionMenuFollowScrolling()
+        reportScrolling()
         applyTopInset()
         if autoScales {
             pdfView.autoScales = true
@@ -1103,13 +1020,14 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         parentDelegate?.copyQuotation(text: text, pageLabel: pageLabel)
     }
 
-    private func annotateSelection(type: AnnotationType) {
+    /// Annotates the selected text in a color, or in its tool's color when nil.
+    private func annotateSelection(type: AnnotationType, color: String? = nil) {
         guard let selection = pdfView.currentSelection else { return }
-        create(type: type, from: selection)
+        create(type: type, from: selection, color: color)
         pdfView.clearSelection()
     }
 
-    private func create(type: AnnotationType, from selection: PDFSelection) {
+    private func create(type: AnnotationType, from selection: PDFSelection, color annotationColor: String? = nil) {
         guard let document, viewModel.state.library.metadataEditable else { return }
         // Rects of each line, split by page
         var rectsByPage: [Int: [CGRect]] = [:]
@@ -1132,7 +1050,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             pageIndex: pageIndex,
             position: position,
             sortRect: rects[0],
-            color: color(for: type == .highlight ? .highlight : .underline),
+            color: annotationColor ?? color(for: type == .highlight ? .highlight : .underline),
             text: text
         )
         apply(changes: [(annotation["id"] as? String ?? ""): annotation])
@@ -1867,13 +1785,6 @@ extension PDFKitDocumentViewController: PDFPageOverlayViewProvider {
 
     func pdfView(_ pdfView: PDFView, willEndDisplayingOverlayView overlayView: UIView, for page: PDFPage) {
         // The overlay stays among `inkOverlays` until it's released, so that it's up to date should PDFKit show it again
-    }
-}
-
-extension PDFKitDocumentViewController: UIEditMenuInteractionDelegate {
-    func editMenuInteraction(_ interaction: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {
-        // The menu avoids covering the selection. Its actions come from the responder chain, as in the menu UIKit shows for touch.
-        return selectionRect() ?? .null
     }
 }
 

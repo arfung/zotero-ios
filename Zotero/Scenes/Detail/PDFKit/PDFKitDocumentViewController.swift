@@ -16,11 +16,14 @@ import RxSwift
 
 /// `PDFView` which offers to annotate the selected text in its edit menu.
 private final class AnnotatingPDFView: PDFView {
-    var highlightSelection: (() -> Void)?
+    /// Highlights the selection in a color, or in the highlight tool's color when nil.
+    var highlightSelection: ((String?) -> Void)?
     var underlineSelection: (() -> Void)?
     /// Copies the selection as a quotation with its citation. Nil when the document has no parent item to cite.
     var copySelectionWithCitation: (() -> Void)?
     var canAnnotate: Bool = true
+    /// Whether the last press on the view came from a trackpad or mouse rather than a finger or pencil.
+    fileprivate var lastPressWasPointer = false
 
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
@@ -36,9 +39,67 @@ private final class AnnotatingPDFView: PDFView {
             }
         }
         guard canAnnotate else { return }
-        let highlight = UIAction(title: L10n.Pdf.highlight) { [weak self] _ in self?.highlightSelection?() }
+        // A pointer shows the menu on a secondary click, as a context menu, which can show the highlight colors as swatches, as Preview does.
+        // The edit menu shown for touch lists the swatches by name, so it offers the tools instead.
+        if lastPressWasPointer, #available(iOS 17.0, *) {
+            builder.insertSibling(annotationPalette(), afterMenu: .standardEdit)
+            return
+        }
+        let highlight = UIAction(title: L10n.Pdf.highlight) { [weak self] _ in self?.highlightSelection?(nil) }
         let underline = UIAction(title: L10n.Pdf.underline) { [weak self] _ in self?.underlineSelection?() }
         builder.insertSibling(UIMenu(title: "", options: .displayInline, children: [highlight, underline]), beforeMenu: .standardEdit)
+    }
+
+    @available(iOS 17.0, *)
+    private func annotationPalette() -> UIMenu {
+        var actions: [UIAction] = AnnotationsConfig.colors(for: .highlight).map { hex in
+            UIAction(title: AnnotationsConfig.colorNames[hex] ?? hex, image: Self.swatch(hex: hex)) { [weak self] _ in self?.highlightSelection?(hex) }
+        }
+        actions.append(UIAction(title: L10n.Pdf.underline, image: UIImage(systemName: "underline")) { [weak self] _ in self?.underlineSelection?() })
+        // A context menu fits five swatches across, more would have to be scrolled to, so they're laid out in rows
+        let rowLength = 5
+        let rows = stride(from: 0, to: actions.count, by: rowLength).map { start -> UIMenu in
+            let row = UIMenu(title: "", options: [.displayInline, .displayAsPalette], children: Array(actions[start..<min(start + rowLength, actions.count)]))
+            row.preferredElementSize = .small
+            return row
+        }
+        return UIMenu(title: "", options: .displayInline, children: rows)
+    }
+
+    private static func swatch(hex: String) -> UIImage {
+        let size = CGSize(width: 20, height: 20)
+        return UIGraphicsImageRenderer(size: size)
+            .image { _ in
+                UIColor(hex: hex).setFill()
+                UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).fill()
+            }
+            .withRenderingMode(.alwaysOriginal)
+    }
+}
+
+/// Tells its view whether each press comes from a trackpad or mouse. It only watches: it never recognizes, and doesn't hold up or prevent other
+/// gestures.
+private final class PressSourceObserver: UIGestureRecognizer {
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return false
+    }
+
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        // An app which doesn't opt in to indirect input events may get pointer presses as direct touches, which still carry the pressed buttons
+        (view as? AnnotatingPDFView)?.lastPressWasPointer = touches.contains(where: { $0.type == .indirectPointer }) || !event.buttonMask.isEmpty
+        state = .failed
     }
 }
 
@@ -172,8 +233,9 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         pdfView.backgroundColor = .secondarySystemBackground
         pdfView.delegate = self
         pdfView.pageOverlayViewProvider = self
-        pdfView.highlightSelection = { [weak self] in self?.annotateSelection(type: .highlight) }
+        pdfView.highlightSelection = { [weak self] color in self?.annotateSelection(type: .highlight, color: color) }
         pdfView.underlineSelection = { [weak self] in self?.annotateSelection(type: .underline) }
+        pdfView.addGestureRecognizer(PressSourceObserver(target: nil, action: nil))
         if viewModel.state.parentKey != nil {
             pdfView.copySelectionWithCitation = { [weak self] in self?.copySelectionWithCitation() }
         }
@@ -1006,13 +1068,14 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         parentDelegate?.copyQuotation(text: text, pageLabel: pageLabel)
     }
 
-    private func annotateSelection(type: AnnotationType) {
+    /// Annotates the selected text in a color, or in its tool's color when nil.
+    private func annotateSelection(type: AnnotationType, color: String? = nil) {
         guard let selection = pdfView.currentSelection else { return }
-        create(type: type, from: selection)
+        create(type: type, from: selection, color: color)
         pdfView.clearSelection()
     }
 
-    private func create(type: AnnotationType, from selection: PDFSelection) {
+    private func create(type: AnnotationType, from selection: PDFSelection, color annotationColor: String? = nil) {
         guard let document, viewModel.state.library.metadataEditable else { return }
         // Rects of each line, split by page
         var rectsByPage: [Int: [CGRect]] = [:]
@@ -1035,7 +1098,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             pageIndex: pageIndex,
             position: position,
             sortRect: rects[0],
-            color: color(for: type == .highlight ? .highlight : .underline),
+            color: annotationColor ?? color(for: type == .highlight ? .highlight : .underline),
             text: text
         )
         apply(changes: [(annotation["id"] as? String ?? ""): annotation])

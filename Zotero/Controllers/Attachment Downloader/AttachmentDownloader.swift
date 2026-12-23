@@ -1135,10 +1135,15 @@ final class AttachmentDownloader: NSObject {
                 return
             } else if shouldUseExistingFileOnFailure(error, activeDownload: activeDownload) {
                 DDLogError("AttachmentDownloader: failed to download remotely changed attachment \(activeDownload.taskKey.id) - \(error)")
+                // The download is over, otherwise it would be restored on each launch and fail again (e.g. file missing on the server).
+                deleteDownload()
                 errors[download] = nil
                 observable.on(.next(Update(download: download, kind: .ready(compressed: compressed))))
             } else {
                 DDLogError("AttachmentDownloader: failed to download attachment \(activeDownload.taskKey.id) - \(error)")
+                // The download is over, otherwise it would be restored on each launch and fail again (e.g. file missing on the server).
+                // The user can retry by opening the attachment.
+                deleteDownload()
                 errors[download] = error
                 observable.on(.next(Update(download: download, kind: .failed(error))))
             }

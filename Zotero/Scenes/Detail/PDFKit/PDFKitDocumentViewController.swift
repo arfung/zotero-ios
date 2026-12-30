@@ -681,14 +681,15 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
 
     private func renderAnnotations(state: HtmlEpubReaderState) {
         guard let document else { return }
+        let annotations = state.annotationsByKey()
 
-        for (key, shownAnnotation) in shown where state.annotations[key] == nil {
+        for (key, shownAnnotation) in shown where annotations[key] == nil {
             remove(shownAnnotation)
             shown[key] = nil
             annotationPreviews[key] = nil
         }
 
-        for (key, annotation) in state.annotations {
+        for (key, annotation) in annotations {
             let signature = "\(annotation.dateModified.timeIntervalSince1970)|\(annotation.color)|\(annotation.comment.hashValue)|\(annotation.sortIndex)|\(invertsPageColors)"
             if let existing = shown[key] {
                 guard existing.signature != signature else { continue }
@@ -744,7 +745,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         return nil
     }
 
-    private func pageIndex(of annotation: HtmlEpubAnnotation) -> Int? {
+    private func pageIndex(of annotation: HtmlEpubDatabaseAnnotation) -> Int? {
         return number(annotation.position["pageIndex"]).flatMap({ Int($0) })
     }
 
@@ -756,7 +757,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         return rect.insetBy(dx: -lineWidth, dy: -lineWidth)
     }
 
-    private func pdfKitAnnotations(for annotation: HtmlEpubAnnotation) -> [(Int, PDFKit.PDFAnnotation)] {
+    private func pdfKitAnnotations(for annotation: HtmlEpubDatabaseAnnotation) -> [(Int, PDFKit.PDFAnnotation)] {
         guard let pageIndex = pageIndex(of: annotation) else { return [] }
         let color = UIColor(hex: annotation.color)
         let shownColor = pageColor(color)
@@ -854,7 +855,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     }
 
     /// Bounds of the part of an annotation on its first page.
-    private func boundingBox(of annotation: HtmlEpubAnnotation) -> CGRect? {
+    private func boundingBox(of annotation: HtmlEpubDatabaseAnnotation) -> CGRect? {
         if annotation.type == .ink {
             let paths = paths(from: annotation.position["paths"])
             return paths.isEmpty ? nil : bounds(of: paths, lineWidth: number(annotation.position["width"]) ?? 2)
@@ -870,7 +871,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
             self.selectionIndicator = nil
         }
         guard let key = state.selectedAnnotationKey,
-              let annotation = state.annotations[key],
+              let annotation = state.annotation(for: key),
               let pageIndex = pageIndex(of: annotation),
               let page = document?.page(at: pageIndex),
               let bounds = boundingBox(of: annotation)
@@ -887,7 +888,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     }
 
     private func show(annotationKey key: String) {
-        guard let annotation = viewModel.state.annotations[key],
+        guard let annotation = viewModel.state.annotation(for: key),
               let pageIndex = pageIndex(of: annotation),
               let page = document?.page(at: pageIndex),
               let bounds = boundingBox(of: annotation)
@@ -937,7 +938,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     }
 
     /// The dictionary the web reader would save for an annotation which is already stored.
-    private func json(for annotation: HtmlEpubAnnotation) -> [String: Any] {
+    private func json(for annotation: HtmlEpubDatabaseAnnotation) -> [String: Any] {
         return [
             "id": annotation.key,
             "type": annotation.type.rawValue,
@@ -969,7 +970,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
                 } else {
                     // An annotation which didn't exist is kept as `nil`, so that undoing its creation deletes it. Assigning `nil` through the
                     // subscript would leave the key out.
-                    previous.updateValue(viewModel.state.annotations[key].map({ json(for: $0) }), forKey: key)
+                    previous.updateValue(viewModel.state.annotation(for: key).map({ json(for: $0) }), forKey: key)
                 }
             }
             undoSteps.append(HistoryStep(before: previous, after: changes))
@@ -981,7 +982,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
         var saved = changes.compactMap({ $0.value })
         if !saved.isEmpty {
             let date = DateFormatter.iso8601WithFractionalSeconds.string(from: Date())
-            for index in saved.indices where viewModel.state.annotations[(saved[index]["id"] as? String) ?? ""] != nil || history {
+            for index in saved.indices where viewModel.state.annotation(for: (saved[index]["id"] as? String) ?? "") != nil || history {
                 saved[index]["dateModified"] = date
             }
             viewModel.process(action: .saveAnnotations(["annotations": saved, "history": history]))
@@ -1143,7 +1144,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     }
 
     private func select(key: String) {
-        guard let annotation = viewModel.state.annotations[key],
+        guard let annotation = viewModel.state.annotation(for: key),
               let pageIndex = pageIndex(of: annotation),
               let page = document?.page(at: pageIndex),
               let bounds = boundingBox(of: annotation)
@@ -1156,7 +1157,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     /// The topmost annotation at a point of a page, the smallest one when several overlap.
     private func annotationKey(at point: CGPoint, pageIndex: Int) -> String? {
         var best: (key: String, area: CGFloat)?
-        for (key, annotation) in viewModel.state.annotations {
+        for (key, annotation) in viewModel.state.annotationsByKey() {
             guard let annotationPage = self.pageIndex(of: annotation) else { continue }
             var hit = false
             if annotationPage == pageIndex {
@@ -1296,7 +1297,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
 
     private func erase(at point: CGPoint, pageIndex: Int) {
         let radius = (viewModel.state.toolSizes[.eraser] ?? 10) / 2
-        for (key, annotation) in viewModel.state.annotations where annotation.type == .ink && self.pageIndex(of: annotation) == pageIndex {
+        for (key, annotation) in viewModel.state.annotationsByKey() where annotation.type == .ink && self.pageIndex(of: annotation) == pageIndex {
             let lineWidth = number(annotation.position["width"]) ?? 2
             let current = erasedPaths[key] ?? paths(from: annotation.position["paths"])
             let reach = radius + lineWidth / 2
@@ -1389,7 +1390,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
 
             // A stroke drawn right after another one nearby continues the same annotation
             if let lastInk, Date().timeIntervalSince(lastInk.date) < 10,
-               let previous = pendingInk[lastInk.key] ?? viewModel.state.annotations[lastInk.key].map({ json(for: $0) }),
+               let previous = pendingInk[lastInk.key] ?? viewModel.state.annotation(for: lastInk.key).map({ json(for: $0) }),
                var position = previous["position"] as? [String: Any],
                (position["pageIndex"] as? NSNumber)?.intValue == pageIndex,
                (previous["color"] as? String) == color,
@@ -1426,7 +1427,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     /// If the annotation is gone from the state, the next stroke starts a new one.
     private func updateInkInProgress(state: HtmlEpubReaderState) {
         guard let lastInk else { return }
-        guard let annotation = state.annotations[lastInk.key] else {
+        guard let annotation = state.annotation(for: lastInk.key) else {
             if pendingInk[lastInk.key] == nil {
                 forgetInkInProgress()
             }
@@ -1568,7 +1569,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     }
 
     private func renderPreview(for key: String) {
-        guard let annotation = viewModel.state.annotations[key],
+        guard let annotation = viewModel.state.annotation(for: key),
               annotation.type == .ink || annotation.type == .image,
               let pageIndex = pageIndex(of: annotation),
               let page = document?.page(at: pageIndex),
@@ -1596,7 +1597,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     }
 
     override func setTextAnnotationFontSize(key: String, size: CGFloat) {
-        guard let annotation = viewModel.state.annotations[key], annotation.type == .freeText else { return }
+        guard let annotation = viewModel.state.annotation(for: key), annotation.type == .freeText else { return }
         var json = json(for: annotation)
         var position = annotation.position
         position["fontSize"] = Double(size)
@@ -1610,7 +1611,7 @@ final class PDFKitDocumentViewController: ReaderDocumentViewController {
     }
 
     override func mergeAnnotations(keys: [String]) {
-        let annotations = keys.compactMap({ viewModel.state.annotations[$0] }).filter({ $0.type == .ink })
+        let annotations = keys.compactMap({ viewModel.state.annotation(for: $0) }).filter({ $0.type == .ink })
         guard annotations.count > 1, let first = annotations.first else { return }
         var merged = json(for: first)
         var position = first.position

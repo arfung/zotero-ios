@@ -53,6 +53,9 @@ struct ReadingModeSourceContext {
     let documentPassword: String?
     /// Appearance of the reader which opened reading mode. Reading mode shows the same document, so it shares the setting instead of using its own.
     let appearance: ReaderSettings.Appearance
+    /// System interface style when reading mode was opened. Taken from the reader which opened it, since views covered by that reader don't
+    /// follow system changes.
+    let interfaceStyle: UIUserInterfaceStyle
     /// Closes the reader which opened reading mode, and reading mode with it.
     let close: () -> Void
     /// Report changes made in reading mode, so that the reader which opened it is in the same state when it's shown
@@ -232,7 +235,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
             exportOriginal.accessibilityValue = L10n.Accessibility.Pdf.export
             elements.append(exportOriginal)
 
-            if !viewModel.state.annotations.isEmpty {
+            if viewModel.state.databaseAnnotations?.isEmpty == false {
                 let exportAnnotated = UIAction(title: L10n.Pdf.Export.exportAnnotated, image: .init(systemName: "square.and.arrow.up")) { [weak self] _ in
                     self?.viewModel.process(action: .export(includeAnnotations: true, password: self?.documentController?.enteredPassword))
                 }
@@ -391,7 +394,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         setupViews()
         setupReadingModeIfNeeded()
         setupReadAloudIfNeeded()
-        updateInterface(to: viewModel.state.settings)
+        updateInterface(to: viewModel.state.settings.appearance)
         updateNavigationBarTrailingItems()
 
         /// Reading mode renders the structured text of the document. It's an overlay on top of snapshots - EPUBs are
@@ -804,7 +807,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
         }
 
         if state.changes.contains(.appearance) {
-            updateInterface(to: state.settings)
+            updateInterface(to: state.settings.appearance)
         }
 
         if state.changes.contains(.settings) || state.changes.contains(.canZoomReset) {
@@ -959,47 +962,6 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
 
     // MARK: - Actions
 
-    private func updateInterface(to settings: HtmlEpubSettings) {
-        navigationController?.overrideUserInterfaceStyle = readerUserInterfaceStyle(for: settings.appearance)
-        updatePresentedReaderInterface(to: settings)
-
-        func readerUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle {
-            switch appearance {
-            case .automatic:
-                return .unspecified
-
-            case .light, .sepia:
-                return .light
-
-            case .dark:
-                return .dark
-            }
-        }
-    }
-
-    private func presentedUserInterfaceStyle(for appearance: ReaderSettings.Appearance) -> UIUserInterfaceStyle {
-        switch appearance {
-        case .automatic:
-            return currentSystemUserInterfaceStyle
-
-        case .light, .sepia:
-            return .light
-
-        case .dark:
-            return .dark
-        }
-    }
-
-    private func updatePresentedReaderInterface(to settings: HtmlEpubSettings) {
-        navigationController?.presentedViewController?.overrideUserInterfaceStyle = presentedUserInterfaceStyle(for: settings.appearance)
-    }
-
-    private var currentSystemUserInterfaceStyle: UIUserInterfaceStyle {
-        let windowSceneStyle = view.window?.windowScene?.traitCollection.userInterfaceStyle
-        let traitStyle = traitCollection.userInterfaceStyle
-        return windowSceneStyle ?? traitStyle
-    }
-
     private func toggleSidebar(animated: Bool) {
         toggleSidebar(animated: animated, sidebarButtonTag: NavigationBarButton.sidebar.rawValue)
         sourceContext?.sidebarVisibilityChanged(isSidebarVisible)
@@ -1097,6 +1059,7 @@ class HtmlEpubReaderViewController: UIViewController, ReaderViewController {
                 selectedAnnotationKey: viewModel.state.selectedAnnotationKey,
                 documentPassword: documentController?.enteredPassword,
                 appearance: viewModel.state.settings.appearance,
+                interfaceStyle: currentSystemUserInterfaceStyle,
                 close: { [weak self] in self?.close() },
                 sidebarVisibilityChanged: { _ in },
                 toolbarStateChanged: { [weak self] state in self?.toolbarState = state },
@@ -1974,7 +1937,7 @@ extension HtmlEpubReaderViewController: MainMenuActions {
             return isPdf && !state.kind.isStandaloneReadingMode
 
         case #selector(zoteroExportAnnotatedPdf(_:)):
-            return isPdf && !state.kind.isStandaloneReadingMode && !state.annotations.isEmpty
+            return isPdf && !state.kind.isStandaloneReadingMode && state.databaseAnnotations?.isEmpty == false
 
         case #selector(zoteroCopyCitation(_:)), #selector(zoteroCopyBibliography(_:)):
             return state.parentKey != nil

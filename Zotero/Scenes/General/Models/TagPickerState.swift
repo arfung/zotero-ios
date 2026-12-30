@@ -30,17 +30,17 @@ struct TagPickerState: ViewModelState {
     var snapshot: OrderedSet<Tag>?
     /// Tags selected when the picker opened, shown above all tags and kept there when deselected (upstream issue #216).
     var initiallySelected: [Tag]
-    var selectedTags: Set<String>
+    var selectedTags: Set<Tag.ID>
     var searchTerm: String
     var showAddTagButton: Bool
     var addedTagName: String?
     var error: Error?
     var changes: Changes
 
-    init(libraryId: LibraryIdentifier, selectedTags: Set<String>, tags: [Tag] = []) {
+    init(libraryId: LibraryIdentifier, selectedTags: Set<Tag.ID>, tags: [Tag] = []) {
         self.libraryId = libraryId
         self.tags = OrderedSet(tags)
-        self.initiallySelected = tags.filter({ selectedTags.contains($0.name) })
+        self.initiallySelected = tags.filter({ selectedTags.contains($0.id) })
         self.searchTerm = ""
         self.selectedTags = selectedTags
         self.showAddTagButton = false

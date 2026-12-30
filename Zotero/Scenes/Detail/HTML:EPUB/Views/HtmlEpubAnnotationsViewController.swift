@@ -12,7 +12,7 @@ import RxSwift
 
 class HtmlEpubAnnotationsViewController: UIViewController {
     private static let cellId = "AnnotationCell"
-    private let viewModel: ViewModel<HtmlEpubReaderActionHandler>
+    private let viewModel: ViewModel<HtmlEpubAnnotationsActionHandler>
     private let updateQueue: DispatchQueue
     private let disposeBag: DisposeBag
 
@@ -24,10 +24,11 @@ class HtmlEpubAnnotationsViewController: UIViewController {
     private weak var tagsBarButton: UIBarButtonItem?
     private var dataSource: TableViewDiffableDataSource<Int, String>!
     private var searchController: UISearchController!
+    private var didAppear = false
     weak var coordinatorDelegate: ReaderSidebarCoordinatorDelegate?
-    weak var parentDelegate: HtmlEpubReaderContainerDelegate?
+    weak var parentDelegate: (HtmlEpubReaderContainerDelegate & ReaderAnnotationsDelegate)?
 
-    init(viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+    init(viewModel: ViewModel<HtmlEpubAnnotationsActionHandler>) {
         self.viewModel = viewModel
         updateQueue = DispatchQueue(label: "org.zotero.HtmlEpubAnnotationsViewController.UpdateQueue")
         disposeBag = DisposeBag()
@@ -43,19 +44,10 @@ class HtmlEpubAnnotationsViewController: UIViewController {
 
         view.backgroundColor = .systemGray6
         setupViews()
-        setupSearchController()
+        setupSearchController(text: viewModel.state.searchTerm)
         setupDataSource()
         setupObserving()
-        setupToolbar(
-            filterEnabled: !viewModel.state.annotations.isEmpty,
-            filterOn: (viewModel.state.annotationFilter != nil),
-            editingEnabled: viewModel.state.sidebarEditingEnabled,
-            deletionEnabled: viewModel.state.deletionEnabled
-        )
-
-        if !viewModel.state.annotations.isEmpty {
-            updateUI(state: viewModel.state, animatedDifferences: false)
-        }
+        setupToolbar(to: viewModel.state)
 
         func setupObserving() {
             parentDelegate?.annotationPreviewRendered?
@@ -76,7 +68,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 .disposed(by: disposeBag)
         }
 
-        func setupSearchController() {
+        func setupSearchController(text: String?) {
             let insets = UIEdgeInsets(
                 top: PDFReaderLayout.searchBarVerticalInset,
                 left: PDFReaderLayout.annotationLayout.horizontalInset,
@@ -88,11 +80,13 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             frame.size.height = 65
 
             let searchBar = SearchBar(frame: frame, insets: insets, cornerRadius: 10)
+            searchBar.set(text: text)
             searchBar.text
                 .observe(on: MainScheduler.instance)
+                .skip(1)
                 .debounce(.milliseconds(150), scheduler: MainScheduler.instance)
                 .subscribe(onNext: { [weak self] text in
-                    self?.viewModel.process(action: .searchAnnotations(text))
+                    self?.viewModel.process(action: .setSearchTerm(text))
                 })
                 .disposed(by: disposeBag)
             tableView.tableHeaderView = searchBar
@@ -143,7 +137,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             dataSource = TableViewDiffableDataSource(tableView: tableView, cellProvider: { [weak self] tableView, indexPath, key in
                 let cell = tableView.dequeueReusableCell(withIdentifier: Self.cellId, for: indexPath)
 
-                if let self, let cell = cell as? AnnotationCell, let annotation = viewModel.state.annotations[key] {
+                if let self, let cell = cell as? AnnotationCell, let annotation = viewModel.state.annotation(for: key) {
                     cell.contentView.backgroundColor = self.view.backgroundColor
                     setup(cell: cell, with: annotation, state: viewModel.state)
                 }
@@ -155,84 +149,104 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 return true
             }
             dataSource.commitEditingStyle = { [weak self] editingStyle, indexPath in
-                guard let self, editingStyle == .delete, let key = dataSource.itemIdentifier(for: indexPath) else { return }
-                viewModel.process(action: .removeAnnotation(key))
+                guard let self, !viewModel.state.sidebarEditingEnabled && editingStyle == .delete, let key = dataSource.itemIdentifier(for: indexPath) else { return }
+                viewModel.process(action: .send(.removeAnnotation(key)))
             }
-        }
-
-        func setup(cell: AnnotationCell, with annotation: HtmlEpubAnnotation, state: HtmlEpubReaderState) {
-            let selected = annotation.key == state.selectedAnnotationKey
-            let comment = AnnotationView.Comment(attributedString: loadAttributedComment(for: annotation), isActive: state.selectedAnnotationCommentActive)
-
-            // TODO: - add attributed text
-            let text = annotation.text.flatMap({ NSAttributedString(string: $0) })
-            let reconfiguringForSameAnnotation = annotation.key == cell.key
-            cell.setup(
-                with: annotation,
-                text: text,
-                comment: comment,
-                preview: parentDelegate?.annotationPreview(for: annotation.key),
-                selected: selected,
-                availableWidth: tableView.bounds.width > 0 ? tableView.bounds.width : PDFReaderLayout.sidebarColumnWidth,
-                library: state.library,
-                isEditing: false,
-                currentUserId: state.userId,
-                state: state
-            )
-            if !reconfiguringForSameAnnotation {
-                let actionSubscription = cell.actionPublisher.subscribe(onNext: { [weak self] action in
-                    self?.perform(action: action, annotationKey: annotation.key)
-                })
-                _ = cell.disposeBag?.insert(actionSubscription)
-            }
-            // Otherwise, reconfigured cells do not have their prepareForReuse method called, so observing is already set up.
-        }
-        
-        func loadAttributedComment(for annotation: HtmlEpubAnnotation) -> NSAttributedString? {
-            let comment = annotation.comment
-
-            guard !comment.isEmpty else { return nil }
-
-            if let attributedComment = viewModel.state.comments[annotation.key] {
-                return attributedComment
-            }
-
-            viewModel.process(action: .parseAndCacheComment(key: annotation.key, comment: comment))
-            return viewModel.state.comments[annotation.key]
         }
     }
 
-    private func update(state: HtmlEpubReaderState) {
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+
+        guard !didAppear else { return }
+        didAppear = true
+        guard !viewModel.state.allKeys.isEmpty else { return }
+        // Annotations are first listed once the table view is laid out, so that the selection the sidebar was created with can be scrolled to.
+        let focusedKey = viewModel.state.focusOnSelectionIfNeeded ? viewModel.state.selectedAnnotationKey : nil
+        updateUI(state: viewModel.state, animatedDifferences: false) { [weak self] in
+            guard let self, let focusedKey, viewModel.state.selectedAnnotationKey == focusedKey, let indexPath = dataSource.indexPath(for: focusedKey) else { return }
+            tableView.selectRow(at: indexPath, animated: false, scrollPosition: .middle)
+        }
+    }
+
+    private func setup(cell: AnnotationCell, with annotation: HtmlEpubDatabaseAnnotation, state: HtmlEpubAnnotationsState) {
+        let selected = annotation.key == state.selectedAnnotationKey
+        let text: NSAttributedString?
+        let comment: AnnotationView.Comment?
+
+        // Annotation text
+        switch annotation.type {
+        case .highlight, .underline:
+            text = parentDelegate?.parseAndCacheIfNeededAttributedText(for: annotation, with: state.textFont)
+
+        case .note, .image, .ink, .freeText:
+            text = nil
+        }
+        // Annotation comment
+        switch annotation.type {
+        case .note, .highlight, .image, .underline:
+            let attributedString = parentDelegate?.parseAndCacheIfNeededAttributedComment(for: annotation) ?? NSAttributedString()
+            comment = .init(attributedString: attributedString, isActive: state.selectedAnnotationCommentActive)
+
+        case .ink, .freeText:
+            comment = nil
+        }
+
+        let reconfiguringForSameAnnotation = annotation.key == cell.key
+        cell.setup(
+            with: annotation,
+            text: text,
+            comment: comment,
+            preview: parentDelegate?.annotationPreview(for: annotation.key),
+            selected: selected,
+            availableWidth: tableView.bounds.width > 0 ? tableView.bounds.width : PDFReaderLayout.sidebarColumnWidth,
+            library: state.library,
+            isEditing: state.sidebarEditingEnabled,
+            currentUserId: state.userId
+        )
+        if !reconfiguringForSameAnnotation {
+            let actionSubscription = cell.actionPublisher.subscribe(onNext: { [weak self] action in
+                self?.perform(action: action, annotationKey: annotation.key)
+            })
+            _ = cell.disposeBag?.insert(actionSubscription)
+        }
+        // Otherwise, reconfigured cells do not have their prepareForReuse method called, so observing is already set up.
+    }
+
+    private func update(state: HtmlEpubAnnotationsState) {
         let isVisible = parentDelegate?.isSidebarVisible ?? false
         reloadIfNeeded(for: state, isVisible: isVisible) { [weak self] in
             guard let self else { return }
 
-            if state.changes.contains(.filter) || state.changes.contains(.annotations) || state.changes.contains(.sidebarEditing) {
-                setupToolbar(
-                    filterEnabled: !state.annotations.isEmpty,
-                    filterOn: (state.annotationFilter != nil),
-                    editingEnabled: state.sidebarEditingEnabled,
-                    deletionEnabled: state.deletionEnabled
-                )
-            }
-
-            if let key = state.focusSidebarKey, let indexPath = dataSource.indexPath(for: key) {
+            if state.focusOnSelectionIfNeeded, let key = state.selectedAnnotationKey, let indexPath = dataSource.indexPath(for: key) {
                 tableView.selectRow(at: indexPath, animated: isVisible, scrollPosition: .middle)
             }
-
             if state.changes.contains(.sidebarEditingSelection) {
                 deleteBarButton?.isEnabled = state.deletionEnabled
-                mergeBarButton?.isEnabled = mergeableSelection(in: state) != nil
+                mergeBarButton?.isEnabled = state.mergingEnabled
                 tagsBarButton?.isEnabled = !taggableSelection(in: state).isEmpty
+            }
+            if state.changes.contains(.filter) || state.changes.contains(.annotations) || state.changes.contains(.sidebarEditing) {
+                setupToolbar(to: state)
             }
         }
 
         /// Reloads tableView if needed, based on new state. Calls completion either when reloading finished or when there was no reload.
         /// - parameter state: Current state.
         /// - parameter completion: Called after reload was performed or even if there was no reload.
-        func reloadIfNeeded(for state: HtmlEpubReaderState, isVisible: Bool, completion: @escaping () -> Void) {
+        func reloadIfNeeded(for state: HtmlEpubAnnotationsState, isVisible: Bool, completion: @escaping () -> Void) {
             if state.changes.contains(.sidebarEditing) {
                 tableView.setEditing(state.sidebarEditingEnabled, animated: isVisible)
+            }
+
+            if state.changes.contains(.library) {
+                updateQueue.async { [weak self] in
+                    guard let self, !dataSource.snapshot().sectionIdentifiers.isEmpty else { return }
+                    var snapshot = dataSource.snapshot()
+                    snapshot.reloadSections(snapshot.sectionIdentifiers)
+                    dataSource.apply(snapshot, animatingDifferences: isVisible, completion: completion)
+                }
+                return
             }
 
             if state.changes.contains(.annotations) {
@@ -269,17 +283,12 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         }
     }
 
-    private func updateUI(state: HtmlEpubReaderState, animatedDifferences: Bool = true, completion: (() -> Void)? = nil) {
+    private func updateUI(state: HtmlEpubAnnotationsState, animatedDifferences: Bool = true, completion: (() -> Void)? = nil) {
         updateQueue.async { [weak self] in
             guard let self else { return }
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
-            // Annotations which the reader can't anchor are not listed. Filtered here rather than in the state, because
-            // the state's keys are kept aligned with the observed database results to apply their changes by index.
-            snapshot.appendItems(state.sortedKeys.filter({ key in
-                guard let type = state.annotations[key]?.type else { return false }
-                return state.kind.supports(annotationType: type)
-            }))
+            snapshot.appendItems(Array(state.sortedKeys))
             if let keys = state.updatedAnnotationKeys?.filter({ snapshot.itemIdentifiers.contains($0) }), !keys.isEmpty {
                 snapshot.reconfigureItems(keys)
             }
@@ -290,18 +299,18 @@ class HtmlEpubAnnotationsViewController: UIViewController {
     private func perform(action: AnnotationView.Action, annotationKey: String) {
         let state = viewModel.state
 
-        guard state.library.metadataEditable, let annotation = state.annotations[annotationKey] else { return }
+        guard state.library.metadataEditable, let annotation = state.annotation(for: annotationKey) else { return }
 
         switch action {
         case .tags:
-            guard annotation.isAuthor else { return }
+            guard annotation.isAuthor(currentUserId: state.userId) else { return }
             let selected = Set(annotation.tags.map({ $0.name }))
             coordinatorDelegate?.showTagPicker(
                 libraryId: state.library.identifier,
                 selected: selected,
-                userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
+                userInterfaceStyle: viewModel.state.appearance.userInterfaceStyle,
                 picked: { [weak self] tags in
-                    self?.viewModel.process(action: .setTags(key: annotation.key, tags: tags))
+                    self?.viewModel.process(action: .send(.setTags(key: annotation.key, tags: tags)))
                 }
             )
 
@@ -317,20 +326,20 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 highlightFont: viewModel.state.textFont,
                 allowsPageLabelEditing: viewModel.state.allowsPageLabelEditing,
                 sender: sender,
-                userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
+                userInterfaceStyle: viewModel.state.appearance.userInterfaceStyle,
                 saveAction: { [weak self] data in
                     guard let self else { return }
                     let updateProperties = { [weak self] in
-                        self?.viewModel.process(
-                            action: .updateAnnotationProperties(
-                                key: key,
-                                type: data.type,
-                                color: data.color,
-                                lineWidth: data.lineWidth,
-                                highlightText: data.highlightText,
-                                highlightFont: data.highlightFont
-                            )
-                        )
+                        self?.viewModel.process(action: .send(.updateAnnotationProperties(
+                            key: key,
+                            type: data.type,
+                            color: data.color,
+                            lineWidth: data.lineWidth,
+                            fontSize: data.fontSize ?? 0,
+                            pageLabel: data.pageLabel,
+                            highlightText: data.highlightText,
+                            highlightFont: data.highlightFont
+                        )))
                     }
                     guard type == .freeText, let newSize = data.fontSize, newSize > 0, newSize != fontSize else {
                         updateProperties()
@@ -339,7 +348,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                     // The reader saves the whole annotation with the font size, including the color it has. The other properties are updated once
                     // that save is stored, so that it doesn't undo them. If the save doesn't come, they're updated anyway.
                     viewModel.stateObservable
-                        .filter({ $0.annotations[key]?.fontSize != fontSize })
+                        .filter({ $0.annotation(for: key)?.fontSize != fontSize })
                         .map({ _ in () })
                         .take(1)
                         .timeout(.seconds(5), other: Observable.just(()), scheduler: MainScheduler.instance)
@@ -351,12 +360,12 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                     parentDelegate?.setTextAnnotationFontSize(key: key, size: newSize)
                 },
                 deleteAction: { [weak self] in
-                    self?.viewModel.process(action: .removeAnnotation(key))
+                    self?.viewModel.process(action: .send(.removeAnnotation(key)))
                 }
             )
 
         case .setComment(let comment):
-            viewModel.process(action: .setComment(key: annotation.key, comment: comment))
+            viewModel.process(action: .send(.setComment(key: annotation.key, comment: comment)))
 
         case .reloadHeight:
             reconfigureSelectedCellIfAny()
@@ -399,30 +408,10 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         }
     }
 
-    /// Keys of the selected annotations if they can be merged: at least two editable ink annotations of the same page and color.
-    private func mergeableSelection(in state: HtmlEpubReaderState) -> [String]? {
-        let keys = state.selectedAnnotationsDuringEditing
-        guard keys.count > 1 else { return nil }
-        var page: Int?
-        var color: String?
-        for key in keys {
-            guard let annotation = state.annotations[key],
-                  annotation.type == .ink,
-                  annotation.editability(currentUserId: state.userId, library: state.library) == .editable,
-                  let annotationPage = annotation.position["pageIndex"] as? Int
-            else { return nil }
-            if let page, page != annotationPage { return nil }
-            if let color, color != annotation.color { return nil }
-            page = annotationPage
-            color = annotation.color
-        }
-        return Array(keys)
-    }
-
     /// Keys of the selected annotations whose tags can be edited.
-    private func taggableSelection(in state: HtmlEpubReaderState) -> [String] {
+    private func taggableSelection(in state: HtmlEpubAnnotationsState) -> [String] {
         guard state.library.metadataEditable else { return [] }
-        return state.selectedAnnotationsDuringEditing.filter({ state.annotations[$0]?.isAuthor == true })
+        return state.selectedAnnotationsDuringEditing.filter({ state.annotation(for: $0)?.isAuthor(currentUserId: state.userId) == true })
     }
 
     /// Adds tags to every selected annotation, as dropping annotations on a tag does on desktop.
@@ -433,51 +422,42 @@ class HtmlEpubAnnotationsViewController: UIViewController {
         coordinatorDelegate?.showTagPicker(
             libraryId: state.library.identifier,
             selected: [],
-            userInterfaceStyle: state.settings.appearance.userInterfaceStyle,
+            userInterfaceStyle: state.appearance.userInterfaceStyle,
             picked: { [weak self] picked in
                 guard let self, !picked.isEmpty else { return }
                 for key in keys {
-                    guard let annotation = viewModel.state.annotations[key] else { continue }
+                    guard let annotation = viewModel.state.annotation(for: key) else { continue }
                     var tags = annotation.tags
                     for tag in picked where !tags.contains(where: { $0.name == tag.name }) {
                         tags.append(tag)
                     }
                     guard tags.count != annotation.tags.count else { continue }
-                    viewModel.process(action: .setTags(key: key, tags: tags))
+                    viewModel.process(action: .send(.setTags(key: key, tags: tags)))
                 }
             }
         )
     }
 
-    private func setupToolbar(filterEnabled: Bool, filterOn: Bool, editingEnabled: Bool, deletionEnabled: Bool) {
+    private func setupToolbar(to state: HtmlEpubAnnotationsState) {
+        let filterOn = state.filter != nil
+        setupToolbar(
+            filterEnabled: state.isFilterAvailable || filterOn,
+            filterOn: filterOn,
+            editingEnabled: state.sidebarEditingEnabled,
+            deletionEnabled: state.deletionEnabled,
+            mergingEnabled: state.mergingEnabled
+        )
+    }
+
+    private func setupToolbar(filterEnabled: Bool, filterOn: Bool, editingEnabled: Bool, deletionEnabled: Bool, mergingEnabled: Bool) {
+        if !filterEnabled {
+            dismissFilterPopupIfNeeded()
+        }
         guard !toolbarContainer.isHidden else { return }
 
         var items: [UIBarButtonItem] = [.flexibleSpace()]
 
         if editingEnabled {
-            let delete = UIBarButtonItem(title: L10n.delete, style: .plain, target: nil, action: nil)
-            delete.isEnabled = deletionEnabled
-            delete.rx.tap
-                .subscribe(onNext: { [weak self] _ in
-                    guard let self, viewModel.state.sidebarEditingEnabled else { return }
-                    viewModel.process(action: .removeSelectedAnnotations)
-                })
-                .disposed(by: disposeBag)
-            if viewModel.state.isPdfDocument {
-                let merge = UIBarButtonItem(title: L10n.Pdf.AnnotationsSidebar.merge, style: .plain, target: nil, action: nil)
-                merge.isEnabled = mergeableSelection(in: viewModel.state) != nil
-                merge.rx.tap
-                    .subscribe(onNext: { [weak self] _ in
-                        guard let self, viewModel.state.sidebarEditingEnabled, let keys = mergeableSelection(in: viewModel.state) else { return }
-                        parentDelegate?.mergeAnnotations(keys: keys)
-                        viewModel.process(action: .setSidebarEditingEnabled(false))
-                    })
-                    .disposed(by: disposeBag)
-                items.append(merge)
-                mergeBarButton = merge
-            } else {
-                mergeBarButton = nil
-            }
             let tags = UIBarButtonItem(title: L10n.Tags.addToSelected, style: .plain, target: nil, action: nil)
             tags.isEnabled = !taggableSelection(in: viewModel.state).isEmpty
             tags.rx.tap
@@ -488,6 +468,30 @@ class HtmlEpubAnnotationsViewController: UIViewController {
                 .disposed(by: disposeBag)
             items.insert(tags, at: 0)
             tagsBarButton = tags
+
+            if viewModel.state.configuration.mergingEnabled {
+                let merge = UIBarButtonItem(title: L10n.Pdf.AnnotationsSidebar.merge, style: .plain, target: nil, action: nil)
+                merge.isEnabled = mergingEnabled
+                merge.rx.tap
+                    .subscribe(onNext: { [weak self] _ in
+                        guard let self, viewModel.state.sidebarEditingEnabled else { return }
+                        viewModel.process(action: .mergeSelectedAnnotations)
+                    })
+                    .disposed(by: disposeBag)
+                items.append(merge)
+                mergeBarButton = merge
+            } else {
+                mergeBarButton = nil
+            }
+
+            let delete = UIBarButtonItem(title: L10n.delete, style: .plain, target: nil, action: nil)
+            delete.isEnabled = deletionEnabled
+            delete.rx.tap
+                .subscribe(onNext: { [weak self] _ in
+                    guard let self, viewModel.state.sidebarEditingEnabled else { return }
+                    viewModel.process(action: .removeSelectedAnnotations)
+                })
+                .disposed(by: disposeBag)
             items.append(delete)
             deleteBarButton = delete
         } else if filterEnabled {
@@ -500,7 +504,7 @@ class HtmlEpubAnnotationsViewController: UIViewController {
             filter.rx.tap
                 .subscribe(onNext: { [weak self, weak filter] _ in
                     guard let self, let filter else { return }
-                    showFilterPopup(from: filter, viewModel: viewModel, coordinatorDelegate: coordinatorDelegate)
+                    showFilterPopup(from: filter)
                 })
                 .disposed(by: disposeBag)
             items.insert(filter, at: 0)
@@ -516,44 +520,65 @@ class HtmlEpubAnnotationsViewController: UIViewController {
 
         toolbar.items = items
 
-        func showFilterPopup(from barButton: UIBarButtonItem, viewModel: ViewModel<HtmlEpubReaderActionHandler>, coordinatorDelegate: ReaderSidebarCoordinatorDelegate?) {
-            var colors: Set<String> = []
-            var tags: Set<Tag> = []
-
-            for (_, annotation) in viewModel.state.annotations {
-                colors.insert(annotation.color)
-                for tag in annotation.tags {
-                    tags.insert(tag)
-                }
-            }
-
-            let sortedTags = tags.sorted(by: { lTag, rTag -> Bool in
-                if lTag.color.isEmpty == rTag.color.isEmpty {
-                    return lTag.name.localizedCaseInsensitiveCompare(rTag.name) == .orderedAscending
-                }
-                if !lTag.color.isEmpty && rTag.color.isEmpty {
-                    return true
-                }
-                return false
-            })
-            var sortedColors: [String] = []
-            AnnotationsConfig.allColors.forEach { color in
-                if colors.contains(color) {
-                    sortedColors.append(color)
-                }
-            }
-
-            coordinatorDelegate?.showFilterPopup(
-                from: barButton,
-                filter: viewModel.state.annotationFilter,
-                availableColors: sortedColors,
-                availableTags: sortedTags,
-                userInterfaceStyle: viewModel.state.settings.appearance.userInterfaceStyle,
-                completed: { [weak self] filter in
-                    self?.viewModel.process(action: .changeFilter(filter))
-                }
-            )
+        /// Closes the filter popup when the filter button is removed, e.g. after a cleared filter left nothing to filter by, as the popup is anchored to it.
+        func dismissFilterPopupIfNeeded() {
+            guard let presented = navigationController?.presentedViewController as? UINavigationController,
+                  presented.viewControllers.first is AnnotationsFilterViewController
+            else { return }
+            presented.presentingViewController?.dismiss(animated: true)
         }
+    }
+
+    private func showFilterPopup(from barButton: UIBarButtonItem) {
+        let state = viewModel.state
+        var colors: Set<String> = []
+        // Tags are collected by name, as on desktop, so that a tag which is manual on one annotation and automatic on another is offered once.
+        var tagsById: [Tag.ID: Tag] = [:]
+
+        if let databaseAnnotations = state.databaseAnnotations {
+            let listedKeys = Set(state.allKeys)
+            for item in databaseAnnotations where listedKeys.contains(item.key) {
+                guard let annotation = HtmlEpubDatabaseAnnotation(item: item) else { continue }
+                colors.insert(annotation.color)
+                for tag in annotation.tags where tagsById[tag.id] == nil {
+                    tagsById[tag.id] = tag
+                }
+            }
+        }
+        // Selected colors and tags are offered until they are deselected, even if no annotation has them anymore.
+        if let filter = state.filter {
+            colors.formUnion(filter.colors)
+            for tag in filter.tags where tagsById[tag.id] == nil {
+                tagsById[tag.id] = tag
+            }
+        }
+
+        let sortedTags = tagsById.values.sorted(by: { lTag, rTag -> Bool in
+            if lTag.color.isEmpty == rTag.color.isEmpty {
+                return lTag.name.localizedCaseInsensitiveCompare(rTag.name) == .orderedAscending
+            }
+            if !lTag.color.isEmpty && rTag.color.isEmpty {
+                return true
+            }
+            return false
+        })
+        var sortedColors: [String] = []
+        AnnotationsConfig.allColors.forEach { color in
+            if colors.contains(color) {
+                sortedColors.append(color)
+            }
+        }
+
+        coordinatorDelegate?.showFilterPopup(
+            from: barButton,
+            filter: state.filter,
+            availableColors: sortedColors,
+            availableTags: sortedTags,
+            userInterfaceStyle: state.appearance.userInterfaceStyle,
+            completed: { [weak self] filter in
+                self?.viewModel.process(action: .setFilter(filter))
+            }
+        )
     }
 }
 
@@ -561,14 +586,14 @@ extension HtmlEpubAnnotationsViewController: UITableViewDelegate {
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         guard let key = dataSource.itemIdentifier(for: indexPath) else { return }
         if viewModel.state.sidebarEditingEnabled {
-            viewModel.process(action: .selectAnnotationDuringEditing(key: key))
+            viewModel.process(action: .selectAnnotationDuringEditing(key))
         } else {
-            viewModel.process(action: .selectAnnotationFromSidebar(key: key))
+            viewModel.process(action: .setSelection(selectedAnnotationKey: key, selectionFromDocument: false))
         }
     }
 
     func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
-        guard let key = dataSource.itemIdentifier(for: indexPath) else { return }
+        guard viewModel.state.sidebarEditingEnabled, let key = dataSource.itemIdentifier(for: indexPath) else { return }
         viewModel.process(action: .deselectAnnotationDuringEditing(key))
     }
     
@@ -596,8 +621,8 @@ extension HtmlEpubAnnotationsViewController: UITableViewDragDelegate {
         guard state.library.metadataEditable,
               let key = dataSource.itemIdentifier(for: indexPath),
               key != state.selectedAnnotationKey,
-              let annotation = state.annotations[key],
-              annotation.isAuthor,
+              let annotation = state.annotation(for: key),
+              annotation.isAuthor(currentUserId: state.userId),
               context.add(key: key)
         else { return [] }
         let text = [annotation.text, annotation.comment].compactMap({ $0 }).filter({ !$0.isEmpty }).joined(separator: "\n\n")

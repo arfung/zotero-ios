@@ -35,16 +35,17 @@ enum PdfPageModification {
 enum HtmlEpubReaderAction {
     /// UIKit dismissed the annotation popover. The annotation stays selected, so that it can still be resized in the document.
     case annotationPopoverDismissed
-    case changeFilter(AnnotationsFilter?)
     case changeIdleTimerDisabled(Bool)
     /// Annotates the selected text in a color, or in its tool's color when nil.
     case createAnnotationFromSelection(AnnotationType, color: String?)
     case deinitialiseReader
-    case deselectAnnotationDuringEditing(String)
     case deselectSelectedAnnotation
+    /// The document deselected the annotation, e.g. after a tap outside of it, so the sidebar deselects it as well.
+    case deselectSelectedAnnotationFromDocument
     /// Ends a read aloud highlight session. `annotation` is the annotation reported by the reader, which is stored in the database, `nil` when the session was discarded. `key` is the key of
     /// the session annotation, if the reader already assigned one, whose saves are ignored from now on.
     case endReadAloudAnnotationSession(annotation: [String: Any]?, key: String?)
+    case filterAnnotations(searchTerm: String?, filter: AnnotationsFilter?)
     /// Scrolls the document to the selected annotation if it's not visible already.
     case focusSelectedAnnotationInDocument
     case initialiseReader
@@ -56,11 +57,9 @@ enum HtmlEpubReaderAction {
     case removeAnnotation(String)
     /// The document deleted annotations itself, for example by erasing ink completely or by undoing their creation.
     case removeAnnotationsFromDocument([String])
-    case removeSelectedAnnotations
+    case removeAnnotations(Set<String>)
     case saveAnnotations([String: Any])
-    case searchAnnotations(String)
     case searchDocument(String)
-    case selectAnnotationDuringEditing(key: String)
     case selectAnnotationFromSidebar(key: String)
     case selectAnnotationFromDocument(key: String)
     case setColor(key: String, color: String)

@@ -25,6 +25,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     let backgroundQueue: DispatchQueue
     private var pdfExporter: PDFWorkerDocumentExporter?
     private var pageModificationSession: PDFWorkerSession?
+    /// `dateModified` of document saves per annotation key, whose database changes weren't received yet. A received change with one of these dates
+    /// is the document's own save, which isn't sent back to it. Matched by content instead of by timing, since Realm delivers changes asynchronously and
+    /// may combine several writes in one change.
+    private var documentSaveDatesByKey: [String: [Date]] = [:]
 
     init(
         dbStorage: DbStorage,
@@ -43,6 +47,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         self.idleTimerController = idleTimerController
         self.lastReadWatcher = lastReadWatcher
         backgroundQueue = DispatchQueue(label: "org.zotero.Zotero.HtmlEpubReaderActionHandler.queue", qos: .userInteractive)
+    }
+
+    deinit {
+        DDLogInfo("HtmlEpubReaderActionHandler deinitialized")
     }
 
     func process(action: HtmlEpubReaderAction, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
@@ -79,6 +87,9 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.changes = .undoState
             }
 
+        case .removeAnnotations(let keys):
+            remove(keys: Array(keys), in: viewModel)
+
         case .startReadAloudAnnotationSession:
             startReadAloudAnnotationSession(in: viewModel)
 
@@ -93,9 +104,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
         case .saveAnnotations(let params):
             saveAnnotations(params: params, in: viewModel)
-
-        case .searchAnnotations(let term):
-            searchAnnotations(for: term, in: viewModel)
 
         case .searchDocument(let term):
             searchDocument(term: term, viewModel: viewModel)
@@ -129,7 +137,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             set(comment: comment, key: key, viewModel: viewModel)
 
         case .setCommentActive(let isActive):
-            update(viewModel: viewModel) { state in
+            guard viewModel.state.selectedAnnotationKey != nil,
+                  viewModel.state.selectedAnnotationCommentActive != isActive
+            else { return }
+            update(viewModel: viewModel, notifyListeners: false) { state in
                 state.selectedAnnotationCommentActive = isActive
             }
 
@@ -139,6 +150,12 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         case .deselectSelectedAnnotation:
             update(viewModel: viewModel) { state in
                 _select(key: nil, didSelectInDocument: false, state: &state)
+                clearAnnotationPopover(notify: true, state: &state)
+            }
+
+        case .deselectSelectedAnnotationFromDocument:
+            update(viewModel: viewModel) { state in
+                _select(key: nil, didSelectInDocument: true, state: &state)
                 clearAnnotationPopover(notify: true, state: &state)
             }
 
@@ -184,17 +201,8 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         case .setSidebarEditingEnabled(let isEnabled):
             setSidebar(editing: isEnabled, in: viewModel)
 
-        case .removeSelectedAnnotations:
-            removeSelectedAnnotations(in: viewModel)
-
-        case .selectAnnotationDuringEditing(let key):
-            selectDuringEditing(key: key, in: viewModel)
-
-        case .deselectAnnotationDuringEditing(let key):
-            deselectDuringEditing(key: key, in: viewModel)
-
-        case .changeFilter(let filter):
-            set(filter: filter, in: viewModel)
+        case .filterAnnotations(let searchTerm, let filter):
+            filterAnnotations(with: searchTerm, filter: filter, in: viewModel)
 
         case .setSettings(let settings):
             set(settings: settings, in: viewModel)
@@ -349,15 +357,17 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         var annotations: [[String: Any]] = []
         if includeAnnotations {
             let formatter = ISO8601DateFormatter()
-            annotations = viewModel.state.sortedKeys.compactMap { key -> [String: Any]? in
-                guard let annotation = viewModel.state.annotations[key], annotation.position["pageIndex"] is NSNumber else { return nil }
+            annotations = (viewModel.state.databaseAnnotations.flatMap({ Array($0) }) ?? []).compactMap { item -> [String: Any]? in
+                guard let annotation = HtmlEpubDatabaseAnnotation(item: item) else { return nil }
+                let position = annotation.position
+                guard position["pageIndex"] is Int else { return nil }
                 return [
                     "id": annotation.key,
                     "type": annotation.type.rawValue,
                     "authorName": annotation.author,
                     "comment": annotation.comment.replacingOccurrences(of: "</?(i|b|sub|sup)>", with: "", options: .regularExpression),
                     "color": annotation.color,
-                    "position": annotation.position,
+                    "position": position,
                     "dateModified": formatter.string(from: annotation.dateModified),
                     "tags": annotation.tags.map({ $0.name })
                 ]
@@ -536,13 +546,13 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     }
 
     private func userInterfaceChanged(interfaceStyle: UIUserInterfaceStyle, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        guard viewModel.state.interfaceStyle != interfaceStyle else { return }
         // Always update interface style so that we have current value when `automatic` is selected
         update(viewModel: viewModel) { state in
             state.interfaceStyle = interfaceStyle
-        }
-        guard viewModel.state.settings.appearance == .automatic else { return }
-        update(viewModel: viewModel) { state in
-            state.changes = .appearance
+            if state.settings.appearance == .automatic {
+                state.changes = .appearance
+            }
         }
     }
 
@@ -556,76 +566,14 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         remove(keys: [key], in: viewModel)
     }
 
-    private func removeSelectedAnnotations(in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        guard !viewModel.state.selectedAnnotationsDuringEditing.isEmpty else { return }
-        let keys = viewModel.state.selectedAnnotationsDuringEditing
-
-        update(viewModel: viewModel) { state in
-            state.deletionEnabled = false
-            state.selectedAnnotationsDuringEditing = []
-            state.changes = .sidebarEditingSelection
-        }
-
-        remove(keys: Array(keys), in: viewModel)
-    }
-
     private func setSidebar(editing enabled: Bool, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        guard viewModel.state.sidebarEditingEnabled != enabled else { return }
         update(viewModel: viewModel) { state in
             state.sidebarEditingEnabled = enabled
-            state.changes = .sidebarEditing
-
             if enabled {
                 // Deselect selected annotation before editing
                 _select(key: nil, didSelectInDocument: false, state: &state)
-            } else {
-                // Deselect selected annotations during editing
-                state.selectedAnnotationsDuringEditing = []
-                state.deletionEnabled = false
             }
-        }
-    }
-
-    private func selectDuringEditing(key: String, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        guard let annotation = viewModel.state.annotations[key] else { return }
-
-        let annotationDeletable = annotation.editability(currentUserId: viewModel.state.userId, library: viewModel.state.library) != .notEditable
-
-        update(viewModel: viewModel) { state in
-            if state.selectedAnnotationsDuringEditing.isEmpty {
-                state.deletionEnabled = annotationDeletable
-            } else {
-                state.deletionEnabled = state.deletionEnabled && annotationDeletable
-            }
-
-            state.selectedAnnotationsDuringEditing.insert(key)
-            state.changes = .sidebarEditingSelection
-        }
-    }
-
-    private func deselectDuringEditing(key: String, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        update(viewModel: viewModel) { state in
-            state.selectedAnnotationsDuringEditing.remove(key)
-
-            if state.selectedAnnotationsDuringEditing.isEmpty {
-                if state.deletionEnabled {
-                    state.deletionEnabled = false
-                    state.changes = .sidebarEditingSelection
-                }
-            } else {
-                // Check whether deletion state changed after removing this annotation
-                let deletionEnabled = selectedAnnotationsDeletable(selected: state.selectedAnnotationsDuringEditing, in: viewModel)
-                if state.deletionEnabled != deletionEnabled {
-                    state.deletionEnabled = deletionEnabled
-                    state.changes = .sidebarEditingSelection
-                }
-            }
-        }
-
-        func selectedAnnotationsDeletable(selected: Set<String>, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) -> Bool {
-            return !selected.contains(where: { key in
-                guard let annotation = viewModel.state.annotations[key] else { return false }
-                return annotation.editability(currentUserId: viewModel.state.userId, library: viewModel.state.library) == .notEditable
-            })
         }
     }
 
@@ -855,119 +803,27 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     private func _select(key: String?, didSelectInDocument: Bool, state: inout HtmlEpubReaderState) {
         guard key != state.selectedAnnotationKey else { return }
 
-        if let existing = state.selectedAnnotationKey {
-            add(updatedAnnotationKey: existing, state: &state)
-            if state.selectedAnnotationCommentActive {
-                state.selectedAnnotationCommentActive = false
-                state.changes.insert(.activeComment)
-            }
-        }
-
-        state.changes.insert(.selection)
-
-        guard let key else {
-            state.selectedAnnotationKey = nil
-            return
+        if (state.selectedAnnotationKey != nil) && state.selectedAnnotationCommentActive {
+            state.selectedAnnotationCommentActive = false
         }
 
         state.selectedAnnotationKey = key
+        state.selectionFromDocument = didSelectInDocument
+        state.changes.insert(.selection)
+
+        guard let key else { return }
         if !didSelectInDocument {
             state.focusDocumentKey = key
-        } else {
-            state.focusSidebarKey = key
-        }
-        add(updatedAnnotationKey: key, state: &state)
-
-        func add(updatedAnnotationKey key: String, state: inout HtmlEpubReaderState) {
-            if state.annotations.contains(where: { $0.key == key }) {
-                var updatedAnnotationKeys = state.updatedAnnotationKeys ?? []
-                updatedAnnotationKeys.append(key)
-                state.updatedAnnotationKeys = updatedAnnotationKeys
-            }
         }
     }
 
-    private func set(filter: AnnotationsFilter?, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        guard filter != viewModel.state.annotationFilter else { return }
-        filterAnnotations(with: viewModel.state.annotationSearchTerm, filter: filter, in: viewModel)
-    }
-
-    private func searchAnnotations(for term: String, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        let trimmedTerm = term.trimmingCharacters(in: .whitespacesAndNewlines)
-        let newTerm = trimmedTerm.isEmpty ? nil : trimmedTerm
-        guard newTerm != viewModel.state.annotationSearchTerm else { return }
-        filterAnnotations(with: newTerm, filter: viewModel.state.annotationFilter, in: viewModel)
-    }
-
-    /// Filters annotations based on given term and filer parameters.
-    /// - parameter term: Term to filter annotations.
-    /// - parameter viewModel: ViewModel.
+    /// Stores the search term and filter of the sidebar. The document doesn't filter its annotations yet.
     private func filterAnnotations(with term: String?, filter: AnnotationsFilter?, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        if term == nil && filter == nil {
-            guard let snapshot = viewModel.state.snapshotKeys else { return }
-
-            // TODO: - Unhide document annotations
-
-            update(viewModel: viewModel) { state in
-                state.snapshotKeys = nil
-                state.sortedKeys = snapshot
-                state.changes = .annotations
-
-                if state.annotationFilter != nil {
-                    state.changes.insert(.filter)
-                }
-
-                state.annotationSearchTerm = nil
-                state.annotationFilter = nil
-            }
-            return
-        }
-
-        let snapshot = viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys
-        let filteredKeys = filteredKeys(from: snapshot, term: term, filter: filter, state: viewModel.state)
-
-        // TODO: - Hide document annotations
-
+        guard term != viewModel.state.annotationSearchTerm || filter != viewModel.state.annotationFilter else { return }
         update(viewModel: viewModel) { state in
-            if state.snapshotKeys == nil {
-                state.snapshotKeys = state.sortedKeys
-            }
-            state.sortedKeys = filteredKeys
-            state.changes = .annotations
-
-            if filter != state.annotationFilter {
-                state.changes.insert(.filter)
-            }
-
             state.annotationSearchTerm = term
             state.annotationFilter = filter
         }
-    }
-
-    private func filteredKeys(from snapshot: [String], term: String?, filter: AnnotationsFilter?, state: HtmlEpubReaderState) -> [String] {
-        if term == nil && filter == nil {
-            return snapshot
-        }
-        return snapshot.filter({ key in
-            guard let annotation = state.annotations[key] else { return false }
-            return self.filter(annotation: annotation, with: term) && self.filter(annotation: annotation, with: filter)
-        })
-    }
-
-    private func filter(annotation: HtmlEpubAnnotation, with term: String?) -> Bool {
-        guard let term = term else { return true }
-        return annotation.key.lowercased() == term.lowercased() ||
-               annotation.author.localizedCaseInsensitiveContains(term) ||
-               annotation.comment.localizedCaseInsensitiveContains(term) ||
-               (annotation.text ?? "").localizedCaseInsensitiveContains(term) ||
-               annotation.tags.contains(where: { $0.name.localizedCaseInsensitiveContains(term) })
-    }
-
-    private func filter(annotation: HtmlEpubAnnotation, with filter: AnnotationsFilter?) -> Bool {
-        guard let filter = filter else { return true }
-        let hasTag = filter.tags.isEmpty ? true : annotation.tags.contains(where: { filter.tags.contains($0.name) })
-        let hasColor = filter.colors.isEmpty ? true : filter.colors.contains(annotation.color)
-        return hasTag && hasColor
     }
 
     private func saveAnnotationFromSelection(type: AnnotationType, color colorOverride: String?, in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
@@ -977,10 +833,6 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         let annotations = parse(annotations: [params], in: viewModel)
         update(viewModel: viewModel) { state in
             state.selectedTextParams = nil
-
-            for annotation in annotations {
-                state.annotations[annotation.key] = annotation
-            }
             state.documentUpdate = HtmlEpubReaderState.DocumentUpdate(deletions: [], insertions: [params], modifications: [])
         }
         createDatabaseAnnotations(annotations: annotations, in: viewModel)
@@ -1061,7 +913,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
         // The annotation of an active read aloud highlight session is stored when the session ends. Its saves can arrive before the reader reports its key, so any annotation which is not stored yet
         // is treated as the session annotation - it's the only annotation which can be created in the document during a session.
-        if viewModel.state.isReadAloudAnnotationSessionActive && viewModel.state.annotations[key] == nil {
+        if viewModel.state.isReadAloudAnnotationSessionActive && viewModel.state.annotation(for: key) == nil {
             DDLogInfo("HtmlEpubReaderActionHandler: ignoring save of read aloud session annotation \(key)")
             return false
         }
@@ -1099,6 +951,9 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
     }
 
     private func createDatabaseAnnotations(annotations: [HtmlEpubAnnotation], in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
+        for annotation in annotations {
+            documentSaveDatesByKey[annotation.key, default: []].append(annotation.dateModified)
+        }
         let request = CreateOrEditHtmlEpubAnnotationsDbRequest(
             attachmentKey: viewModel.state.key,
             libraryId: viewModel.state.library.identifier,
@@ -1114,6 +969,26 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             update(viewModel: viewModel) { state in
                 state.error = .cantAddAnnotations
             }
+        }
+    }
+
+    // MARK: - Document saves
+
+    /// Checks whether a received database change of an annotation is a document save, by its `dateModified`. The matched save and earlier ones are
+    /// forgotten, as their changes were received too (in this change, or before it).
+    /// - returns: `true` if the change is a document save.
+    @discardableResult
+    private func consumeDocumentSave(key: String, dateModified: Date) -> Bool {
+        guard let dates = documentSaveDatesByKey[key] else { return false }
+        let dateModifiedMilliseconds = milliseconds(of: dateModified)
+        guard let index = dates.firstIndex(where: { milliseconds(of: $0) == dateModifiedMilliseconds }) else { return false }
+        let remainingDates = dates.dropFirst(index + 1)
+        documentSaveDatesByKey[key] = remainingDates.isEmpty ? nil : Array(remainingDates)
+        return true
+
+        /// Dates are sent by the document in milliseconds, and are compared the same, as they may lose precision in the database.
+        func milliseconds(of date: Date) -> Int64 {
+            return Int64((date.timeIntervalSince1970 * 1000).rounded())
         }
     }
 
@@ -1140,14 +1015,14 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             // An annotation merged from ink annotations comes without a comment.
             let comment = (data["comment"] as? String) ?? ""
             let pageLabel = (data["pageLabel"] as? String) ?? ""
-            let existing = viewModel.state.annotations[id]
+            let existing = viewModel.state.annotation(for: id)
             return HtmlEpubAnnotation(
                 key: id,
                 type: type,
                 pageLabel: pageLabel,
                 position: position,
                 author: existing?.author ?? viewModel.state.username,
-                isAuthor: existing?.isAuthor ?? true,
+                isAuthor: existing?.isAuthor(currentUserId: viewModel.state.userId) ?? true,
                 color: color,
                 comment: comment,
                 text: text,
@@ -1207,18 +1082,26 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
     private func load(in viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
         do {
+            let startTime = CFAbsoluteTimeGetCurrent()
+
             guard let (item, annotationItems, rawPage, lastReadAloudPosition) = loadItemAnnotationsAndPage(in: viewModel) else { return }
 
-            if checkWhetherMd5Changed(forItem: item, andUpdateViewModel: viewModel, handler: self) {
+            if checkWhetherMd5Changed(forItem: item, andUpdateViewModel: viewModel) {
                 return
             }
 
-            let (sortedKeys, annotations, json) = processAnnotations(items: annotationItems)
+            let processAnnotationsStartTime = CFAbsoluteTimeGetCurrent()
+            // Frozen, so that annotations in state keep their values until a database change is processed.
+            let databaseAnnotations = annotationItems.freeze()
+            let (annotationCount, json) = processAnnotations(items: databaseAnnotations)
             // A preselected annotation which doesn't exist or can't be shown (e.g. an image annotation selected in the PDF reader which opened standalone
             // reading mode) can't be navigated to, so the document opens where it would without it.
             let selectedAnnotationKey = viewModel.state.selectedAnnotationKey.flatMap { key in
-                annotations[key].flatMap({ viewModel.state.kind.supports(annotationType: $0.type) ? key : nil })
+                databaseAnnotations.filter(.key(key)).first
+                    .flatMap({ HtmlEpubDatabaseAnnotation(item: $0) })
+                    .flatMap({ viewModel.state.kind.supports(annotationType: $0.type) ? key : nil })
             }
+            let documentDataStartTime = CFAbsoluteTimeGetCurrent()
             let documentData: HtmlEpubReaderState.DocumentData
             switch viewModel.state.kind {
             case .document:
@@ -1260,9 +1143,10 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             let itemToken = observe(item: item, viewModel: viewModel)
             let annotationsToken = observe(items: annotationItems, viewModel: viewModel)
 
+            let endTime = CFAbsoluteTimeGetCurrent()
+
             update(viewModel: viewModel) { state in
-                state.sortedKeys = sortedKeys
-                state.annotations = annotations
+                state.databaseAnnotations = databaseAnnotations
                 state.library = library
                 state.documentData = documentData
                 state.lastReadAloudPosition = lastReadAloudPosition
@@ -1271,9 +1155,15 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 state.annotationsToken = annotationsToken
                 state.libraryToken = libraryToken
                 state.selectedAnnotationKey = selectedAnnotationKey
-                state.focusSidebarKey = selectedAnnotationKey
                 state.changes = [.annotations, .lastReadAloudPosition]
             }
+
+            DDLogInfo("HtmlEpubReaderActionHandler: loaded \(documentData.type) document with \(annotationCount) annotations")
+            var timeLog = "HtmlEpubReaderActionHandler: total time \(endTime - startTime)"
+            timeLog += ", initial loading: \(processAnnotationsStartTime - startTime)"
+            timeLog += ", process annotations: \(documentDataStartTime - processAnnotationsStartTime)"
+            timeLog += ", document data and observing: \(endTime - documentDataStartTime)"
+            DDLogInfo(DDLogMessageFormat(stringLiteral: timeLog))
         } catch let error {
             DDLogError("HtmlEpubReaderActionHandler: could not load document - \(error)")
         }
@@ -1307,18 +1197,14 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             }
         }
 
-        func processAnnotations(items: Results<RItem>) -> ([String], [String: HtmlEpubAnnotation], String) {
-            var sortedKeys: [String] = []
-            var annotations: [String: HtmlEpubAnnotation] = [:]
+        func processAnnotations(items: Results<RItem>) -> (Int, String) {
             var jsons: [[String: Any]] = []
             for item in items {
-                guard let (annotation, json) = item.htmlEpubAnnotation(currentUserId: viewModel.state.userId) else { continue }
+                guard let annotation = HtmlEpubDatabaseAnnotation(item: item), let json = annotation.json(currentUserId: viewModel.state.userId) else { continue }
                 jsons.append(json)
-                sortedKeys.append(annotation.key)
-                annotations[item.key] = annotation
             }
             let jsonString = WebViewEncoder.encodeAsJSONForJavascript(jsons)
-            return (sortedKeys, annotations, jsonString)
+            return (jsons.count, jsonString)
         }
 
         func loadTypeAndPage(from file: File, rawPage: String) throws -> (String, HtmlEpubReaderState.DocumentData.Page?) {
@@ -1360,7 +1246,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         }
 
         func observe(items: Results<RItem>, viewModel: ViewModel<HtmlEpubReaderActionHandler>) -> NotificationToken {
-            return items.observe { [weak self, weak viewModel] change in
+            return items.observe(keyPaths: RItem.observableKeypathsForAnnotations) { [weak self, weak viewModel] change in
                 guard let self, let viewModel else { return }
                 switch change {
                 case .update(let objects, let deletions, let insertions, let modifications):
@@ -1377,34 +1263,32 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 guard let self, let viewModel else { return }
                 switch change {
                 case .change(let item, _):
-                    checkWhetherMd5Changed(forItem: item, andUpdateViewModel: viewModel, handler: self)
+                    checkWhetherMd5Changed(forItem: item, andUpdateViewModel: viewModel)
 
                 case .deleted, .error:
                     break
                 }
             }
         }
+    }
 
-        @discardableResult
-        func checkWhetherMd5Changed(forItem item: RItem, andUpdateViewModel viewModel: ViewModel<HtmlEpubReaderActionHandler>, handler: HtmlEpubReaderActionHandler) -> Bool {
-            guard let md5 = cachedMD5(from: viewModel.state.originalFile.createUrl(), using: fileStorage.fileManager), !item.backendMd5.isEmpty, item.backendMd5 != md5 else { return false }
-            // The file was changed on this device (pages were rotated or deleted) and hasn't been uploaded yet.
-            if item.attachmentNeedsSync && item.fields.filter(.key(FieldKeys.Item.Attachment.md5)).first?.value == md5 {
-                return false
-            }
-            handler.update(viewModel: viewModel) { state in
-                state.changes = .md5
-            }
-            return true
+    @discardableResult
+    private func checkWhetherMd5Changed(forItem item: RItem, andUpdateViewModel viewModel: ViewModel<HtmlEpubReaderActionHandler>) -> Bool {
+        guard let md5 = cachedMD5(from: viewModel.state.originalFile.createUrl(), using: fileStorage.fileManager), !item.backendMd5.isEmpty, item.backendMd5 != md5 else { return false }
+        // The file was changed on this device (pages were rotated or deleted) and hasn't been uploaded yet.
+        if item.attachmentNeedsSync && item.fields.filter(.key(FieldKeys.Item.Attachment.md5)).first?.value == md5 {
+            return false
         }
+        update(viewModel: viewModel) { state in
+            state.changes = .md5
+        }
+        return true
     }
 
     private func update(objects: Results<RItem>, deletions: [Int], insertions: [Int], modifications: [Int], viewModel: ViewModel<HtmlEpubReaderActionHandler>) {
-        DDLogInfo("HtmlEpubReaderActionHandler: annotations changed in database")
-
-        // Get sorted database keys
-        var keys = viewModel.state.snapshotKeys ?? viewModel.state.sortedKeys
-        var annotations: [String: HtmlEpubAnnotation] = viewModel.state.annotations
+        guard let databaseAnnotations = viewModel.state.databaseAnnotations else { return }
+        // Frozen, so that annotations in state keep their values until the next database change is processed.
+        let objects = objects.freeze()
         var texts = viewModel.state.texts
         var comments = viewModel.state.comments
         var selectionDeleted = false
@@ -1417,70 +1301,49 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         var insertedPdfAnnotations: [[String: Any]] = []
 
         // Check which annotations changed and update Html/Epub
+        // Modifications are indexed by the previously observed items
         for index in modifications {
-            if index >= keys.count {
+            if index >= databaseAnnotations.count {
                 DDLogWarn(
-                    "HtmlEpubReaderActionHandler: tried modifying index out of bounds! keys.count=\(keys.count); index=\(index); deletions=\(deletions); insertions=\(insertions); modifications=\(modifications)"
+                    "HtmlEpubReaderActionHandler: tried modifying index out of bounds! count=\(databaseAnnotations.count); index=\(index); deletions=\(deletions); insertions=\(insertions); modifications=\(modifications)"
                 )
                 continue
             }
 
-            let key = keys[index]
-            guard let item = objects.filter(.key(key)).first, let (annotation, json) = item.htmlEpubAnnotation(currentUserId: viewModel.state.userId) else { continue }
+            let oldItem = databaseAnnotations[index]
+            let key = oldItem.key
+            // Responses to local changes being synced don't change what the document shows.
+            guard let item = objects.filter(.key(key)).first, item.changeType != .syncResponse, let annotation = HtmlEpubDatabaseAnnotation(item: item) else { continue }
+            // User changes saved by the document are recognized by their `dateModified`. The document shows them already, so they are not sent back to it.
+            // Other user changes (e.g. made in the sidebar or the annotation popover) have their own date, so they are sent, even if Realm reports them
+            // together with a document save.
+            let isWrittenFromDocument = item.changeType == .user && consumeDocumentSave(key: key, dateModified: item.dateModified)
 
-            DDLogInfo("HtmlEpubReaderActionHandler: update Html/Epub annotation \(key)")
-            annotations[key] = annotation
-            updatedPdfAnnotations.append(json)
-
-            if canUpdate(key: key, item: item, viewModel: viewModel) {
-                DDLogInfo("HtmlEpubReaderActionHandler: update sidebar key \(key)")
+            if canUpdate(key: key, item: item, oldItem: oldItem, viewModel: viewModel) {
                 updatedKeys.append(key)
-
-                if item.changeType == .sync {
-                    // Update comment if it's remote sync change
-                    DDLogInfo("HtmlEpubReaderActionHandler: update comment")
-                    let textCacheTuple: (String, [UIFont: NSAttributedString])?
-                    let comment: NSAttributedString?
-                    // Annotation text
-                    switch annotation.type {
-                    case .highlight, .underline:
-                        textCacheTuple = annotation.text.flatMap({
-                            ($0, [viewModel.state.textFont: htmlAttributedStringConverter.convert(text: $0, baseAttributes: [.font: viewModel.state.textFont])])
-                        })
-
-                    case .note, .image, .ink, .freeText:
-                        textCacheTuple = nil
-                    }
-                    texts[key] = textCacheTuple
-                    // Annotation comment
-                    switch annotation.type {
-                    case .note, .highlight, .image, .underline:
-                        comment = htmlAttributedStringConverter.convert(text: annotation.comment, baseAttributes: [.font: viewModel.state.commentFont])
-
-                    case .ink, .freeText:
-                        comment = nil
-                    }
-                    comments[key] = comment
-                }
+                // Unlike in the PDF reader, changes saved by the document update the cache too, as it's not updated when the document saves them.
+                updateTextAndCommentCacheIfNeeded(annotation: annotation, oldAnnotation: HtmlEpubDatabaseAnnotation(item: oldItem), isRemoteChange: item.changeType == .sync)
             }
+
+            guard !isWrittenFromDocument, let json = annotation.json(currentUserId: viewModel.state.userId) else { continue }
+            updatedPdfAnnotations.append(json)
         }
 
         var shouldCancelUpdate = false
 
         // Find Html/Epub annotations to be removed from document
+        // Deletions are indexed by the previously observed items
         for index in deletions.reversed() {
-            if index >= keys.count {
+            if index >= databaseAnnotations.count {
                 DDLogWarn(
-                    "HtmlEpubReaderActionHandler: tried removing index out of bounds! keys.count=\(keys.count); index=\(index); deletions=\(deletions); insertions=\(insertions); modifications=\(modifications)"
+                    "HtmlEpubReaderActionHandler: tried removing index out of bounds! count=\(databaseAnnotations.count); index=\(index); deletions=\(deletions); insertions=\(insertions); modifications=\(modifications)"
                 )
                 shouldCancelUpdate = true
                 break
             }
 
-            let key = keys.remove(at: index)
-            annotations[key] = nil
+            let key = databaseAnnotations[index].key
             deletedPdfAnnotations.append(key)
-            DDLogInfo("HtmlEpubReaderActionHandler: delete key \(key)")
 
             if viewModel.state.selectedAnnotationKey == key {
                 DDLogInfo("HtmlEpubReaderActionHandler: deleted selected annotation")
@@ -1493,51 +1356,49 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
         }
 
         // Create annotations which need to be added to Html/Epub
+        // Insertions are indexed by the currently observed items
         for index in insertions {
-            if index > keys.count {
-                DDLogWarn("HtmlEpubReaderActionHandler: tried inserting index out of bounds! keys.count=\(keys.count); index=\(index); deletions=\(deletions); insertions=\(insertions); modifications=\(modifications)")
+            if index >= objects.count {
+                DDLogWarn(
+                    "HtmlEpubReaderActionHandler: tried inserting index out of bounds! count=\(objects.count); index=\(index); deletions=\(deletions); insertions=\(insertions); modifications=\(modifications)"
+                )
                 shouldCancelUpdate = true
                 break
             }
 
             let item = objects[index]
 
-            guard let (annotation, json) = item.htmlEpubAnnotation(currentUserId: viewModel.state.userId) else {
-                DDLogWarn("HtmlEpubReaderActionHandler: tried adding invalid annotation")
-                shouldCancelUpdate = true
-                break
+            // Changes are mapped through the observed items, not the listed keys, so an annotation which can't be shown is just skipped.
+            guard let annotation = HtmlEpubDatabaseAnnotation(item: item), let json = annotation.json(currentUserId: viewModel.state.userId) else {
+                DDLogWarn("HtmlEpubReaderActionHandler: tried adding invalid annotation \(item.key)")
+                continue
             }
 
-            keys.insert(item.key, at: index)
-            annotations[item.key] = annotation
             if viewModel.state.annotationPopoverKey == item.key {
                 popoverWasInserted = true
             }
-            DDLogInfo("HtmlEpubReaderActionHandler: insert key \(item.key)")
 
-            switch item.changeType {
-            case .user:
-                break
-
-            case .sync, .syncResponse:
-                insertedPdfAnnotations.append(json)
-                DDLogInfo("HtmlEpubReaderActionHandler: insert Html/Epub annotation")
+            // Annotations saved by the document (created in it, or stored when a read aloud session ended) are in it already. Only the document creates
+            // annotations as user changes.
+            guard item.changeType != .user else {
+                consumeDocumentSave(key: item.key, dateModified: item.dateModified)
+                continue
             }
+            insertedPdfAnnotations.append(json)
         }
 
         if shouldCancelUpdate {
             return
         }
 
+        DDLogInfo("""
+            HtmlEpubReaderActionHandler: annotations changed in database - modified \(modifications.count) (document \(updatedPdfAnnotations.count), sidebar \(updatedKeys.count)), \
+            deleted \(deletedPdfAnnotations.count), inserted \(insertions.count) (document \(insertedPdfAnnotations.count))
+            """)
+
         // Update state
         update(viewModel: viewModel) { state in
-            if state.snapshotKeys == nil {
-                state.sortedKeys = keys
-            } else {
-                state.snapshotKeys = keys
-                state.sortedKeys = filteredKeys(from: keys, term: state.annotationSearchTerm, filter: state.annotationFilter, state: state)
-            }
-            state.annotations = annotations
+            state.databaseAnnotations = objects
             // The document saves annotations with a delay, so a save scheduled before an annotation was deleted (e.g. by sync) could recreate it.
             // An annotation which sync brought back to the database can be saved again.
             state.ignoredAnnotationKeys.formUnion(deletedPdfAnnotations)
@@ -1545,9 +1406,7 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
             state.documentUpdate = HtmlEpubReaderState.DocumentUpdate(deletions: deletedPdfAnnotations, insertions: insertedPdfAnnotations, modifications: updatedPdfAnnotations)
             state.comments = comments
             state.texts = texts
-            // Filter updated keys to include only keys that are actually available in `sortedKeys`. If filter/search is turned on and an item is edited so that it disappears from the filter/search,
-            // `updatedKeys` will try to update it while the key will be deleted from data source at the same time.
-            state.updatedAnnotationKeys = updatedKeys.filter({ state.sortedKeys.contains($0) })
+            state.changedAnnotationKeys = updatedKeys
             state.changes = .annotations
             if popoverWasInserted {
                 // When note annotation is inserted it also wants to show a popover, but the annotation was not stored in local state yet. So we add a `popover` change here so that the popover is shown.
@@ -1559,15 +1418,37 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
                 _select(key: nil, didSelectInDocument: true, state: &state)
                 clearAnnotationPopover(notify: true, state: &state)
             }
+        }
 
-            // Disable sidebar editing if there are no results
-            if (state.snapshotKeys ?? state.sortedKeys).isEmpty {
-                state.sidebarEditingEnabled = false
-                state.changes.insert(.sidebarEditing)
+        func updateTextAndCommentCacheIfNeeded(annotation: HtmlEpubDatabaseAnnotation, oldAnnotation: HtmlEpubDatabaseAnnotation?, isRemoteChange: Bool) {
+            switch annotation.type {
+            case .highlight, .underline:
+                if isRemoteChange || annotation.text != oldAnnotation?.text {
+                    texts[annotation.key] = annotation.text.flatMap({
+                        ($0, [viewModel.state.textFont: htmlAttributedStringConverter.convert(text: $0, baseAttributes: [.font: viewModel.state.textFont])])
+                    })
+                }
+
+            case .note, .image, .ink, .freeText:
+                if isRemoteChange {
+                    texts[annotation.key] = nil
+                }
+            }
+
+            switch annotation.type {
+            case .note, .highlight, .image, .underline:
+                if isRemoteChange || annotation.comment != oldAnnotation?.comment {
+                    comments[annotation.key] = htmlAttributedStringConverter.convert(text: annotation.comment, baseAttributes: [.font: viewModel.state.commentFont])
+                }
+
+            case .ink, .freeText:
+                if isRemoteChange {
+                    comments[annotation.key] = nil
+                }
             }
         }
 
-        func canUpdate(key: String, item: RItem, viewModel: ViewModel<HtmlEpubReaderActionHandler>) -> Bool {
+        func canUpdate(key: String, item: RItem, oldItem: RItem, viewModel: ViewModel<HtmlEpubReaderActionHandler>) -> Bool {
             // If there was a sync type change, always update item
             switch item.changeType {
             case .sync:
@@ -1586,16 +1467,17 @@ final class HtmlEpubReaderActionHandler: ViewModelActionHandler, BackgroundDbPro
 
             // Check whether the comment actually changed.
             let newComment = item.fields.filter(.key(FieldKeys.Item.Annotation.comment)).first?.value
-            let oldComment = viewModel.state.annotations[key]?.comment
+            let oldComment = oldItem.fields.filter(.key(FieldKeys.Item.Annotation.comment)).first?.value
             return oldComment == newComment
         }
     }
 }
 
-extension RItem {
-    fileprivate func htmlEpubAnnotation(currentUserId: Int) -> (HtmlEpubAnnotation, [String: Any])? {
+extension HtmlEpubDatabaseAnnotation {
+    /// Annotation in the format the reader expects.
+    fileprivate func json(currentUserId: Int) -> [String: Any]? {
         var type: AnnotationType?
-        var position: [String: Any] = [:]
+        let position = self.position
         var text: String?
         var sortIndex: String?
         var pageLabel: String?
@@ -1603,20 +1485,11 @@ extension RItem {
         var color: String?
         var unknown: [String: String] = [:]
 
-        for field in fields {
+        for field in item.fields {
             switch (field.key, field.baseKey) {
             case (_, FieldKeys.Item.Annotation.position):
-                // Coerce to the type the reader expects, the same way `UpdatableObject.createAnnotationPosition` does.
-                // PDF positions in particular carry a numeric `pageIndex`, which the reader can't use as a string.
-                if let value = Int(field.value) {
-                    position[field.key] = value
-                } else if let value = Double(field.value) {
-                    position[field.key] = value
-                } else if let json = field.value.data(using: .utf8).flatMap({ try? JSONSerialization.jsonObject(with: $0, options: .allowFragments) }) {
-                    position[field.key] = json
-                } else {
-                    position[field.key] = field.value
-                }
+                // Read by `position`.
+                break
 
             case (FieldKeys.Item.Annotation.type, nil):
                 type = AnnotationType(rawValue: field.value)
@@ -1644,60 +1517,16 @@ extension RItem {
             }
         }
 
-        // A PDF source position (standalone reading mode) keeps its rects (and `nextPageRects` of an annotation which
-        // continues on the next page) in separate lists instead of fields, so that the rest of the app and the sync can use
-        // them. Annotations of HTML/EPUB documents are anchored by selectors and have no rects, so this is skipped for them.
-        if !rects.isEmpty {
-            position[FieldKeys.Item.Annotation.Position.rects] = rectArray(from: rects)
-        }
-        if !nextPageRects.isEmpty {
-            position[FieldKeys.Item.Annotation.Position.nextPageRects] = rectArray(from: nextPageRects)
-        }
-
-        if type == .ink && !paths.isEmpty {
-            var pathArray: [[Double]] = []
-            for path in paths.sorted(byKeyPath: "sortIndex") {
-                pathArray.append(path.coordinates.sorted(byKeyPath: "sortIndex").map({ $0.value }))
-            }
-            position[FieldKeys.Item.Annotation.Position.paths] = pathArray
-        }
-
-        // Built as a plain array of arrays, the way `UpdatableObject.createAnnotationPosition` does it. Mapping the
-        // Realm list directly leaves a value which can't be bridged, and serializing the annotation then throws.
-        func rectArray(from rects: List<RRect>) -> [[Double]] {
-            var rectArray: [[Double]] = []
-            for rect in rects {
-                rectArray.append([rect.minX, rect.minY, rect.maxX, rect.maxY])
-            }
-            return rectArray
-        }
-
         guard let type, let sortIndex, !position.isEmpty else {
             DDLogError("HtmlEpubReaderActionHandler: can't create html/epub annotation, type=\(String(describing: type));sortIndex=\(String(describing: sortIndex));position=\(position)")
             return nil
-        }
-
-        let tags = Array(tags.map({ typedTag in
-            let color: String? = (typedTag.tag?.color ?? "").isEmpty ? nil : typedTag.tag?.color
-            return Tag(name: typedTag.tag?.name ?? "", color: color ?? "")
-        }))
-
-        // In a group library, only annotations created by the current user can be edited, the same as in the PDF reader.
-        let isAuthor: Bool
-        if libraryId == .custom(.myLibrary) {
-            isAuthor = true
-        } else if let createdBy {
-            isAuthor = createdBy.identifier == currentUserId
-        } else {
-            DDLogWarn("HtmlEpubReaderActionHandler: annotation \(key) has no author")
-            isAuthor = false
         }
 
         var json: [String: Any] = [
             "id": key,
             "dateCreated": DateFormatter.iso8601WithFractionalSeconds.string(from: dateAdded),
             "dateModified": DateFormatter.iso8601WithFractionalSeconds.string(from: dateModified),
-            "authorName": createdBy?.username ?? "",
+            "authorName": author,
             "type": type.rawValue,
             "text": text ?? "",
             "sortIndex": sortIndex,
@@ -1707,28 +1536,12 @@ extension RItem {
             "position": position,
             "tags": tags.map({ ["name": $0.name, "color": $0.color] }),
             // The reader doesn't let the user change a read-only annotation.
-            "readOnly": !isAuthor
+            "readOnly": !isAuthor(currentUserId: currentUserId)
         ]
         for (key, value) in unknown {
             json[key] = value
         }
 
-        let annotation = HtmlEpubAnnotation(
-            key: key,
-            type: type,
-            pageLabel: pageLabel ?? "",
-            position: position,
-            author: createdBy?.username ?? "",
-            isAuthor: isAuthor,
-            color: color ?? "",
-            comment: comment ?? "",
-            text: text,
-            sortIndex: sortIndex,
-            dateAdded: dateAdded,
-            dateModified: dateModified,
-            tags: tags
-        )
-
-        return (annotation, json)
+        return json
     }
 }

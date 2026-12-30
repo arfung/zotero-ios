@@ -612,7 +612,7 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
             updateView(modifications: update.modifications, insertions: update.insertions, deletions: update.deletions)
         }
 
-        if state.changes.contains(.annotations), let keys = state.updatedAnnotationKeys {
+        if state.changes.contains(.annotations), let keys = state.changedAnnotationKeys {
             // A changed annotation looks different, so render the previews which were shown again.
             let outdated = keys.filter({ annotationPreviews[$0] != nil })
             requestAnnotationPreviews(for: outdated)
@@ -624,6 +624,9 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
 
         if let key = state.focusDocumentKey {
             selectInDocument(key: key)
+        } else if state.changes.contains(.selection), state.selectedAnnotationKey == nil, !state.selectionFromDocument {
+            // Deselected outside of the document, e.g. in the sidebar or when sidebar editing starts, so the document deselects as well.
+            deselectText()
         }
 
         if state.changes.contains(.activeTool) || state.changes.contains(.toolColor) {
@@ -813,7 +816,7 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
     private func requestAnnotationPreviews(for keys: [String]) {
         guard viewModel.state.isPdfDocument, didCreateView else { return }
         let keys = keys.filter({ key in
-            guard !requestedAnnotationPreviews.contains(key), let type = viewModel.state.annotations[key]?.type else { return false }
+            guard !requestedAnnotationPreviews.contains(key), let type = viewModel.state.annotation(for: key)?.type else { return false }
             return type == .ink || type == .image
         })
         guard !keys.isEmpty else { return }
@@ -1080,7 +1083,7 @@ class HtmlEpubDocumentViewController: ReaderDocumentViewController {
                 if let key = ids.first {
                     viewModel.process(action: .selectAnnotationFromDocument(key: key))
                 } else {
-                    viewModel.process(action: .deselectSelectedAnnotation)
+                    viewModel.process(action: .deselectSelectedAnnotationFromDocument)
                 }
 
             case "onSetSelectionPopup":

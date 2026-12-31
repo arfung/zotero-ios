@@ -399,6 +399,53 @@
 		}
 	}
 
+	// A box that scrolls at least this share of the text of a fixed element that holds the page is where the page's text scrolled.
+	const SCROLLER_MIN_TEXT_SHARE = 0.5;
+
+	// Returns the element that holds `element`, across shadow roots.
+	function parentOf(element) {
+		return element.parentElement || element.getRootNode().host || null;
+	}
+
+	// Lets the text of `page`, a fixed element that holds the page and that is put back in place, flow down the page. Such pages often
+	// scroll their text in a box inside the fixed element, sized to the screen through it (Substack shows a post this way, over the
+	// reader). Put back in place, the fixed element no longer has the screen's height, so that box would be squeezed and show a sliver
+	// of the text. The boxes that scroll most of the text, and the boxes around them up to `page`, get the height of what they hold and
+	// stop clipping it.
+	function unrollScrolling(page) {
+		const pageTextLength = (page.innerText || "").length;
+		const scrollers = [page].concat(allElements(page)).filter(element => {
+			const overflow = getComputedStyle(element).overflowY;
+			return (overflow == "auto" || overflow == "scroll") && element.scrollHeight > element.clientHeight + 1
+				&& (element.innerText || "").length >= pageTextLength * SCROLLER_MIN_TEXT_SHARE;
+		});
+		const boxes = new Set();
+		for (const scroller of scrollers) {
+			for (let box = scroller; box && !boxes.has(box); box = box == page ? null : parentOf(box)) {
+				boxes.add(box);
+			}
+		}
+		for (const box of boxes) {
+			const style = getComputedStyle(box);
+			const parent = parentOf(box);
+			const parentStyle = parent && getComputedStyle(parent);
+			if (style.overflowY != "visible") {
+				box.style.setProperty("overflow-y", "visible", "important");
+				// `clip` keeps clipping sideways without making the box scroll (`hidden` would make it scroll again).
+				if (style.overflowX != "visible") {
+					box.style.setProperty("overflow-x", "clip", "important");
+				}
+			}
+			box.style.setProperty("height", "auto", "important");
+			box.style.setProperty("max-height", "none", "important");
+			// In a column of a flexbox, a box sized to the screen often grows from no height and may shrink below what it holds.
+			if (parentStyle && parentStyle.display.endsWith("flex") && parentStyle.flexDirection.startsWith("column")) {
+				box.style.setProperty("flex-basis", "auto", "important");
+				box.style.setProperty("flex-shrink", "0", "important");
+			}
+		}
+	}
+
 	function isAdPlace(element) {
 		const className = typeof element.className == "string" ? element.className : "";
 		const words = [element.id, className, element.getAttribute("data-testid") || ""].join(" ").toLowerCase().split(/[\s_-]+/);
@@ -419,7 +466,8 @@
 	// Leaves out what covers the page rather than being part of it, like the browser's reader views do:
 	// - Fixed elements: banners, pop-ups, cookie notices, sign-in prompts and toolbars that follow scrolling. They were on the screen
 	//   when the page was shared, but in the snapshot they float over the text. Two kinds stay: the site's header, with its logo, is
-	//   put at the top of the page; a fixed element that holds most of the page's text is the page itself, and is put back in place.
+	//   put at the top of the page; a fixed element that holds most of the page's text is the page itself, and is put back in place,
+	//   with its text no longer scrolling in a box of its own (see `unrollScrolling`).
 	// - Sticky elements stay where they are, but no longer follow scrolling.
 	// - The page can scroll again if a dialog stopped it.
 	// - Places for ads that are empty (their ads were in frames, which SingleFile removes) or only show their label.
@@ -448,6 +496,7 @@
 			if (position == "fixed") {
 				if ((element.innerText || "").length > pageTextLength * OVERLAY_MAX_TEXT_SHARE) {
 					element.style.setProperty("position", "static", "important");
+					unrollScrolling(element);
 				}
 				else if (isSiteHeader(element)) {
 					pinToTop(element);
